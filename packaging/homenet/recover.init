@@ -1,0 +1,54 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-3.0-or-later
+START=14
+
+start() {
+ for d in /etc/homenet/.cfg-txn /etc/homenet/.cfg-stage /etc/homenet/.cfg-done; do
+  [ -e "$d" ] || [ -L "$d" ] || continue
+  if /usr/bin/homenet __cfg-recover; then
+   logger -t homenet 'Configuration recovery complete'
+   return 0
+  fi
+  logger -t homenet 'Configuration recovery blocked; check storage and backups'
+  return 1
+ done
+}
+
+# Boot only. Let OpenClash start in its normal order. Never run on install
+# or manual start. One stable process, bounded wait, no periodic worker.
+boot() {
+ start || return 1
+ [ -s /root/openclash_backups/adopt-active ] || return 0
+ (
+  once=/var/run/homenet-boot-relay.once
+  [ ! -e "$once" ] && [ ! -L "$once" ] || exit 0
+  remaining=40
+  seen=
+  while [ "$remaining" -gt 0 ]; do
+   sleep 3
+   remaining=$((remaining-1))
+   pid="$(pidof clash)" || continue
+   case "$pid" in *[!0-9]*|'') exit 0;; esac
+   [ /etc/openclash/core/clash_meta -ef "/proc/$pid/exe" ] || exit 0
+   tick="$(awk '{print $22}' "/proc/$pid/stat")"
+   [ -n "$tick" ] || exit 0
+   if [ -z "$seen" ]; then
+    seen="$pid:$tick"
+    ready=0
+   fi
+   [ "$seen" = "$pid:$tick" ] || exit 0
+   ready=$((ready+1))
+   [ "$ready" -ge 6 ] || continue
+   awk '$1=="MemAvailable:" && $2>=24576 {ok=1} END {exit !ok}' /proc/meminfo || continue
+   [ -s /root/openclash_backups/adopt-active ] || exit 0
+   # OpenWrt recreates /var/run on boot. Only a ready worker may claim
+   # the one CLI attempt. Keep the marker even if the probe declines.
+   mkdir -p /var/run || exit 0
+   mkdir -m 0700 "$once" || exit 0
+   if /usr/bin/homenet __boot-relay; then
+    logger -t homenet 'Boot relay probe passed'
+   fi
+   exit 0
+  done
+ ) </dev/null >/dev/null 2>&1 &
+}

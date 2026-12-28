@@ -1,0 +1,61 @@
+# Offline Web assets
+
+After editing the sources, run the build commands below. The Python step
+writes www/app.css, www/lang-en.js and www/static.bin offline. Normal version
+preparation also regenerates these three files. Keep catalog entries unique and preserve the spelling
+of service IDs. The browser requests static.bin from the loader's own origin.
+Startup waits for the matching data. A failed load can be retried before
+login. The first English lookup
+unpacks the translation values once, from the same local file. All languages
+remain available offline.
+
+The decoder is tiny-inflate 1.0.3 under MIT. Its source is index.js with the
+CommonJS export removed and the original license prepended. To reproduce
+inflate.min.js, use the exact Terser version pinned in this directory's
+package.json. Run the example from this directory after npm ci.
+No npm dependency is installed on the router.
+
+```js
+const fs = require('node:fs');
+const source = fs.readFileSync('inflate.js', 'utf8');
+const header = source.slice(0, source.indexOf('*/') + 2);
+require('terser').minify('(function(){' + source + 'return tinf_uncompress;})()', {
+  sourceMap: false, compress: false, mangle: true, format: { comments: false }
+}).then(result => fs.writeFileSync('inflate.min.js',
+  header + '\nconst tinf_uncompress=' + result.code + '\n'));
+```
+
+The Python builder and loader.js share the raw stream format. The loader
+checks the total length and Adler-32 before decoding. This detects stale
+assets but does not replace package verification. The first two DEFLATE streams
+hold the service data and CSS, then the UI strings. The latter uses
+a frequency table for non-ASCII UTF-16 units and expands in place.
+The English dictionary uses a third stream. Test both lazy and eager dictionary loading when changing the format.
+
+The theme and base layout remain in the blocking app.css. The rest of the
+stylesheet is stored as complete CSS rules in the same compressed data bundle
+and appended to the local stylesheet before rendering. Keep the base layout
+before the first .topbar rule and regenerate all three assets together.
+
+The English dictionary, decoded SVGs and grouped catalog are compared against
+their source files by `node --test homenet-web/tests/lang.test.js`.
+
+The offline QR encoder and portable YAML generator
+are maintained in qr.js and client-profile.js here. lang.js
+is the source of the translation runtime. Edit api.js, app.js, review.js
+and page-*.js in this directory. Business code and styles use business-*.js and business-*.css. The SDK uses generated copies in www.
+The offline build collects static markup and labels from the app and pages
+in markup.json. The data bundle reuses the dictionary index for matching
+labels. The loader restores the literal strings before the app runs. Each
+fragment list is keyed by the hash of the uncompressed strings.
+Always regenerate and stage the page scripts, lang-en.js and static.bin together.
+Run these commands from the repository root on the build host. The final
+command checks the generated JavaScript byte for byte. Never use real keys
+in tests.
+
+```sh
+npm ci --prefix homenet-web/assets --ignore-scripts --no-audit --no-fund
+node homenet-web/assets/build-offline.cjs
+python3 scripts/release-version.py --write-web
+node homenet-web/assets/build-offline.cjs --check
+```

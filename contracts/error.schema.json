@@ -1,0 +1,58 @@
+{
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "error.schema.json",
+  "title": "homenet ubus failure reply (any method, ok:false) - contract 3",
+  "description": "Every refused or failed call answers ok:false with the machine code in `code` and the mandatory envelope; `detail_code` (ASCII, envelope.schema.json $defs/detail_code) where known; E_VALIDATION adds errors[] of {path, code}. There is no free-text error / detail / reason field. New codes are additive and bump x-contract-version.",
+  "x-contract-version": 4,
+  "type": "object",
+  "required": ["ok", "code", "envelope"],
+  "properties": {
+    "envelope": { "$ref": "envelope.schema.json#/$defs/plain_envelope" },
+    "ok": { "const": false },
+    "code": { "$ref": "#/$defs/code" },
+    "detail_code": { "$ref": "envelope.schema.json#/$defs/detail_code" },
+    "method": { "type": "string" },
+    "schema_version": { "type": "integer" },
+    "retry_after_s": { "type": "number" },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "code"],
+        "properties": {
+          "path": { "type": "string" },
+          "code": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "in_use_by": { "type": "array", "items": { "type": "string" } },
+    "mode": { "type": "string" },
+    "findings": { "type": "array" }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "E_BUSY",
+
+        "E_CONFLICT",
+        "E_INTERNAL",
+        "E_RECOVERY_REQUIRED",
+        "E_INVALID_PARAM",
+        "E_IN_USE",
+        "E_NOT_FOUND",
+        "E_PENDING_TX",
+        "E_RATE_LIMIT",
+        "E_SCHEMA_UNSUPPORTED",
+        "E_STALE",
+        "E_TIMEOUT",
+        "E_UNAVAILABLE",
+        "E_USAGE",
+        "E_VALIDATION"
+      ]
+    }
+  }
+}

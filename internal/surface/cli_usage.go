@@ -1,0 +1,42 @@
+package surface
+
+// cliUsage is the `homenet help` text (v2.0.0: one section, v4 only).
+const cliUsage = `HomeNet 统一运维入口 (homenet)
+
+用法:
+  homenet                                  进入交互式菜单
+  homenet <子命令> [参数] [--dry-run]      子命令直通模式
+
+开始使用（在控制台中操作更方便：LuCI「服务 → HomeNet」或独立控制台）:
+  adopt inspect|preview                    只读预览如何接管路由器上现有的 OpenClash 配置
+  adopt apply --confirm <确认码> [--window] 备份后接管（失败自动撤销）
+  adopt restore                            恢复接管前的原配置
+
+日常命令:
+  sync --public-plan                      本机提案、授权与受控切换（标准输入 JSON）
+    history / preview_history            本机分支清单与只读对照，不执行恢复
+    preview_predecessor / rollback_predecessor  复核上一受控代，单独确认后回退并重启
+    restore_history                      单独确认历史恢复并重启
+  sync --check-public <fingerprint>        只预检已复核的本地候选文件，不登记、不应用
+  sync --check-public <fingerprint> --correct  从标准输入读取精确纠正及两项确认，仅作私有预检
+  sync [--dry-run]                         编译意图 -> 结构校验 -> 内核 -t 预检 -> 暂存代际（不改现网）
+  apply --generation <id> [--window]     备份 -> 发布 -> 探活（失败自动回滚）；需要重启的改动须 --window 确认维护窗口
+  rollback [快照文件] [--dry-run]          恢复最近（或指定）快照并重载 OpenClash
+  doctor [--offline | --env]               一键只读体检（内存 / 端口与防火墙 / DNS / 节点 / 规则集 / 网络 / 安全）
+  backup list | verify <快照> | prune [--keep N]   快照列表 / 校验 / 清理
+  refresh                                  立即经控制器更新 GeoIP / GeoSite（Smart 内核且开启 LightGBM 时含模型）
+  cron install | remove | status           每周数据更新任务（默认安装）
+  tidy [--json] [--apply]                  预览（或执行）自定义规则整理：公开规则集链接移出凭据库、删除重复规则
+  probe [配置]                             对生效配置执行一次探活
+
+配置与凭据:
+  intent show | validate                   意图文件查看与校验
+  secret list                              凭据库（只显示脱敏元数据）
+  inbound rotate|export ...                入站回连密钥轮换与导出
+  nezha status | pull | import|export     查看状态、只读拉取、手动导入或导出节点
+  vps discover --vps-id <id> --region <区域>  只读识别已有节点（部署 PAT 从标准输入读取）
+
+辅助选项:
+  --dry-run                                预演模式（仅校验与打印变更计划，不写入现网目录）
+  help, -h, --help                         显示本帮助信息
+`

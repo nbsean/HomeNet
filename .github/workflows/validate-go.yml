@@ -1,0 +1,228 @@
+name: Validate Go engine
+
+# Path filters: this workflow is NOT a GitHub required check (dev has no
+# branch protection and the repo has no rulesets). If it is ever made
+# required, drop the paths filter and gate the job on an in-workflow
+# `git diff --name-only` change check instead; a path-skipped required check
+# stays pending and blocks the merge.
+# tests/go_port_map.tsv is a T-C ledger: no workflow reads the real file. Only the
+# Python helper self-test (tests/helpers/go_negative_tests.py, validate.yml)
+# exercises the parser, against a temporary file; no Go test reads it.
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - '.github/workflows/validate-go.yml'
+      - 'scripts/build-core.sh'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'contracts/**'
+      - 'tests/test_contracts.py'
+      - 'packaging/**'
+      - 'tests/_impl.py'
+      - 'tests/test_go_budget.py'
+      - 'tests/test_luci_app_homenet.py'
+      - 'tests/test_acl_groups.py'
+      - 'tests/test_task_rpcd.py'
+      - 'tests/test_go_cli_umask.py'
+      - 'tests/helpers/**'
+      - 'luci-app-homenet/**'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
+  pull_request:
+    paths:
+      - '.github/workflows/validate-go.yml'
+      - 'scripts/build-core.sh'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'contracts/**'
+      - 'tests/test_contracts.py'
+      - 'packaging/**'
+      - 'tests/_impl.py'
+      - 'tests/test_go_budget.py'
+      - 'tests/test_luci_app_homenet.py'
+      - 'tests/test_acl_groups.py'
+      - 'tests/test_task_rpcd.py'
+      - 'tests/test_go_cli_umask.py'
+      - 'tests/helpers/**'
+      - 'luci-app-homenet/**'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  go-engine:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test -json (single plain pass, all packages)
+        # One uncached pass replaces the former `go test ./...`, the -v pass
+        # over platform/runtime/txn/task/redact/surface/cmd and the -v pass
+        # over internal/policy; the next step checks the JSON events.
+        run: |
+          set -o pipefail
+          go test -json -count=1 ./... | tee /tmp/go-test.json > /dev/null
+
+      - name: go test -json evidence (no FAIL; cross-process lock and tsv-mapped policy tests never SKIP)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          j=/tmp/go-test.json
+          # a missing, empty or non-JSON file must not pass
+          jq -e -s 'length > 0' "$j" > /dev/null
+          n() { jq -s "[.[] | select(.Test != null and .Action == \"$1\")] | length" "$j"; }
+          echo "--- summary: $(n pass) PASS, $(n skip) SKIP, $(n fail) FAIL (tests incl. subtests)"
+          echo "--- per-test results (platform/runtime/txn/task/redact/surface/policy, cmd/homenet)"
+          jq -r 'select(.Test != null and (.Action == "pass" or .Action == "fail" or .Action == "skip")
+                   and (.Package | test("/(internal/(platform|runtime|txn|task|redact|surface|policy)|cmd/homenet)(/|$)")))
+                 | "--- \(.Action | ascii_upcase): \(.Test) (\(.Package))"' "$j"
+          echo "--- SKIP summary (all packages)"
+          jq -r 'select(.Test != null and .Action == "skip") | "--- SKIP: \(.Test) (\(.Package))"' "$j" | grep . || echo "no SKIP"
+          fails=$(jq -r 'select(.Action == "fail" or .Action == "build-fail") | "\(.Package // .ImportPath) \(.Test // "(package)")"' "$j")
+          if [ -n "$fails" ]; then
+            echo "FAIL events:"; echo "$fails"
+            echo "--- output of failed tests/packages (last 400 lines)"
+            jq -r -s '[.[] | select(.Action == "fail") | "\(.Package)|\(.Test // "")"] as $f
+                      | .[] | select(.Action == "output" and ("\(.Package)|\(.Test // "")" as $k | any($f[]; . == $k)))
+                      | .Output' "$j" | tail -n 400
+            # Go 1.24+: compiler errors arrive as build-output events keyed by
+            # ImportPath (the fail event names it in FailedBuild).
+            echo "--- build output of failed packages (last 200 lines)"
+            jq -r -s '([.[] | select(.Action == "build-fail") | .ImportPath]
+                      + [.[] | select(.Action == "fail" and .FailedBuild != null) | .FailedBuild]) as $b
+                      | .[] | select(.Action == "build-output" and (.ImportPath as $k | any($b[]; . == $k)))
+                      | .Output' "$j" | tail -n 200
+            exit 1
+          fi
+          xp=$(jq -r 'select(.Action == "skip" and .Test != null and (.Test | test("^(TestInteropWithFlockBinary|TestAdoptChild)"))) | "\(.Package) \(.Test)"' "$j")
+          if [ -n "$xp" ]; then echo "$xp"; echo "cross-process lock test was skipped"; exit 1; fi
+          tsv=$(jq -r 'select(.Action == "skip" and .Test != null and (.Package | test("/internal/policy(/|$)")) and (.Test | test("^Test(TC|TB)_"))) | "\(.Package) \(.Test)"' "$j")
+          if [ -n "$tsv" ]; then echo "$tsv"; echo "a tsv-mapped policy test was skipped"; exit 1; fi
+          echo "evidence OK"
+
+      - name: snapshot + safe-restore on tmpfs (no false positive; SKIP is a failure)
+        run: |
+          set -o pipefail
+          findmnt -t tmpfs /dev/shm || findmnt -t tmpfs /tmp
+          go test -count=1 -v -run '^TestSnapshotRestore_RoundTripOnTmpfs$' ./internal/policy/ | tee /tmp/restore-tmpfs.log
+          grep -q -- '--- PASS: TestSnapshotRestore_RoundTripOnTmpfs' /tmp/restore-tmpfs.log || { echo "tmpfs snapshot/restore test did not PASS"; exit 1; }
+
+      - name: go test -race (fault seams; cgo only for the race detector, release builds stay CGO_ENABLED=0)
+        # -timeout 20m: internal/surface alone ran ~600 s under -race (default 10m cap).
+        run: CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...
+
+      - name: Short routing regression and allocation report
+        run: |
+          set -euo pipefail
+          go test ./internal/compiler -run '^$' -bench '^BenchmarkInspectLarge$' -benchmem -benchtime=3x -count=3 | tee "$RUNNER_TEMP/routing.txt"
+          awk '/^BenchmarkInspectLarge/ { n++; for (i=2;i<=NF;i++) { if ($i=="B/op" && $(i-1)>25165824) bad=1; if ($i=="ns/op" && $(i-1)>1000000000) print "::warning::Routing inspection took over 1 s" } } END { if (n!=3 || bad) exit 1 }' "$RUNNER_TEMP/routing.txt"
+          { echo '### Routing performance'; echo '```'; grep '^BenchmarkInspectLarge' "$RUNNER_TEMP/routing.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: external dependency whitelist (<=2 modules, yaml only)
+        run: |
+          echo "go list -m all:"
+          go list -m all | tee "$RUNNER_TEMP/modules"
+          n=$(wc -l < "$RUNNER_TEMP/modules")
+          [ "$n" -le 2 ] || { echo "expected at most 2 modules (main + one yaml module), got $n"; exit 1; }
+          bad=$(tail -n +2 "$RUNNER_TEMP/modules" | grep -vE '^(go\.yaml\.in/yaml/v3|gopkg\.in/yaml\.v3) v' || true)
+          if [ -n "$bad" ]; then
+            echo "unapproved external module(s):"; echo "$bad"; exit 1
+          fi
+
+      - name: dual-arch static build + size gate (stripped, blueprint §1.3)
+        run: |
+          set -eux
+          # blueprint §1.3 build flags; both arches gated at the plan A hard
+          # limits: scripts/size-limits.conf (GO_BIN_HARD; per-architecture growth warnings)
+          . scripts/size-limits.conf
+          for arch in amd64 arm64; do
+            sh scripts/build-core.sh "$arch" "./homenet-$arch"
+            sz=$(stat -c%s "./homenet-$arch")
+            echo "$arch stripped binary size: $sz bytes"
+            sh scripts/check-core-size.sh "$arch" "$sz"
+            echo "$arch sha256: $(sha256sum "./homenet-$arch" | awk '{print $1}')"
+          done
+
+      - name: multi-arch homenet IPK build + size gate + SIZE_BASE (PR-G4 C6)
+        run: |
+          set -eu
+          . scripts/size-limits.conf
+          # arm64 -> aarch64_cortex-a53, aarch64_cortex-a53_neon-vfpv4 (OpenWrt 23.05 IPQ53xx, v1.4.1), aarch64_generic; amd64 -> x86_64
+          # (blueprint §1.3 / part 2 C4-a.5; no armv7/mipsel, no qemu rootfs).
+          ver=$(sed -n 's/^PKG_VERSION=//p' packaging/homenet/build-ipk.sh)
+          rel=$(sed -n 's/^PKG_RELEASE=//p' packaging/homenet/build-ipk.sh)
+          : > size-base.txt
+          for pair in arm64:aarch64_cortex-a53 arm64:aarch64_cortex-a53_neon-vfpv4 arm64:aarch64_generic amd64:x86_64; do
+            arch=${pair%%:*}; pkgarch=${pair#*:}
+            sh packaging/homenet/build-ipk.sh "$pkgarch" "./homenet-$arch" "./ipk"
+            ipk="./ipk/homenet_${ver}-${rel}_${pkgarch}.ipk"
+            [ -f "$ipk" ] || { echo "FAIL: $ipk not built"; exit 1; }
+            bsz=$(stat -c%s "./homenet-$arch"); isz=$(stat -c%s "$ipk")
+            sh scripts/check-core-size.sh "$arch" "$bsz"
+            [ "$isz" -le "$HOMENET_IPK_MAX" ] || { echo "FAIL: $pkgarch IPK $isz > $HOMENET_IPK_MAX B"; exit 1; }
+            # notices (LICENSE, THIRD_PARTY_NOTICES.md) ship byte-identical under /usr/share/doc/homenet
+            nd="$RUNNER_TEMP/notices-$pkgarch"; mkdir -p "$nd/o" "$nd/d"
+            tar -xzf "$ipk" -C "$nd/o"; tar -xzf "$nd/o/data.tar.gz" -C "$nd/d"
+            for n in LICENSE THIRD_PARTY_NOTICES.md; do
+              cmp "$nd/d/usr/share/doc/homenet/$n" "$n" || { echo "FAIL: $pkgarch /usr/share/doc/homenet/$n missing or differs"; exit 1; }
+            done
+            echo "SIZE_BASE arch=$arch pkgarch=$pkgarch binary_bytes=$bsz ipk_bytes=$isz" | tee -a size-base.txt
+          done
+          { echo '### SIZE_BASE (homenet '"${ver}-${rel}"')'; echo '```'; cat size-base.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Reproducible homenet IPKs (second build per arch, same sha256)
+        run: |
+          set -eu
+          sleep 2
+          for pair in arm64:aarch64_cortex-a53 arm64:aarch64_cortex-a53_neon-vfpv4 arm64:aarch64_generic amd64:x86_64; do
+            arch=${pair%%:*}; pkgarch=${pair#*:}
+            sh packaging/homenet/build-ipk.sh "$pkgarch" "./homenet-$arch" "$RUNNER_TEMP/ipk-repro"
+          done
+          for a in ./ipk/*.ipk; do
+            b="$RUNNER_TEMP/ipk-repro/$(basename "$a")"
+            sha256sum "$a" "$b"
+            [ "$(sha256sum < "$a")" = "$(sha256sum < "$b")" ] || { echo "FAIL: $(basename "$a") is not reproducible"; exit 1; }
+          done
+          echo "IPK_REPRODUCIBLE: $(ls ./ipk/*.ipk | wc -l) homenet IPKs"
+
+      - name: Upload SIZE_BASE
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: size-base
+          path: size-base.txt
+          retention-days: 30
+
+      - name: Upload amd64 binary artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homenet-amd64
+          path: ./homenet-amd64
+          retention-days: 7
+
+      - name: go handler dual-run (23-test contract + 12 negatives + budgets)
+        run: |
+          export HOMENET_RPCD_IMPL=go
+          export HOMENET_GO_BINARY=./homenet-amd64
+          python3 tests/test_luci_app_homenet.py -v
+          python3 tests/test_go_budget.py -v
+          python3 tests/test_acl_groups.py -v
+          python3 tests/test_task_rpcd.py -v
+          python3 tests/test_go_cli_umask.py -v

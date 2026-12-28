@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "packages": {
+    "lan": {
+      "members": [
+        "private_domain",
+        "IP-CIDR:127.0.0.0/8",
+        "IP-CIDR:10.0.0.0/8",
+        "IP-CIDR:172.16.0.0/12",
+        "IP-CIDR:192.168.0.0/16",
+        "IP-CIDR:169.254.0.0/16",
+        "IP-CIDR:100.64.0.0/10"
+      ],
+      "after": [],
+      "protected": true
+    },
+    "domestic-protection": {
+      "members": [
+        "inline:+.boc.cn",
+        "inline:+.unionpay.com",
+        "inline:www.gov.cn",
+        "inline:+.work.weixin.qq.com",
+        "inline:qyapi.weixin.qq.com",
+        "GEOSITE:paypal@cn"
+      ],
+      "after": [
+        "lan"
+      ],
+      "protected": true
+    },
+    "ads": {
+      "members": [
+        "sk_reject",
+        "ads_domain"
+      ],
+      "after": [
+        "domestic-protection"
+      ],
+      "protected": false
+    },
+    "ai": {
+      "members": [
+        "openai_domain",
+        "anthropic_domain"
+      ],
+      "after": [
+        "ads"
+      ],
+      "protected": false
+    },
+    "acceleration": {
+      "members": [
+        "sk_microsoft",
+        "sk_apple",
+        "apple-cn_domain"
+      ],
+      "after": [
+        "ai"
+      ],
+      "protected": false
+    },
+    "game-cn": {
+      "members": [
+        "steam_cn"
+      ],
+      "after": [
+        "ai"
+      ],
+      "protected": false
+    },
+    "domestic-apps": {
+      "members": [
+        "inline:+.deepseek.com",
+        "inline:+.deepseeksvc.com",
+        "inline:+.doubao.com",
+        "inline:+.tongyi.com",
+        "inline:+.moonshot.cn",
+        "inline:+.bigmodel.cn",
+        "inline:+.minimaxi.com",
+        "inline:+.iflytek.com",
+        "inline:+.yiyan.baidu.com",
+        "inline:+.hunyuan.tencent.com",
+        "inline:hunyuan.tencentcloudapi.com",
+        "inline:+.bytedance.com",
+        "inline:+.douyin.com",
+        "inline:+.toutiao.com",
+        "inline:+.byteimg.com",
+        "inline:+.ibytedtos.com",
+        "inline:+.feishu.cn",
+        "bilibili_domain"
+      ],
+      "after": [
+        "acceleration",
+        "game-cn"
+      ],
+      "protected": false
+    },
+    "downloads": {
+      "members": [
+        "sk_download",
+        "sk_download_extra",
+        "apple-update_domain",
+        "win-update_domain"
+      ],
+      "after": [
+        "domestic-apps"
+      ],
+      "protected": false
+    },
+    "communications": {
+      "members": [
+        "discord_domain",
+        "telegram_domain",
+        "telegram_ip"
+      ],
+      "after": [
+        "downloads"
+      ],
+      "protected": false
+    },
+    "payment": {
+      "members": [
+        "paypal_domain"
+      ],
+      "after": [
+        "downloads"
+      ],
+      "protected": false
+    },
+    "media": {
+      "members": [
+        "youtube_domain",
+        "netflix_domain",
+        "spotify_domain"
+      ],
+      "after": [
+        "downloads"
+      ],
+      "protected": false
+    },
+    "applications": {
+      "members": [
+        "docker_domain",
+        "github_domain",
+        "google_domain",
+        "apple_domain",
+        "microsoft_domain"
+      ],
+      "after": [
+        "downloads"
+      ],
+      "protected": false
+    },
+    "china": {
+      "members": [
+        "cn_domain",
+        "cn_ip"
+      ],
+      "after": [
+        "domestic-protection",
+        "applications",
+        "media",
+        "communications",
+        "payment"
+      ],
+      "protected": true
+    }
+  }
+}

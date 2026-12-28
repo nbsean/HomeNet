@@ -1,0 +1,15 @@
+{
+	"admin/services/homenet": {
+		"title": "HomeNet",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "homenet/console"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-homenet"
+			]
+		}
+	}
+}

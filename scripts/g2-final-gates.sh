@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# PR-G2 step-3 final gates (blueprint 1.3). Every gate fails hard; no gate is
+# skipped or relaxed. Run on an Ubuntu runner with Go 1.24 and python3.
+set -euo pipefail
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT"
+# shellcheck source=scripts/size-limits.conf
+. "$ROOT/scripts/size-limits.conf"
+TMP="${RUNNER_TEMP:-$(mktemp -d)}"
+mkdir -p "$TMP"
+
+# gate 1: scripts/size-gate.sh (limits in scripts/size-limits.conf; shared with G3)
+bash "$ROOT/scripts/size-gate.sh" "$TMP/g2-size"
+cp "$TMP/g2-size/homenet-amd64" ./homenet-amd64
+cp "$TMP/g2-size/homenet-arm64" ./homenet-arm64
+
+echo "== gate 4: mihomo -t v1.19.2 and v1.19.34 on the rendered config"
+for ver in v1.19.2 v1.19.34; do
+  bin="$TMP/mihomo-$ver"
+  curl -fsSL --retry 3 -o "$bin.gz" \
+    "https://github.com/MetaCubeX/mihomo/releases/download/$ver/mihomo-linux-amd64-$ver.gz"
+  gzip -dc "$bin.gz" > "$bin"
+  chmod 755 "$bin"
+  "$bin" -v
+done
+# PR-V2-3: v4 compiler output on both cores (synthetic fixtures written by
+# internal/compiler TestWriteCoreCheckFixtures). v1.19.2 has no trojan /
+# anytls inbound and no anytls outbound: those configs must be refused by
+# the compiler for a v1.19.2 core (*.v1.19.2 verdict) and pass -t on v1.19.34.
+V4FIX="$TMP/v4core"
+mkdir -p "$V4FIX/rule_provider"
+HOMENET_CORE_FIXTURE_DIR="$V4FIX/cfg" go test -count=1 -run '^TestWriteCoreCheckFixtures$' ./internal/compiler
+# T-FLAKE-2: mihomo -t used to download GeoSite.dat at run time (an
+# occasionally truncated download failed GEOSITE,paypal@cn). The fixture
+# test writes a synthetic minimal GeoSite.dat (CN + every static GEOSITE
+# list/attribute); placed in the -d home it is loaded and verified by both
+# cores, so the GEOSITE rule is still really parsed and nothing is fetched.
+mv "$V4FIX/cfg/GeoSite.dat" "$V4FIX/GeoSite.dat"
+test -s "$V4FIX/GeoSite.dat"
+# HY2-F1: portable-*.yaml carry GEOIP,CN without geodata-mode, so both cores
+# open the MaxMind DB of the -d home (Country.mmdb / geoip.db /
+# geoip.metadb, default geoip.metadb) and download one when it is missing or
+# invalid. The fixture test writes a synthetic minimal geoip.metadb
+# (Meta-geoip0, only cn); placed next to GeoSite.dat it is opened and
+# verified, so GEOIP,CN is still really parsed and nothing is fetched.
+mv "$V4FIX/cfg/geoip.metadb" "$V4FIX/geoip.metadb"
+test -s "$V4FIX/geoip.metadb"
+for f in "$V4FIX"/cfg/portable-*.yaml; do
+  grep -q '^  - "GEOIP,CN,' "$f" || { echo "FAIL: $(basename "$f") lost its GEOIP,CN rule"; exit 1; }
+done
+# Every config stays on the MMDB loader (no geodata-mode true / "true" /
+# 'true' / yes / on, any case or indentation), so the synthetic geoip.metadb
+# is the GeoIP database each -t opens.
+GDRE="^[[:space:]]*[\"']?geodata-mode[\"']?[[:space:]]*:[[:space:]]*[\"']?(true|yes|on)[\"']?[[:space:]]*(#.*)?$"
+if grep -Eil "$GDRE" "$V4FIX"/cfg/*.yaml; then echo "FAIL: a config enables geodata-mode"; exit 1; fi
+# self-check of the pattern on its own spellings (positive and negative)
+for v in 'geodata-mode: true' 'geodata-mode: "true"' "geodata-mode: 'true'" 'geodata-mode: yes' 'geodata-mode: On' '  "geodata-mode": TRUE'; do
+  printf '%s\n' "$v" | grep -Eiq "$GDRE" || { echo "FAIL: geodata-mode guard misses: $v"; exit 1; }
+done
+for v in 'geodata-mode: false' 'geodata-mode: "false"' '# geodata-mode: true' 'geodata-mode-x: true'; do
+  if printf '%s\n' "$v" | grep -Eiq "$GDRE"; then echo "FAIL: geodata-mode guard false positive: $v"; exit 1; fi
+done
+grep -q '^  - "GEOSITE,paypal@cn,DIRECT"$' "$V4FIX/cfg/v4-plain-base.yaml" \
+  || { echo "FAIL: v4-plain-base.yaml lost its GEOSITE rule"; exit 1; }
+for f in v4-plain-base v4-inbound-base; do
+  grep -q '^    type: hysteria2$' "$V4FIX/cfg/$f.yaml" || { echo "FAIL: $f.yaml has no hysteria2 self node"; exit 1; }
+  if grep -Eq 'skip-cert-verify|obfs' "$V4FIX/cfg/$f.yaml"; then echo "FAIL: $f.yaml carries skip-cert-verify/obfs"; exit 1; fi
+done
+for f in v4-plain-base v4-inbound-base v4-selfhosted-base v4-wstls-base; do
+  grep -qx 'accepted' "$V4FIX/cfg/$f.v1.19.2" || { echo "FAIL: $f must be accepted for v1.19.2"; exit 1; }
+done
+# B2: the pure self-hosted config has no subscription provider or group.
+grep -qx 'proxy-providers: {}' "$V4FIX/cfg/v4-selfhosted-base.yaml" || { echo "FAIL: v4-selfhosted-base.yaml must have an empty proxy-providers map"; exit 1; }
+if grep -Eq 'sub_|✈️ S-|标准前置|全局FALLBACK' "$V4FIX/cfg/v4-selfhosted-base.yaml"; then echo "FAIL: v4-selfhosted-base.yaml carries a subscription group"; exit 1; fi
+# v1.3 B2: vless-ws-tls behind a CDN: ws on both cores, xhttp gated to
+# v1.19.34 (no xhttp-opts before mihomo v1.19.22); never skip-cert-verify.
+grep -q '^    network: ws$' "$V4FIX/cfg/v4-wstls-base.yaml" && grep -q '^    ws-opts:$' "$V4FIX/cfg/v4-wstls-base.yaml" || { echo "FAIL: v4-wstls-base.yaml has no ws vless node"; exit 1; }
+grep -q '^    xhttp-opts:$' "$V4FIX/cfg/v4-wstls-xhttp.yaml" || { echo "FAIL: v4-wstls-xhttp.yaml has no xhttp vless node"; exit 1; }
+if grep -q 'skip-cert-verify' "$V4FIX/cfg/v4-wstls-base.yaml" "$V4FIX/cfg/v4-wstls-xhttp.yaml"; then echo "FAIL: vless-ws-tls carries skip-cert-verify"; exit 1; fi
+# v1.3 B3: ca_sha256 is the TLS `fingerprint` (pin of a presented chain
+# certificate; chain + SNI checked on a CA match only from mihomo v1.19.20):
+# the key parses on both cores, the compiler gates it to v1.19.34.
+grep -Eq '^    fingerprint: "[0-9a-f]{64}"$' "$V4FIX/cfg/v4-capin.yaml" || { echo "FAIL: v4-capin.yaml has no CA fingerprint"; exit 1; }
+if grep -q 'skip-cert-verify' "$V4FIX/cfg/v4-capin.yaml"; then echo "FAIL: v4-capin.yaml carries skip-cert-verify"; exit 1; fi
+for f in v4-plain v4-inbound-full v4-wstls-xhttp v4-capin; do
+  grep -q '^refused:.*core_version' "$V4FIX/cfg/$f.v1.19.2" || { echo "FAIL: $f must be refused for v1.19.2"; exit 1; }
+  echo "$f on v1.19.2: $(cat "$V4FIX/cfg/$f.v1.19.2") (compiler refusal, as required)"
+done
+GEODB="GeoSite.dat geoip.metadb"
+geosums() { (cd "$V4FIX" && sha256sum $GEODB); }
+GEOSUMS=$(geosums)
+# HY2-F1 / review P2-1: any download attempt of any geodata (mihomo logs
+# "Can't find <db>, start download", "<db> invalid, remove and download",
+# "can't download <db>", "Download <db> finish") fails the gate, whatever the
+# -t verdict; the synthetic databases must be byte-identical after each run.
+DLRE='download'
+dlguard() { # dlguard <log> <what>
+  if grep -Eiq "$DLRE" "$1"; then tail -n 15 "$1"; echo "FAIL: $2 attempted a download"; exit 1; fi
+}
+v4t() {
+  echo "--- mihomo $1 -t $2"
+  "$TMP/mihomo-$1" -t -d "$V4FIX" -f "$V4FIX/cfg/$2" > "$V4FIX/t.log" 2>&1 || { tail -n 15 "$V4FIX/t.log"; echo "FAIL: mihomo $1 -t $2"; exit 1; }
+  tail -n 2 "$V4FIX/t.log"
+  dlguard "$V4FIX/t.log" "mihomo $1 -t $2"
+  [ "$(geosums)" = "$GEOSUMS" ] || { echo "FAIL: synthetic geodata changed during -t $2"; geosums; exit 1; }
+}
+# Negative controls, each on a scratch -d home. The scratch copy of the
+# config (fixtures untouched) points geox-url at a closed local port, so a
+# control never fetches anything even on a networked runner: mihomo logs the
+# download attempt, the fetch is refused and -t fails deterministically.
+negt() { # negt <ver> <cfg> <label> -> the -t log in $NEG/t.log, rc in $negrc
+  negrc=0
+  { cat "$V4FIX/cfg/$2"; printf 'geox-url:\n  geoip: "http://127.0.0.1:9/GeoIP.dat"\n  mmdb: "http://127.0.0.1:9/geoip.metadb"\n  geosite: "http://127.0.0.1:9/GeoSite.dat"\n'; } > "$NEG/neg.yaml"
+  "$TMP/mihomo-$1" -t -d "$NEG" -f "$NEG/neg.yaml" > "$NEG/t.log" 2>&1 || negrc=$?
+  echo "negative control $3 ($1, $2): rc=$negrc, download lines=$(grep -Eic "$DLRE" "$NEG/t.log" || true)"
+  grep -Eiq "$DLRE" "$NEG/t.log" || { tail -n 15 "$NEG/t.log"; echo "FAIL: negative control $3 not flagged by the download guard"; exit 1; }
+  [ "$negrc" -ne 0 ] || { tail -n 15 "$NEG/t.log"; echo "FAIL: negative control $3: -t passed"; exit 1; }
+}
+for ver in v1.19.2 v1.19.34; do
+  NEG="$TMP/v4neg-$ver"
+  # (a) no GeoIP database: mihomo must try to download one (guard fires).
+  rm -rf "$NEG"; mkdir -p "$NEG"; cp "$V4FIX/GeoSite.dat" "$NEG/"
+  negt "$ver" portable-ss2022.yaml no-geoip
+  # (b) garbage GeoIP database: rejected ("MMDB invalid, remove and
+  # download"), -t fails.
+  rm -rf "$NEG"; mkdir -p "$NEG"; cp "$V4FIX/GeoSite.dat" "$NEG/"
+  head -c 4096 /dev/urandom > "$NEG/geoip.metadb"
+  negt "$ver" portable-ss2022.yaml garbage-geoip
+  # (c) garbage GeoSite.dat (T-FLAKE-2 control): rejected, -t fails.
+  rm -rf "$NEG"; mkdir -p "$NEG"; cp "$V4FIX/geoip.metadb" "$NEG/"
+  head -c 4096 /dev/urandom > "$NEG/GeoSite.dat"
+  negt "$ver" v4-plain-base.yaml garbage-geosite
+  rm -rf "$NEG"
+done
+# portable-anytls.yaml is v1.19.34 only (no anytls outbound on v1.19.2).
+for cfg in v4-plain-base.yaml v4-selfhosted-base.yaml v4-wstls-base.yaml v4-capin.yaml v4-inbound-base.yaml portable-ss2022.yaml portable-vless_reality.yaml portable-trojan.yaml; do
+  v4t v1.19.2 "$cfg"
+done
+for cfg in v4-plain.yaml v4-plain-base.yaml v4-selfhosted-base.yaml v4-wstls-base.yaml v4-wstls-xhttp.yaml v4-capin.yaml v4-inbound-base.yaml v4-inbound-full.yaml portable-ss2022.yaml portable-vless_reality.yaml portable-trojan.yaml portable-anytls.yaml; do
+  v4t v1.19.34 "$cfg"
+done
+
+echo "== gate 5: native Go sync --dry-run maxrss <= 48 MiB (schema 5 intent)"
+SFIX="$TMP/sync"
+mkdir -p "$SFIX/oc/config" "$SFIX/backups" "$SFIX/etc"
+export OPENCLASH_DIR="$SFIX/oc" BACKUP_DIR="$SFIX/backups" HOMENET_ETC="$SFIX/etc" HOMENET_SHARE_DIR="$ROOT" CORE_BIN="$SFIX/no-core"
+printf '%s' '{"ref":"sub_a","type":"url","value":"https://sub.example.invalid/x"}' | "$ROOT/homenet-amd64" __rpcd call secret_set | grep -q '"ok":true' || { echo "FAIL: fixture secret"; exit 1; }
+printf '%s' '{"ref":"node_a","type":"node","fields":{"protocol":"anytls","server":"203.0.113.9","port":"443","password":"G2SynthPw"}}' | "$ROOT/homenet-amd64" __rpcd call secret_set | grep -q '"ok":true' || { echo "FAIL: fixture node"; exit 1; }
+printf '%s' '{"base_revision":0,"intent":{"schema_version":5,"airports":[{"id":"s1","role":"standard","priority":1,"subscription_ref":"sub_a"}],"self_nodes":[{"id":"n1","region":"HK","node_ref":"node_a","mode":"direct","via":null}]}}' | "$ROOT/homenet-amd64" __rpcd call intent_set | grep -q '"ok":true' || { echo "FAIL: fixture intent"; exit 1; }
+/usr/bin/time -f '%M' -o "$SFIX/rss.txt" "$ROOT/homenet-amd64" sync --dry-run > "$SFIX/out.txt" 2> "$SFIX/err.txt" \
+  || { echo "FAIL: sync --dry-run"; cat "$SFIX/out.txt" "$SFIX/err.txt"; exit 1; }
+grep -q 'I-5 复验通过' "$SFIX/out.txt" || { echo "FAIL: v4 compile not reached"; cat "$SFIX/out.txt"; exit 1; }
+maxrss=$(tail -n 1 "$SFIX/rss.txt")
+echo "sync --dry-run maxrss = ${maxrss} KB"
+[ "$maxrss" -le 49152 ] || { echo "FAIL: maxrss ${maxrss} KB > 48 MiB"; exit 1; }
+unset OPENCLASH_DIR BACKUP_DIR HOMENET_ETC HOMENET_SHARE_DIR CORE_BIN
+echo "== gate 6: IPKs - homenet per arch <=$HOMENET_IPK_MAX B (packaging/homenet/build-ipk.sh), luci-app-homenet builds"
+WORK="$TMP/ipk"
+mkdir -p "$WORK"
+# PR-G4 P2: build the real package; the version is read from build-ipk.sh,
+# never hard-coded here.
+PKG_VER=$(sed -n 's/^PKG_VERSION=//p' packaging/homenet/build-ipk.sh)
+PKG_REL=$(sed -n 's/^PKG_RELEASE=//p' packaging/homenet/build-ipk.sh)
+[ -n "$PKG_VER" ] && [ -n "$PKG_REL" ] || { echo "FAIL: cannot read homenet version from build-ipk.sh"; exit 1; }
+build_ipk() {
+  pkgarch="$1"; bin="$2"
+  sh packaging/homenet/build-ipk.sh "$pkgarch" "$bin" "$WORK"
+  ipk="$WORK/homenet_${PKG_VER}-${PKG_REL}_${pkgarch}.ipk"
+  [ -f "$ipk" ] || { echo "FAIL: $ipk was not built"; exit 1; }
+  sz=$(stat -c%s "$ipk")
+  echo "$(basename "$ipk") size: $sz bytes"
+  [ "$sz" -le "$HOMENET_IPK_MAX" ] || { echo "FAIL: $(basename "$ipk") exceeds $HOMENET_IPK_MAX B"; exit 1; }
+}
+build_ipk aarch64_cortex-a53 "$ROOT/homenet-arm64"
+build_ipk x86_64 "$ROOT/homenet-amd64"
+mkdir -p "$TMP/luci-dist"
+sh luci-app-homenet/build-ipk.sh "$TMP/luci-dist"
+ls -l "$TMP/luci-dist" "$WORK"/*.ipk
+echo "ALL G2 FINAL GATES PASSED"

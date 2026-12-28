@@ -1,0 +1,353 @@
+name: Release build
+
+# Reproducible release build of a tag, twice, offline, in the pinned toolchain
+# image; both builds must be byte-identical.
+#  - push of a v* tag: build, then create a DRAFT release with the assets and
+#    sha256sums (a maintainer reviews and publishes it; nothing is published
+#    automatically).
+#  - workflow_dispatch: dry run of any tag; with `compare` the result is
+#    compared byte for byte with the assets already published for that tag.
+#  - pull_request: build the candidate twice without looking up published attachments.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/workflows/audit-published.yml'
+      - 'scripts/release-build.sh'
+      - 'scripts/release-version.py'
+      - 'scripts/release_docs.py'
+      - 'scripts/release_notes.py'
+      - 'scripts/size-limits.conf'
+      - 'scripts/build-core.sh'
+      - 'scripts/audit-release.py'
+      - 'scripts/release-metrics.py'
+      - 'internal/**'
+      - 'cmd/**'
+      - 'packaging/**'
+      - 'homenet-web/**'
+      - 'luci-app-homenet/**'
+      - 'scripts/check-core-size.sh'
+      - 'scripts/build-rule-keeper.sh'
+      - 'scripts/check-keeper.sh'
+      - 'scripts/size_limits.py'
+      - 'scripts/size-gate.sh'
+      - 'scripts/public_rules/**'
+      - 'rules/public/**'
+      - 'tests/test_size_limits.py'
+      - 'tests/test_release_workflow.py'
+      - 'tests/test_release_audit.py'
+      - 'tests/test_public_rules.py'
+      - 'tests/public_switch_linux.py'
+      - 'tests/rotation_fixture.py'
+      - 'go.mod'
+      - 'go.sum'
+      - '.gitattributes'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'VERSION'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build (e.g. v2.1.1)'
+        required: true
+      compare:
+        description: 'Compare with the published release assets of the tag'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # golang:1.26.11-bookworm, pinned by digest (the image the releases were built with)
+  IMAGE: golang@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      tag: ${{ steps.ref.outputs.tag }}
+    steps:
+      - name: Resolve tag
+        id: ref
+        env:
+          IN_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -eu
+          tag="${IN_TAG:-$GITHUB_REF_NAME}"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "tag=pr-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)([.](0|[1-9][0-9]*)){2}(-rc[.][1-9][0-9]*)?$ ]] || exit 1
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || format('refs/tags/{0}', steps.ref.outputs.tag) }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # homenet-access reads VERSION directly. The other three packages
+      # also embed the version in their SDK and standalone build scripts.
+      - name: Tag matches the package versions
+        if: github.event_name != 'pull_request'
+        env:
+          TAG: ${{ steps.ref.outputs.tag }}
+        run: |
+          set -eu
+          want="${TAG#v}"
+          if [ -f VERSION ]; then
+            [ "$(cat VERSION)" = "$want" ] || { echo "VERSION differs from tag" >&2; exit 1; }
+            python3 scripts/release-version.py
+          fi
+          want="${want/-rc./~rc}"
+          bad=0
+          for f in packaging/homenet/build-ipk.sh homenet-web/build-ipk.sh luci-app-homenet/build-ipk.sh; do
+            v=$(sed -n 's/^PKG_VERSION=//p' "$f")
+            echo "$f: PKG_VERSION=$v"
+            [ "$v" = "$want" ] || { echo "FAIL: $f has PKG_VERSION=$v, the tag is $TAG" >&2; bad=1; }
+          done
+          for f in packaging/homenet/Makefile homenet-web/Makefile luci-app-homenet/Makefile; do
+            v=$(sed -n 's/^PKG_VERSION:=//p' "$f")
+            echo "$f: PKG_VERSION:=$v"
+            [ "$v" = "$want" ] || { echo "FAIL: $f has PKG_VERSION:=$v, the tag is $TAG" >&2; bad=1; }
+          done
+          [ "$bad" = 0 ] || exit 1
+          echo "all six version entries are $want"
+      - name: Source archive and timestamp of the tagged commit
+        run: |
+          set -eu
+          git rev-parse HEAD > "$RUNNER_TEMP/commit"
+          git log -1 --format=%ct HEAD > "$RUNNER_TEMP/sde"
+          git archive --format=tar -o "$RUNNER_TEMP/src.tar" HEAD
+          echo "commit $(cat "$RUNNER_TEMP/commit") sde $(cat "$RUNNER_TEMP/sde")"
+
+      - name: Fill the module cache (only network step)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gomod" "$RUNNER_TEMP/s"
+          tar -xf "$RUNNER_TEMP/src.tar" -C "$RUNNER_TEMP/s"
+          docker run --rm -v "$RUNNER_TEMP/s:/src:ro" -v "$RUNNER_TEMP/gomod:/gomod" -e GOMODCACHE=/gomod -e GOFLAGS=-mod=readonly \
+            -w /src "$IMAGE" go mod download -x 2>&1 | tail -n 3
+
+      - name: Build A and B offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Separate writable layers, caches and outputs. No access to the other build.
+          t=$RUNNER_TEMP
+          sde=$(cat "$t/sde")
+          pids=()
+          for n in A B; do
+            mkdir -p "$t/$n/out" "$t/$n/keeper"
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+              --user "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-build \
+              -v "$t/src.tar:/src.tar:ro" -v "$t/gomod:/gomod:ro" -v "$t/$n/out:/out" \
+              -v "$t/$n/keeper:/keeper" -e "BUILD=$n" -e "EVENT=$GITHUB_EVENT_NAME" \
+              -e GOMODCACHE=/gomod -e "SDE=$sde" "$IMAGE" sh -ec '
+                mkdir /tmp/src; cd /tmp/src; tar xf /src.tar
+                sh scripts/release-build.sh /tmp/src /out "$SDE"
+                if [ "$EVENT" = pull_request ]; then
+                  sh scripts/build-rule-keeper.sh /keeper
+                  if [ "$BUILD" = A ]; then
+                    python3 -B -m unittest discover -s tests -p test_size_limits.py
+                    python3 -B -m unittest discover -s tests -p test_release_workflow.py
+                  fi
+                fi' > "$t/$n/build.log" 2>&1 &
+            pids+=("$!")
+          done
+          status=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || status=1
+          done
+          cat "$t/A/build.log" "$t/B/build.log"
+          exit "$status"
+
+      - name: Compare optional keeper outside the release assets
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          cmp A/keeper/keeper.sha256 B/keeper/keeper.sha256
+          for arch in amd64 arm64; do
+            cmp "A/keeper/rule-keeper-$arch" "B/keeper/rule-keeper-$arch"
+          done
+          # The product apply path checks EUID. Only the disposable test
+          # process is UID 0, with no capabilities or host mounts.
+          tar -cf - src.tar A/keeper A/out | docker run -i --rm --network none \
+            --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:exec,nosuid,nodev,size=256m -w /tmp "$IMAGE" sh -ec '
+              tar --no-same-owner -xf -
+              mkdir src; cd src; tar --no-same-owner -xf ../src.tar
+              sh scripts/check-keeper.sh /tmp/A/keeper /tmp/A/out' | tee keeper.log
+          grep '^KEEPER ' keeper.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: A == B
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          diff -u <(cd A/out && ls -1 | sort) <(cd B/out && ls -1 | sort)
+          n=0
+          for f in $(cd A/out && ls); do
+            cmp "A/out/$f" "B/out/$f" || { echo "FAIL: $f differs between builds" >&2; exit 1; }
+            n=$((n + 1))
+          done
+          echo "REPRODUCIBLE: $n files identical"
+          cat A/out/sha256sums
+          (cd A/out && sha256sum -c sha256sums)
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ -f s/packaging/homenet-access/build-ipk.sh ]; then
+            detail=()
+            if grep -q -- '--package-details' s/scripts/audit-release.py; then
+              detail=(--package-details "$RUNNER_TEMP/package-details.json")
+            fi
+            python3 s/scripts/audit-release.py --local A/out "${detail[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ -f s/scripts/release_notes.py ]; then
+              python3 s/scripts/release_notes.py "$GITHUB_REPOSITORY" A/out/sha256sums > A/out/changes.txt
+            elif [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+              echo "Missing release notes generator" >&2
+              exit 1
+            fi
+          fi
+          grep -q 'all modules verified' A/out/mod-verify.txt
+
+      - name: Bind both matching builds to the tagged commit
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ steps.ref.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/A/out"
+          test "$(cat "$RUNNER_TEMP/commit")" = "$GITHUB_SHA"
+          { printf '%s\n' "$TAG" "$GITHUB_SHA"; sha256sum sha256sums; cat sha256sums; } > "$RUNNER_TEMP/build-proof.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: build-proof-${{ steps.ref.outputs.tag }}
+          path: |
+            ${{ runner.temp }}/build-proof.txt
+            ${{ runner.temp }}/package-details.json
+          if-no-files-found: error
+          retention-days: 90
+
+      # Keep timings out of the reproducible asset directory. No previous
+      # release downloads. Rebuild the nearest earlier stable tag offline.
+      - name: Compare release sizes, memory and performance
+        id: measurement
+        if: hashFiles('scripts/release-metrics.py') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(python3 scripts/release-metrics.py --base-tag)
+          t="$RUNNER_TEMP"
+          mkdir -p "$t/metrics" "$t/previous"
+          # Write only as the runner that owns the output directories. Keep
+          # source and module inputs read-only and both containers offline.
+          runner=(--user "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-build)
+          options=()
+          if [ -n "$base" ]; then
+            git archive --format=tar -o "$t/previous.tar" "refs/tags/$base"
+            sde=$(git log -1 --format=%ct "refs/tags/$base")
+            if docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+                "${runner[@]}" \
+                -v "$t/previous.tar:/previous.tar:ro" -v "$t/previous:/out" -v "$t/gomod:/gomod:ro" \
+                -e GOMODCACHE=/gomod -e "SDE=$sde" "$IMAGE" sh -ec '
+                  mkdir /tmp/src; cd /tmp/src; tar xf /previous.tar
+                  sh scripts/release-build.sh /tmp/src /out "$SDE"
+                  python3 scripts/audit-release.py --local /out' > "$t/previous.log" 2>&1; then
+              test -f "$t/previous/homenet-web_${base#v}-1_all.ipk"
+              options=(--previous /previous)
+            else
+              echo "::warning::Cannot rebuild $base offline. Only the current measurements are available."
+            fi
+          fi
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            "${runner[@]}" \
+            -v "$t/s:/src:ro" -v "$t/A/out:/current:ro" -v "$t/previous:/previous:ro" \
+            -v "$t/gomod:/gomod:ro" -v "$t/metrics:/metrics" -e GOMODCACHE=/gomod -w /src "$IMAGE" \
+            python3 scripts/release-metrics.py --current /current --output /metrics "${options[@]}"
+          cat "$t/metrics/metrics.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep release measurements separate from public assets
+        if: steps.measurement.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measurements-${{ steps.ref.outputs.tag }}
+          path: |
+            ${{ runner.temp }}/metrics/metrics.json
+            ${{ runner.temp }}/metrics/metrics.md
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Compare with the published release
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.compare == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ref.outputs.tag }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/pub"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/pub"
+          cd "$RUNNER_TEMP"
+          diff -u <(cd A/out && ls -1 *.ipk homenet-serve_linux_* LICENSE THIRD_PARTY_NOTICES.md sha256sums | sort) <(cd pub && ls -1 | sort)
+          n=0
+          for f in $(cd pub && ls); do
+            cmp "pub/$f" "A/out/$f" || { echo "FAIL: published $f differs from the rebuild" >&2; exit 1; }
+            n=$((n + 1))
+          done
+          echo "MATCHES_PUBLISHED: $n assets identical to the published $TAG release"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ steps.ref.outputs.tag }}
+          path: |
+            ${{ runner.temp }}/A/out/*.ipk
+            ${{ runner.temp }}/A/out/homenet-serve_linux_*
+            ${{ runner.temp }}/A/out/LICENSE
+            ${{ runner.temp }}/A/out/THIRD_PARTY_NOTICES.md
+            ${{ runner.temp }}/A/out/sha256sums
+            ${{ runner.temp }}/A/out/*.txt
+          retention-days: 14
+
+  draft:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ needs.build.outputs.tag }}
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-proof-${{ needs.build.outputs.tag }}
+          path: proof
+      - name: Draft release (not published)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -eu
+          cd out
+          sha256sum -c sha256sums
+          { printf '%s\n' "$TAG" "$GITHUB_SHA"; sha256sum sha256sums; cat sha256sums; } | cmp - ../proof/build-proof.txt
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists; leaving it untouched" >&2
+            exit 0
+          fi
+          test -s changes.txt
+          grep -Fx "## HomeNet $TAG" changes.txt >/dev/null
+          flags=()
+          if [[ "$TAG" == *-rc.* ]]; then flags=(--prerelease --latest=false); fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag "${flags[@]}" --title "$TAG" \
+            --notes-file changes.txt \
+            *.ipk homenet-serve_linux_* LICENSE THIRD_PARTY_NOTICES.md sha256sums

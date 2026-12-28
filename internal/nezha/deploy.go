@@ -1,0 +1,682 @@
+package nezha
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nbsean/HomeNet/internal/platform"
+	"github.com/nbsean/HomeNet/internal/redact"
+	"github.com/nbsean/HomeNet/internal/vault"
+)
+
+// Shared Nezha task state machine (T-C V2-5). It runs in the __task-run
+// process with a one-time operator token (the deploy PAT) that arrives
+// through an anonymous pipe and lives only in a byte slice. The same stages
+// serve the node-management, discovery, renewal and cleanup actions:
+//
+//  1. meta.whoami + tools/list with the deploy PAT: the token must be
+//     limited to exactly the target server and hold nezha:server:exec and
+//     nezha:server:write, and the panel must list fs.write and server.exec.
+//     Anything else fails before the VPS is touched.
+//  2. fs.write of the packaged script to the staging name RemoteScript +
+//     StageSuffix (0700) and a sha256 check of the panel's reply (on a
+//     mismatch the staging file is removed and nothing is renamed).
+//  3. server.exec of installPrefix (mv -f onto RemoteScript) followed by a
+//     compile-time command template (one per mode, see renderCommand); every
+//     argument is a whitelisted request field, shell-quoted.
+//  4. (VPS side) the script writes ExportPath.
+//  5. the deploy PAT is cleared; the persisted read-only PAT pulls the
+//     export back through Pull (schema + sha256 checked LKG cache). With
+//     auto_import the caller's import (nezha_import write order) runs.
+//     Nothing ever syncs or applies.
+//
+// Upstream behaviour this binds to (nezhahq/nezha release v2.8.3, same
+// commit as mcp.go): mcp_tools_fs.go registers "fs.write" (scope
+// nezha:server:write; args server_id, path, content, encoding, mode,
+// create_dirs; result {size, sha256}); mcp_tools_exec.go registers
+// "server.exec" (scope nezha:server:exec; args server_id, cmd, args[],
+// timeout_seconds 1..300; result {exit_code, stdout, stderr, timed_out};
+// the agent runs cmd with args directly, without a shell); mcp.go answers
+// "tools/list" with result.tools[].name; model/api_token.go treats an
+// empty server list as "every server".
+
+// Deploy constants.
+const (
+	// DeployProtocol is the default protocol (CLI without --protocol).
+	DeployProtocol = "vless-reality"
+	// DeployHy2 is the second protocol: the VPS script generates the
+	// certificate name, so its sni and dest are empty.
+	DeployHy2 = "hysteria2"
+	// MaxScriptBytes caps the packaged script.
+	MaxScriptBytes = 128 << 10
+	// execTimeout is the server.exec timeout_seconds.
+	execTimeout = 150
+	// DeployBudget is the overall time budget of one deploy (design decision
+	// Q2): it ends well before the 300 s task deadline, so an exhausted
+	// budget always settles VPS_DEPLOY_FAILED (reason deploy_budget) and
+	// never a timed-out task.
+	DeployBudget = 270 * time.Second
+)
+
+// Minimum remaining budget checked before each stage starts: stage 1 is
+// two 15 s calls, stage 2 one 15 s call (fs.write uses the read-side
+// argv), stage 3 the single 170 s server.exec (the only exception to the
+// read-side --max-time 15: remote exec timeout 150 s + margin). Worst
+// case 30+15+170 = 215 s leaves >= 55 s within DeployBudget.
+const (
+	needPreflight = 30 * time.Second
+	needUpload    = 15 * time.Second
+	needExec      = 170 * time.Second
+)
+
+// ReasonBudget is the failure reason of an exhausted deploy budget.
+const ReasonBudget = "deploy_budget"
+
+// DeployFailed is the shared failure result code of the Nezha stage machine.
+const DeployFailed = "VPS_DEPLOY_FAILED"
+
+// Required scopes of the deploy PAT.
+const (
+	scopeExec  = "nezha:server:exec"
+	scopeWrite = "nezha:server:write"
+	scopeRead  = "nezha:server:read" // v2.3.2: discovery reads its result back
+)
+
+// DeployRequest is the validated whitelist of the Nezha task methods: node
+// management (`nodes.go`), discovery (`discover.go`) and renewal (`renew.go`). The retired one-click deploy mode has no request shape.
+type DeployRequest struct {
+	VPSID              int
+	Region, Mode, Host string
+	Force              bool // renew --force (B3b, operator-only)
+	// v2.3.0 nodes mode: the node-manager action and its closed options
+	NodeAction string
+	NodeArgs   string // canonical "k=v" lines, sorted (comparable); see Opts
+}
+
+// ValidPAT reports a syntactically valid deploy PAT.
+func ValidPAT(tok []byte) bool { return vault.ValidPAT(tok) }
+
+func validHost(s string) bool {
+	return len(s) >= 3 && len(s) <= 128 && vault.ValidDomain(s)
+}
+
+// hy2Name mirrors deploy-node.sh hy2_name (B4): vault.ValidDomain (labels
+// 1-63, total <= 253, no empty label, no '-' at a label edge) plus
+// lowercase only, 2+ labels, a non-numeric last label (no IP literal) and
+// neutral (no acme/cert/priv/key/fullchain/begin). ValidDomain's character
+// set already excludes every metacharacter, quote, space and control.
+func hy2Name(s string) bool {
+	i := strings.LastIndexByte(s, '.')
+	return i >= 0 && vault.ValidDomain(s) && strings.ToLower(s) == s && strings.Trim(s[i+1:], "0123456789") != "" && neutralName(s)
+}
+
+// neutralName mirrors deploy-node.sh neutral (case-insensitive).
+func neutralName(s string) bool {
+	s = strings.ToLower(s)
+	for _, w := range []string{"acme", "cert", "priv", "key", "fullchain", "begin"} {
+		if strings.Contains(s, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate returns the first offending field ("" when valid). The value is
+// never echoed. The protocol fields are checked by the protocol's row of
+// the closed dispatch table (protocols.go).
+func (r DeployRequest) Validate() string {
+	if r.VPSID < 1 || r.VPSID > 1<<31-1 {
+		return "vps_id"
+	}
+	// v3.0.0: the one-click deploy mode (empty Mode) is retired; only the modes
+	// below may pass. Anything else - the old create request or a typo - is a
+	// mode error, never silently routed to another action.
+	switch r.Mode {
+	case RenewMode:
+		return r.validateRenew()
+	case DiscoverMode: // v2.2.0
+		return r.validateDiscover()
+	case NodesMode: // v2.3.0
+		return r.validateNodes(r.Opts())
+	}
+	return "mode"
+}
+
+// Params is the task-file form (no credential).
+func (r DeployRequest) Params() map[string]string {
+	if r.Mode == RenewMode {
+		return map[string]string{"vps_id": strconv.Itoa(r.VPSID), "mode": r.Mode, "host": r.Host, "force": strconv.FormatBool(r.Force)}
+	}
+	if r.Mode == DiscoverMode { // v2.2.0: vps_id, region, mode only
+		return map[string]string{"vps_id": strconv.Itoa(r.VPSID), "region": r.Region, "mode": r.Mode}
+	}
+	if r.Mode == NodesMode { // v2.3.0: vps_id, mode, action, opt.<key>
+		p := map[string]string{"vps_id": strconv.Itoa(r.VPSID), "mode": r.Mode, "action": r.NodeAction}
+		for k, v := range r.Opts() {
+			p["opt."+k] = v
+		}
+		return p
+	}
+	return nil
+}
+
+// ParseDeployParams reads the task-file form back and re-validates it.
+func ParseDeployParams(p map[string]string) (DeployRequest, bool) {
+	id, e1 := strconv.Atoi(p["vps_id"])
+	r := DeployRequest{VPSID: id, Mode: p["mode"]}
+	if r.Mode == DiscoverMode { // v2.2.0
+		d := DeployRequest{VPSID: id, Region: p["region"], Mode: DiscoverMode}
+		return d, e1 == nil && len(p) == 3 && d.Validate() == ""
+	}
+	if r.Mode == NodesMode { // v2.3.0
+		opts := NodeOptions{}
+		for k, v := range p {
+			if o, ok := strings.CutPrefix(k, "opt."); ok {
+				opts[o] = v
+			} else if k != "vps_id" && k != "mode" && k != "action" {
+				return DeployRequest{}, false
+			}
+		}
+		d := NodesRequest(id, p["action"], opts)
+		return d, e1 == nil && d.Validate() == ""
+	}
+	if r.Mode != RenewMode {
+		return DeployRequest{}, false
+	}
+	force, err := strconv.ParseBool(p["force"])
+	r.Host, r.Force = p["host"], force
+	return r, e1 == nil && err == nil && maps.Equal(p, r.Params()) && r.Validate() == ""
+}
+
+// shellQuote single-quotes s for /bin/sh.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// renderCommand builds the fixed stage-3 command of the request's mode;
+// ok=false for an invalid request or a mode without a command.
+func renderCommand(r DeployRequest) (string, bool) {
+	if r.Validate() != "" {
+		return "", false
+	}
+	switch r.Mode {
+	case RenewMode:
+		return renewCommand(r), true
+	case DiscoverMode: // v2.2.0
+		return discoverCommand(r), true
+	case NodesMode: // v2.3.0
+		return nodesCommand(r), true
+
+	}
+	// v3.0.0: unreachable through Validate (the deploy mode is gone); kept as a
+	// defensive false so a future mode cannot fall back to a deploy command.
+	return "", false
+}
+
+// Each mode selects its packaged file, remote path, completion marker and
+// stage 3 log message together. Commands stay in the per-mode templates.
+type deployScript struct {
+	mode, packaged, remote, marker, message string
+}
+
+var deployScripts = [...]deployScript{
+	{RenewMode, AcmeScriptRel, RemoteAcme, acmeDone, "stage 3: remote renew finished"},
+	{DiscoverMode, DiscoverScriptRel, RemoteDiscover, discoverDone, "stage 3: remote discovery finished (read-only)"},
+	{NodesMode, NodesScriptRel, RemoteNodes, nodesDone, "stage 3: remote node operation finished"},
+}
+
+func (r DeployRequest) script() *deployScript {
+	for i := range deployScripts {
+		if deployScripts[i].mode == r.Mode {
+			return &deployScripts[i]
+		}
+	}
+	return nil
+}
+
+// ScriptPath returns the packaged script below the share directory.
+func (r DeployRequest) ScriptPath() string {
+	if script := r.script(); script != nil {
+		return script.packaged
+	}
+	return ""
+}
+
+// SecretCaller is the deploy transport (platform.CurlJSONRPCSecret).
+type SecretCaller func(ctx context.Context, url string, token, body []byte, long bool) (platform.RPCReply, error)
+
+// DeploySpec is one deploy run.
+type DeploySpec struct {
+	ListStage func(int)
+	Req       DeployRequest
+	PAT       []byte // deploy PAT; cleared by Deploy before it returns
+	Script    []byte // packaged script content
+	Call      SecretCaller
+	Pull      PullSpec // read-only pull of stage 5 (Token = persisted PAT)
+	Log       func(string)
+	// Budget caps the whole deploy (0 = DeployBudget); Now is the clock of
+	// the per-stage budget checks (nil = time.Now). Test seams.
+	Budget time.Duration
+	Now    func() time.Time
+}
+
+// budget tracks the remaining deploy time.
+type budget struct {
+	end time.Time
+	now func() time.Time
+}
+
+func (b budget) left() time.Duration { return b.end.Sub(b.now()) }
+
+// short reports that fewer than need remain, or that ctx already expired.
+func (b budget) short(ctx context.Context, need time.Duration) bool {
+	return ctx.Err() != nil || b.left() < need
+}
+
+// stageFail maps a failure inside an expired budget to deploy_budget.
+func stageFail(ctx context.Context, stage int, reason string) DeployOutcome {
+	if ctx.Err() == context.DeadlineExceeded {
+		reason = ReasonBudget
+	}
+	return deployFail(stage, reason)
+}
+
+// DeployOutcome is the task result of one deploy or cleanup. Data is the
+// structured task result (B4): closed tokens and counts only.
+type DeployOutcome struct {
+	ResultCode, Reason string
+	Stage              int
+	Data               map[string]any
+	Renew              *RenewResult // a successful renew (B3b); nil otherwise
+}
+
+func deployFail(stage int, reason string) DeployOutcome {
+	return DeployOutcome{ResultCode: DeployFailed, Reason: reason, Stage: stage}
+}
+
+// Deploy runs the five stages. The deploy PAT is cleared on every path.
+func Deploy(ctx context.Context, s DeploySpec) DeployOutcome {
+	defer clear(s.PAT)
+	cmd, ok := renderCommand(s.Req)
+	script := s.Req.script()
+	if !ok || script == nil {
+		return deployFail(0, "request")
+	}
+	url, okURL := Endpoint(s.Pull.URL)
+	switch {
+	case !okURL:
+		return deployFail(0, "panel_url")
+	case !ValidPAT(s.PAT):
+		return deployFail(0, "deploy_pat")
+	case !hasInt(s.Pull.Whitelist, s.Req.VPSID):
+		return deployFail(0, "vps_not_whitelisted")
+	case !scriptOK(s.Script):
+		return deployFail(0, "script")
+	}
+	b, total := s.budget()
+	ctx, cancel := context.WithTimeout(ctx, total)
+	defer cancel()
+	d := &deployer{call: s.Call, url: url, tok: s.PAT, log: s.logf, script: script}
+	var permissionLog func(string)
+	if s.Req.Mode == NodesMode && s.Req.NodeAction == "list" {
+		permissionLog = s.Log
+	}
+	steps := []struct {
+		need time.Duration
+		run  func() string
+		done string
+	}{
+		{needPreflight, func() string { return d.preflight(ctx, s.Req.VPSID, s.Req.Mode == DiscoverMode, permissionLog) },
+			"stage 1: deploy token limited to vps " + strconv.Itoa(s.Req.VPSID) + " with exec+write scope"},
+		{needUpload, func() string {
+			return d.upload(ctx, s.Req.VPSID, s.Script)
+		}, "stage 2: script written to the vps (sha256 verified)"},
+		{needExec, func() string {
+			pre := installPrefix(script.remote)
+			return d.exec(ctx, s.Req.VPSID, pre+cmd)
+		}, script.message},
+	}
+	for i, st := range steps {
+		if s.Req.Mode == NodesMode && s.Req.NodeAction == "list" && s.ListStage != nil {
+			s.ListStage(i + 1)
+		}
+		if b.short(ctx, st.need) {
+			return deployFail(i+1, ReasonBudget)
+		}
+		if reason := st.run(); reason != "" {
+			return stageFail(ctx, i+1, reason)
+		}
+		s.logf(st.done)
+	}
+	if s.Req.Mode == DiscoverMode { // v2.2.0: stage 4 reads the discovery export with the deploy PAT
+		out := s.discoverFinish(ctx, d)
+		clear(s.PAT)
+		return out
+	}
+	if s.Req.Mode == NodesMode { // v2.3.0: result, then the read-only pull (stage 5)
+		clear(s.PAT)
+		return s.nodesFinish(ctx, d)
+	}
+	clear(s.PAT)
+	if s.Req.Mode == RenewMode {
+		return renewDone(d.out)
+	}
+	return deployFail(3, "request")
+}
+
+func (s DeploySpec) budget() (budget, time.Duration) {
+	now := s.Now
+	if now == nil {
+		now = time.Now
+	}
+	total := s.Budget
+	if total <= 0 {
+		total = DeployBudget
+	}
+	return budget{end: now().Add(total), now: now}, total
+}
+
+// scriptOK: non-empty printable ASCII text within MaxScriptBytes.
+func scriptOK(b []byte) bool {
+	if len(b) == 0 || len(b) > MaxScriptBytes {
+		return false
+	}
+	for _, c := range b {
+		if c >= 0x7f || (c < 0x20 && c != '\n' && c != '\t') {
+			return false
+		}
+	}
+	return true
+}
+
+// ScriptSHA256 is the hex sha256 of the script.
+func ScriptSHA256(b []byte) string {
+	return platform.SHA256Hex(b)
+}
+
+type deployer struct {
+	call   SecretCaller
+	url    string
+	tok    []byte
+	next   int
+	log    func(string)
+	out    string // stdout of the stage 3 command
+	script *deployScript
+}
+
+func (d *deployer) sender(ctx context.Context, long bool) rpcSender {
+	return func(body []byte) (platform.RPCReply, error) {
+		return d.call(ctx, d.url, d.tok, body, long)
+	}
+}
+
+// Only server.exec uses the long transport timeout.
+func (d *deployer) tool(ctx context.Context, name string, args map[string]any, out any) error {
+	d.next++
+	return d.sender(ctx, name == "server.exec").tool(d.next, name, args, out)
+}
+
+// preflight is stage 1. read (v2.3.2, discovery): stage 4 reads the result
+// with fs.read, so the panel must list it and the token must hold
+// nezha:server:read; checked here before anything runs on the VPS.
+func (d *deployer) preflight(ctx context.Context, id int, read bool, logf func(string)) string {
+	start := time.Now()
+	reason := d.checkScope(ctx, id, read)
+	if logf != nil {
+		logf("permission check: token scope " + strconv.FormatInt(time.Since(start).Milliseconds(), 10) + " ms")
+	}
+	if reason != "" {
+		return reason
+	}
+	start = time.Now()
+	reason = d.checkTools(ctx, read)
+	if logf != nil {
+		logf("permission check: available tools " + strconv.FormatInt(time.Since(start).Milliseconds(), 10) + " ms")
+	}
+	return reason
+}
+
+func (d *deployer) checkScope(ctx context.Context, id int, read bool) string {
+	var w whoami
+	if err := d.tool(ctx, "meta.whoami", nil, &w); err != nil {
+		return "whoami_" + FailClass(err)
+	}
+	if reason := deployScope(w, id); reason != "" {
+		return reason
+	}
+	if read && !scopeHas(w.Scopes, scopeRead) {
+		return "pat_scope_insufficient"
+	}
+	return ""
+}
+
+func (d *deployer) checkTools(ctx context.Context, read bool) string {
+	d.next++
+	raw, err := d.sender(ctx, false).request(d.next, "tools/list", map[string]any{})
+	if err != nil {
+		return "tools_list_" + FailClass(err)
+	}
+	var tl struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if json.Unmarshal(raw, &tl) != nil {
+		return "tools_list_" + FailParse
+	}
+	seen := map[string]bool{}
+	for _, t := range tl.Tools {
+		seen[t.Name] = true
+	}
+	if !seen["fs.write"] || !seen["server.exec"] || (read && !seen["fs.read"]) {
+		return "tools_missing"
+	}
+	return ""
+}
+
+// deployScope is the R4 rule: the token is limited to exactly the target
+// server (empty, several or a different server fail closed) and holds both
+// the exec and the write scope (panel wildcard semantics).
+func deployScope(w whoami, id int) string {
+	switch {
+	case len(w.ServerIDs) == 0:
+		return "pat_scope_unbounded"
+	case len(w.ServerIDs) != 1:
+		return "pat_scope_multiple_servers"
+	case w.ServerIDs[0] != id:
+		return "pat_scope_wrong_server"
+	case !scopeHas(w.Scopes, scopeExec) || !scopeHas(w.Scopes, scopeWrite):
+		return "pat_scope_insufficient"
+	}
+	return ""
+}
+
+// scopeHas mirrors the panel's scopeMatches (exact, nezha:*, resource:*).
+func scopeHas(owned []string, want string) bool {
+	for _, s := range owned {
+		s = strings.TrimSpace(s)
+		p, wild := strings.CutSuffix(s, ":*")
+		if s == want || (wild && strings.HasPrefix(want, p+":")) {
+			return true
+		}
+	}
+	return false
+}
+
+// Stage 2 writes to the staging path and checks the panel's sha256.
+func (d *deployer) upload(ctx context.Context, id int, script []byte) string {
+	path := d.script.remote
+	var r struct {
+		Size   int    `json:"size"`
+		SHA256 string `json:"sha256"`
+	}
+	args := map[string]any{"server_id": id, "path": path + StageSuffix, "content": string(script), "encoding": "utf8", "mode": "0700", "create_dirs": true}
+	if err := d.tool(ctx, "fs.write", args, &r); err != nil {
+		return "fs_write_" + FailClass(err)
+	}
+	if r.Size != len(script) || r.SHA256 != ScriptSHA256(script) {
+		// Never renamed: best-effort removal of the staging file only.
+		var x execResult
+		_ = d.tool(ctx, "server.exec", map[string]any{"server_id": id, "cmd": "/bin/sh",
+			"args": []string{"-c", "rm -f " + shellQuote(path+StageSuffix)}, "timeout_seconds": 10}, &x)
+		return "fs_write_" + RejectTransport
+	}
+	return ""
+}
+
+// StageSuffix (v1.3 S2-A): fs.write targets the staging name <path>.new in
+// the same directory; only the stage 3 command renames it onto <path>
+// (rename(2), atomic within one filesystem), so a renewal timer or a
+// foreground run reading <path> never executes a partially rewritten file.
+const StageSuffix = ".new"
+
+// installPrefix is the fixed head of every stage 3 command: it runs only
+// after the sha256 check passed and is followed by the exec template.
+func installPrefix(path string) string {
+	return "mv -f " + shellQuote(path+StageSuffix) + " " + shellQuote(path) + " && "
+}
+
+// execResult is the server.exec structuredContent subset.
+type execResult struct {
+	ExitCode int    `json:"exit_code"`
+	Out      string `json:"stdout"`
+	ErrOut   string `json:"stderr"`
+	TimedOut bool   `json:"timed_out"`
+}
+
+// exec is stage 3: the constant template through /bin/sh -c.
+func (d *deployer) exec(ctx context.Context, id int, cmd string) string {
+	var r execResult
+	args := map[string]any{"server_id": id, "cmd": "/bin/sh", "args": []string{"-c", cmd}, "timeout_seconds": execTimeout}
+	if err := d.tool(ctx, "server.exec", args, &r); err != nil {
+		return "server_exec_" + FailClass(err)
+	}
+	d.out = r.Out
+	d.remoteLog(r.Out)
+	d.remoteLog(r.ErrOut)
+	switch {
+	case r.TimedOut:
+		return "remote_timeout"
+	case r.ExitCode == 10: // v2.3.0: the script's dependency check (nothing changed)
+		if m := missingDeps(r.ErrOut); m != "" {
+			return "missing_dependency:" + m
+		}
+		return "remote_exit_10"
+	case r.ExitCode != 0:
+		return "remote_exit_" + strconv.Itoa(r.ExitCode)
+	case !strings.Contains(r.Out, d.script.marker):
+		return "remote_incomplete"
+	}
+	return ""
+}
+
+// depNames is the closed set a VPS script may report as missing (v2.3.0).
+var depNames = []string{"python3", "python3>=3.7", "ip", "ss", "openssl", "docker", "systemctl", "apt-get", "dpkg"}
+
+// missingDeps reads "homenet-<x>: missing_dependency <name>..." from stderr;
+// only names of depNames pass (comma-joined), anything else gives "".
+func missingDeps(stderr string) string {
+	for _, l := range strings.Split(stderr, "\n") {
+		_, rest, ok := strings.Cut(strings.TrimSpace(l), ": missing_dependency ")
+		if !ok {
+			continue
+		}
+		var out []string
+		for _, n := range strings.Fields(rest) {
+			if !slices.Contains(depNames, n) || len(out) == len(depNames) {
+				return ""
+			}
+			out = append(out, n)
+		}
+		return strings.Join(out, ",")
+	}
+	return ""
+}
+
+// remoteLog keeps the last lines of remote output; any line carrying a
+// key, token or bearer marker is dropped entirely, the rest is redacted.
+func (d *deployer) remoteLog(s string) {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > 8 {
+		lines = lines[len(lines)-8:]
+	}
+	for _, l := range lines {
+		low := strings.ToLower(l)
+		if l == "" {
+			continue
+		}
+		if strings.Contains(low, "private") || strings.Contains(low, "nzp_") || strings.Contains(low, "bearer") || strings.Contains(low, "key") {
+			l = redact.Redacted
+		}
+		d.log("vps: " + redact.Line(l))
+	}
+}
+
+// parseResult checks one reply (single application/json JSON-RPC document
+// with the expected id) and returns its result object.
+func parseResult(r platform.RPCReply, id int) (json.RawMessage, error) {
+	switch {
+	case isStream(r):
+		return nil, fail(FailStream)
+	case r.HTTPCode == 401 || r.HTTPCode == 403:
+		return nil, fail(FailAuth)
+	case r.HTTPCode != 200:
+		return nil, fail(FailHTTP)
+	case !strings.HasPrefix(strings.ToLower(r.ContentType), "application/json"):
+		return nil, fail(FailParse)
+	}
+	var rep struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      json.RawMessage `json:"id"`
+		Error   *struct {
+			Code int `json:"code"`
+		} `json:"error"`
+		Result json.RawMessage `json:"result"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(r.Body))
+	if err := dec.Decode(&rep); err != nil || dec.More() || rep.JSONRPC != "2.0" || string(rep.ID) != strconv.Itoa(id) {
+		return nil, fail(FailParse)
+	}
+	switch {
+	case rep.Error != nil && rep.Error.Code == -32001:
+		return nil, fail(FailAuth)
+	case rep.Error != nil:
+		return nil, fail(FailRPC)
+	case len(rep.Result) == 0 || rep.Result[0] != '{':
+		return nil, fail(FailParse)
+	}
+	return rep.Result, nil
+}
+
+// toolResult extracts structuredContent of a tools/call result.
+func toolResult(raw json.RawMessage) (json.RawMessage, error) {
+	var res struct {
+		IsError    bool            `json:"isError"`
+		Structured json.RawMessage `json:"structuredContent"`
+		Content    []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	switch {
+	case json.Unmarshal(raw, &res) != nil:
+		return nil, fail(FailParse)
+	case res.IsError && len(res.Content) == 1 && res.Content[0].Type == "text" && res.Content[0].Text == agentNotFound:
+		return nil, fail(FailNotFound)
+	case res.IsError:
+		return nil, fail(FailTool)
+	case len(res.Structured) == 0 || res.Structured[0] != '{':
+		return nil, fail(FailParse)
+	}
+	return res.Structured, nil
+}
+
+func (s DeploySpec) logf(line string) {
+	if s.Log != nil {
+		s.Log(line)
+	}
+}

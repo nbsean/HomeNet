@@ -1,0 +1,81 @@
+{
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "intent_get.schema.json",
+  "title": "homenet intent_get (ok:true reply): envelope and capabilities",
+  "description": "A non-null intent must use schema 5. The backend also rejects duplicate keys and non-integer JSON number spellings, and validates the document fields. Protocol capabilities and the RPC contract are versioned independently.",
+  "x-contract-version": 4,
+  "type": "object",
+  "required": ["ok", "method", "present", "valid", "revision", "intent", "errors", "enums", "secrets_meta", "capabilities"],
+  "properties": {
+    "envelope": { "$ref": "envelope.schema.json#/$defs/plain_envelope" },
+    "ok": { "const": true },
+    "method": { "const": "intent_get" },
+    "present": { "type": "boolean" },
+    "valid": { "type": "boolean" },
+    "revision": { "type": "integer" },
+    "config_recovery": { "enum": ["restored", "committed", "discarded"] },
+    "sha256_prefix": { "type": ["string", "null"] },
+    "intent": {
+      "type": ["object", "null"],
+      "required": ["schema_version"],
+      "properties": { "schema_version": { "type": "integer", "const": 5 } }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "code"],
+        "properties": { "path": { "type": "string" }, "code": { "type": "string" } },
+        "additionalProperties": true
+      }
+    },
+    "enums": { "type": "object" },
+    "secrets_meta": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ref", "type", "configured"],
+        "properties": {
+          "ref": { "type": "string" },
+          "type": { "type": "string" },
+          "configured": { "type": "boolean" },
+          "fingerprint": { "type": ["string", "null"] },
+          "host_masked": { "type": ["string", "null"] },
+          "in_use_by": { "type": "array", "items": { "type": "string" } },
+          "updated_at": { "type": ["string", "null"] }
+        },
+        "additionalProperties": true
+      }
+    },
+    "contract": { "const": 4 },
+    "contract_max": { "type": "integer" },
+    "capabilities": {
+      "type": "object",
+      "required": ["features", "limits", "protocols"],
+      "properties": {
+        "features": { "type": "object" },
+        "limits": { "type": "object" },
+        "protocols": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": { "name": { "type": "string" } },
+            "additionalProperties": true
+          }
+        },
+        "min_core": { "type": "string" },
+        "schema_version": { "type": "integer" },
+        "acme": { "type": "boolean" },
+        "ca_fingerprint": { "type": "boolean" },
+        "ca_fingerprint_protocols": { "type": "array", "items": { "type": "string" } },
+        "network_preset": { "type": "boolean" },
+        "probe_scope": { "type": "boolean" },
+        "vps_protocols": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

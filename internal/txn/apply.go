@@ -1,0 +1,283 @@
+package txn
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+
+	"github.com/nbsean/HomeNet/internal/compiler"
+	"github.com/nbsean/HomeNet/internal/platform"
+)
+
+// Apply ports cmd_apply (homenet:2520-2707). Phase order is the bash one:
+// PENDING_STOP → CLEANING_CACHE → PROMOTING → UCI_COMMITTING → STARTING →
+// PROBING → COMMITTING. Any failure (or SIGINT/SIGTERM while the transaction
+// is active) restores the snapshot and exits 2 (restored) or 3 (restore
+// failed, pending kept).
+func (e *Engine) Apply(ctx context.Context) int {
+	md, ok, code := e.modeGate("apply")
+	if !ok {
+		return code
+	}
+	e.Log("=== [apply] flock 互斥 -> 代际校验 -> 完整快照 -> 持久化 pending -> 停服清缓存 -> 原子发布 -> 探活（0/1/2/3）===")
+	if e.DryRun {
+		e.applyDryRun()
+		return ExitOK
+	}
+	if e.nonRootRefused() {
+		return e.fail("preflight 失败：homenet apply 需要 root 权限")
+	}
+	if !e.acquireLock() {
+		return ExitErr
+	}
+	gen, ok := e.preflightFor(ctx, md)
+	if !ok {
+		return ExitErr
+	}
+	if h := e.hotPlan(ctx); h != nil { // v1.6.0 PR H: no stop/start, no dnsmasq restart
+		e.tx.genID = gen
+		return e.hotApply(ctx, h)
+	}
+	if e.windowRequired() && !e.WindowConfirmed {
+		e.RecoveryReason = ReasonWindowRequired
+		return e.fail("此改动需要重启 OpenClash（会短暂中断全屋 DNS），请在维护窗口确认后再生效（未做任何修改）")
+	}
+	snap := e.createSnapshot()
+	if snap == "" {
+		return e.fail("快照创建或空间/可恢复性自检失败，已中止发布（未停服、未修改现网）")
+	}
+	base := filepath.Base(snap)
+	e.tx.snap, e.tx.snapBase, e.tx.genID = snap, base, gen
+	if !e.claimPublic(snap) || writeMarker(e.backup("pending"), base) != nil {
+		return e.fail("无法持久化 pending 标记，已中止发布（未停服、未修改现网）")
+	}
+	e.writeState("PENDING_STOP", "snapshot_committed")
+	e.Log("已创建受管清单快照并持久化 pending 标记: " + base + " (chmod 600)")
+
+	return e.transact(ctx)
+}
+
+// transact runs the destructive part with the recovery guard: a phase
+// failure, a signal, or a panic all end in runRecovery (exit 2/3).
+func (e *Engine) transact(ctx context.Context) (code int) {
+	phaseCtx := e.beginTx(ctx)
+	defer func() {
+		if r := recover(); r != nil {
+			code = e.runRecovery("unexpected_exit_1")
+		}
+	}()
+	if !e.runPhases(phaseCtx) {
+		return e.runRecovery(e.failReason())
+	}
+	if sig := e.enterCommit(); sig != "" {
+		return e.runRecovery("signal_" + sig)
+	}
+	return e.commit()
+}
+
+func (e *Engine) applyDryRun() {
+	e.Log("[dry-run] 1) 获取 " + e.backup(".homenet.lock") + " 互斥锁，核查无未完成 pending 事务与代际清单完整性")
+	e.Log("[dry-run] 2) 全量预检 + statvfs 块级空间预算（保留 " + strconv.Itoa(e.Env.KeepSnapshots) + " 份 + " + strconv.Itoa(e.Env.MinFreeMiB) + " MiB 余量）")
+	e.Log("[dry-run] 3) 打包白名单受管文件清单至 " + e.backup("openclash-backup-<UNIQUE>.tar.gz") + " + .sha256 并持久化 pending")
+	e.Log("[dry-run] 4) 安装 INT/TERM/EXIT 幂等恢复 trap -> 停服 -> 清理 " + e.Env.CacheDB + " -> 原子发布 -> 切 UCI -> 恢复缺失或为空的订阅缓存 (LKG) -> 启服 -> 探活 -> 备份内核已验证的订阅缓存至 LKG（0成功 / 1预检失败 / 2失败已回滚 / 3回滚失败）")
+}
+
+// runPhases executes the destructive phases; false = roll back.
+func (e *Engine) runPhases(ctx context.Context) bool {
+	if !e.runInit(ctx, e.Env.OpenClashInit, "stop") {
+		e.Warn("停止 OpenClash 失败，触发回滚")
+		return false
+	}
+	for _, step := range []func(context.Context) bool{e.phaseCleanCache, e.phasePromote, e.phaseUCI, e.phaseStart, e.phaseProbe} {
+		if ctx.Err() != nil || !step(ctx) {
+			return false
+		}
+	}
+	return ctx.Err() == nil
+}
+
+func (e *Engine) phaseCleanCache(ctx context.Context) bool {
+	e.writeState("CLEANING_CACHE", "")
+	if !isFile(e.Env.CacheDB) {
+		return true
+	}
+	ok := os.Remove(e.Env.CacheDB) == nil
+	if !ok {
+		e.Warn("清理 " + e.Env.CacheDB + " 失败")
+	}
+	e.Log("已清理旧缓存: " + e.Env.CacheDB)
+	return ok
+}
+
+func (e *Engine) phasePromote(ctx context.Context) bool {
+	e.writeState("PROMOTING", "")
+	e.oldSubs = e.activeSources()
+	if e.adopting {
+		e.oldSubs = nil // an unmanaged installation has no trusted HomeNet slot
+	}
+	e.newSubs = subscriptionSources(platform.ReadInspectionCache(e.v4.staged.Config, maxSeedBytes))
+	if len(e.newSubs) != len(e.v4Airports()) || !e.alignSubscriptions(e.oldSubs, e.newSubs) {
+		e.Warn("订阅缓存来源切换失败，触发回滚")
+		return false
+	}
+	if e.adopting {
+		e.Log("接管订阅缓存种子: " + strconv.Itoa(e.seedAdoptedCaches(e.adoptSeeds, e.providerDir())))
+	}
+	return e.promoteV4()
+}
+
+func (e *Engine) phaseStart(ctx context.Context) bool {
+	e.writeState("STARTING", "")
+	e.restoreLKGIfBroken(e.newSubs)
+	if !e.runInit(ctx, e.Env.OpenClashInit, "start") {
+		e.Warn("启动 OpenClash 失败，触发回滚")
+		return false
+	}
+	return true
+}
+
+// phaseProbe maps the internal probe sub-phase codes: 11/12 (and any other
+// non-zero) only ever trigger recovery, i.e. external exit 2/3.
+func (e *Engine) phaseProbe(ctx context.Context) bool {
+	e.writeState("PROBING", "")
+	settle := e.Env.ApplySettleSecs
+	if settle == "" {
+		settle = "12"
+	}
+	if settle != "0" {
+		if n, err := strconv.Atoi(settle); err == nil && n > 0 {
+			e.sleep(ctx, n)
+		}
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	switch rc := e.probePhase(ctx); rc {
+	case 0:
+		if !e.replacementsReady(e.subNodes) {
+			return false
+		}
+		if e.adoptInput != nil {
+			if v := e.invariantViolation(ctx, *e.adoptInput); v != "" {
+				e.Warn("接管后关键开关异常: " + v)
+				return false
+			}
+		}
+		return true
+	case probeFailed:
+		e.Warn("双路探活未通过，触发自动快照回滚！")
+	case policyFailed:
+		e.Warn("运行态策略一致性校验未通过，触发自动快照回滚！")
+	default:
+		e.Warn("探活或运行态策略校验异常退出 (" + strconv.Itoa(rc) + ")，触发自动快照回滚！")
+	}
+	e.attributeFailure() // B2
+	return false
+}
+
+// commit ports homenet 2698-2706. A SIGINT/SIGTERM that lands in the commit
+// window never triggers recovery and never interrupts the tail: every step
+// (last, pending, tx-state, staging cleanup, prune) completes first, then the
+// first such signal decides the exit code, 130 (INT) / 143 (TERM), like bash
+// (design decision). The Notify registration stays installed throughout.
+func (e *Engine) commit() int {
+	e.writeState("COMMITTING", "")
+	if !e.commitReady() {
+		return e.runRecovery("generation_drift")
+	}
+	if !e.v4Commit() {
+		e.writeState("RECOVERY_FAILED", "generation_record")
+		e.finish()
+		return ExitRestoreF
+	}
+	e.finishMarkers(e.tx.snapBase)
+	e.tx.mu.Lock()
+	e.tx.active = false
+	e.tx.mu.Unlock()
+	e.saveLKG(e.subNodes, e.newSubs)
+	if e.RollbackIssue == "" {
+		e.prune(e.Env.KeepSnapshots)
+	}
+	if e.PersistenceIssue == "" && e.RollbackIssue == "" {
+		e.trimSubscriptions()
+		e.Log("APPLIED: 事务上线与真实双路探活全部通过！")
+	}
+	return e.commitExit()
+}
+
+// commitExit closes the commit window and maps a signal received in it.
+func (e *Engine) commitExit() int {
+	e.tx.mu.Lock()
+	defer e.tx.mu.Unlock()
+	e.tx.done = true
+	switch e.tx.commitSig {
+	case "INT":
+		return ExitSIGINT
+	case "TERM":
+		return ExitSIGTERM
+	}
+	return ExitOK
+}
+
+// uciManagedKeys are the 25 managed openclash.config keys of homenet
+// 2591-2615 in the bash order (design decision C.2). dashboard_password is
+// handled separately and preserved when it already holds a real value.
+var uciManagedKeys = compiler.UCIManaged() // v1.6.0 PR C: one table, shared with the adoption preview
+
+// UCIManagedKeyCount is config_path + the 24 switches = 25.
+func UCIManagedKeyCount() int { return 1 + len(uciManagedKeys) }
+
+func (e *Engine) uci(ctx context.Context, stdin []byte, args ...string) bool {
+	_, _, code, err := e.Run.Run(ctx, "uci", args, stdin)
+	return err == nil && code == 0
+}
+
+func (e *Engine) uciRevert(ctx context.Context) {
+	_ = e.uci(ctx, nil, "revert", "openclash")
+}
+
+func (e *Engine) phaseUCI(ctx context.Context) bool {
+	e.writeState("UCI_COMMITTING", "")
+	dpw := ""
+	if out, _, code, err := e.Run.Run(ctx, "uci", []string{"-q", "get", "openclash.config.dashboard_password"}, nil); err == nil && code == 0 {
+		dpw = trimOut(out)
+	}
+	ok := e.uci(ctx, nil, "set", "openclash.config.config_path="+e.v4.target)
+	for _, kv := range uciManagedKeys {
+		ok = ok && e.uci(ctx, nil, "set", "openclash.config."+kv[0]+"="+e.uciValue(kv[0], kv[1]))
+	}
+	for _, kv := range e.smartUCI() { // v1.5.0 PR A Tier 1, same single commit
+		ok = ok && e.uci(ctx, nil, "set", "openclash.config."+kv[0]+"="+kv[1])
+	}
+	if e.adopting { // v1.6.0 PR D (D5): custom DNS off in the same commit
+		for _, kv := range adoptExtraUCI {
+			ok = ok && e.uci(ctx, nil, "set", "openclash.config."+kv[0]+"="+kv[1])
+		}
+		ok = ok && e.disableDNSServers(ctx)
+	}
+	if !ok {
+		e.uciRevert(ctx)
+		e.Warn("UCI config_path 或受管策略开关写入失败，触发回滚")
+		return false
+	}
+	if !e.dashboardPassword(ctx, dpw) {
+		return false
+	}
+	if !e.uci(ctx, nil, "commit", "openclash") {
+		e.uciRevert(ctx)
+		e.Warn("UCI commit openclash 失败，触发回滚")
+		return false
+	}
+	e.Log("已锁定 25 项受管 openclash.config UCI 策略并完成单次 commit openclash（smart/core_type/端口/认证/ACL 保持原值）")
+	return true
+}
+
+// dashboardPassword keeps an existing dashboard password; the compiled v4
+// config carries its own controller secret, so nothing is initialised here.
+func (e *Engine) dashboardPassword(_ context.Context, existing string) bool {
+	if existing != "" && existing != "0" {
+		e.Log("保留设备现有 UCI dashboard_password（未覆盖）")
+	}
+	return true
+}

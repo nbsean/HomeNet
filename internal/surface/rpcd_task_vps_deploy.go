@@ -1,0 +1,244 @@
+package surface
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/nbsean/HomeNet/internal/intent"
+	"github.com/nbsean/HomeNet/internal/nezha"
+	"github.com/nbsean/HomeNet/internal/platform"
+	"github.com/nbsean/HomeNet/internal/policy"
+	"github.com/nbsean/HomeNet/internal/task"
+	"github.com/nbsean/HomeNet/internal/vault"
+)
+
+// Each supported VPS action validates its own parameters before opening the task.
+
+const (
+	vpsRenewMethod    = "task_start_acme_renew"
+	vpsDiscoverMethod = "task_start_vps_discover" // v2.2.0
+	vpsNodesMethod    = "task_start_vps_nodes"    // v2.3.0
+)
+
+// vpsRenewParams (v1.3 B3b, task_start_acme_renew, admin): vps_id
+// (whitelisted, else E_NOT_FOUND), host (optional: the issued host by
+// default; hy2_name rule and a vless-ws-tls host of that VPS's cached
+// export, else E_VALIDATION host), force (renew --force, operator-only:
+// CA rate limit), deploy_pat. No confirm: a renewal is non-destructive
+// (the VPS keeps the old pair unless the new one is complete).
+// vpsDiscoverParams (v2.2.0, task_start_vps_discover, admin): vps_id
+// (whitelisted, else E_NOT_FOUND), region (every discovered node's region),
+// deploy_pat (one-time: the discovery needs fs.write + server.exec).
+var vpsDiscoverParams = []paramSpec{
+	{"vps_id", kindInt, true}, {"region", kindString, true}, {"deploy_pat", kindString, true},
+}
+
+// vpsNodesParams (v2.3.0, task_start_vps_nodes, admin): vps_id (whitelisted),
+// action (node-manager action), options (object of string values, the closed
+// per-action set of nezha.nodeActions), deploy_pat.
+var vpsNodesParams = []paramSpec{
+	{"vps_id", kindInt, true}, {"action", kindString, true}, {"options", kindObject, false}, {"deploy_pat", kindString, true},
+}
+
+var vpsRenewParams = []paramSpec{
+	{"vps_id", kindInt, true}, {"host", kindString, false}, {"force", kindBool, false}, {"deploy_pat", kindString, true},
+}
+
+func addVPSSignatures(sig map[string]any) {
+	sig[vpsRenewMethod] = paramSignature(vpsRenewParams)
+	sig[vpsDiscoverMethod] = paramSignature(vpsDiscoverParams)
+	sig[vpsNodesMethod] = paramSignature(vpsNodesParams)
+}
+
+// callVPSTask is the shared rpcd entry of the VPS task methods.
+func callVPSTask(method string) int {
+	raw, _ := io.ReadAll(io.LimitReader(os.Stdin, maxCfgInput+1))
+	defer clear(raw)
+	if len(raw) > maxCfgInput {
+		drainStdin()
+		return emitBusiness(method, codeInvalidParam, "invalid_params")
+	}
+	req, pat, field, ok := parseVPSTask(method, raw)
+	defer clear(pat)
+	switch {
+	case !ok:
+		return emitBusiness(method, codeInvalidParam, "invalid_params")
+	case field != "":
+		return emitVPSFieldError(method, field, vault.CodePattern)
+	}
+	if field := vpsDeployWhitelisted(req.VPSID); field == "vps_id" && req.Mode != "" {
+		return emitBusiness(method, codeNotFound, "vps_not_whitelisted")
+	} else if field != "" {
+		return emitVPSFieldError(method, field, vault.CodeEnum)
+	}
+	if req.Mode == nezha.RenewMode && req.Host != "" && len(renewNodes(req.VPSID, req.Host)) == 0 {
+		return emitVPSFieldError(method, "host", vault.CodeEnum)
+	}
+	if vpsDeployPendingTx() {
+		return emitBusiness(method, codePendingTx, "pending_tx")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return emitBusiness(method, codeInternal, "self_exe_unresolved")
+	}
+	action := vpsActionOf(req.Mode)
+	return submitTask(method, task.StartSpec{Dir: platform.TaskRunDir(), Action: action, Params: req.Params(),
+		Exe: exe, Env: os.Environ(), Secret: pat}, "")
+}
+
+// parseVPSTask applies the typed whitelist of method. ok=false is
+// E_INVALID_PARAM (shape, unknown key, wrong type, non-string session);
+// field names the first value that fails validation (E_VALIDATION, never
+// echoed). The PAT is returned as a fresh byte slice
+// copied out of the raw JSON string.
+func parseVPSTask(method string, raw []byte) (nezha.DeployRequest, []byte, string, bool) {
+	var top map[string]json.RawMessage
+	dec := json.NewDecoder(bytes.NewReader(bytes.TrimSpace(raw)))
+	if err := dec.Decode(&top); err != nil || top == nil || dec.More() {
+		return nezha.DeployRequest{}, nil, "", false
+	}
+	patRaw := top["deploy_pat"]
+	delete(top, "deploy_pat")
+	defer clear(patRaw)
+	vals := map[string]any{}
+	for k, v := range top {
+		x, err := intent.DecodeJSON(v)
+		if err != nil {
+			return nezha.DeployRequest{}, nil, "", false
+		}
+		vals[k] = x
+	}
+	if !stripParamSession(vals) {
+		return nezha.DeployRequest{}, nil, "", false
+	}
+	if len(patRaw) < 2 || patRaw[0] != '"' || patRaw[len(patRaw)-1] != '"' {
+		return nezha.DeployRequest{}, nil, "", false
+	}
+	vals["deploy_pat"] = ""
+	var spec []paramSpec
+	switch method {
+	case vpsRenewMethod:
+		spec = vpsRenewParams
+	case vpsDiscoverMethod: // v2.2.0
+		spec = vpsDiscoverParams
+	case vpsNodesMethod: // v2.3.0
+		spec = vpsNodesParams
+	default:
+		return nezha.DeployRequest{}, nil, "", false
+	}
+	if !validParams(vals, spec) {
+		return nezha.DeployRequest{}, nil, "", false
+	}
+	str := func(k string) string { s, _ := vals[k].(string); return s }
+	num := func(k string) int {
+		n, _ := vals[k].(json.Number)
+		i, err := strconv.Atoi(n.String())
+		if err != nil {
+			return -1
+		}
+		return i
+	}
+	req := nezha.DeployRequest{}
+	if method == vpsRenewMethod {
+		force, _ := vals["force"].(bool)
+		req = nezha.DeployRequest{VPSID: num("vps_id"), Mode: nezha.RenewMode, Host: str("host"), Force: force}
+	} else if method == vpsDiscoverMethod {
+		req = nezha.DeployRequest{VPSID: num("vps_id"), Mode: nezha.DiscoverMode, Region: str("region")}
+	} else if method == vpsNodesMethod { // v2.3.0: every option value must be a string
+		opts := nezha.NodeOptions{}
+		raw, _ := vals["options"].(map[string]any)
+		for k, v := range raw {
+			s, isStr := v.(string)
+			if !isStr || strings.ContainsAny(s, "\n\r=") || strings.ContainsAny(k, "\n\r=") {
+				return nezha.DeployRequest{}, nil, "", false
+			}
+			opts[k] = s
+		}
+		req = nezha.NodesRequest(num("vps_id"), str("action"), opts)
+	} else {
+		return nezha.DeployRequest{}, nil, "", false
+	}
+	if vpsActionOf(req.Mode) == "" { // v3.0.0: retired / unknown modes never run
+		return req, nil, "mode", true
+	}
+	if f := req.Validate(); f != "" {
+		return req, nil, f, true
+	}
+	pat := append([]byte(nil), patRaw[1:len(patRaw)-1]...)
+	if !nezha.ValidPAT(pat) {
+		clear(pat)
+		return req, nil, "deploy_pat", true
+	}
+	return req, pat, "", true
+}
+
+const codePendingTx = "E_PENDING_TX"
+
+// vpsActionOf is the task action (and action lock) of a request mode, or "" for
+// a mode this build does not run: the v3.0.0 retired one-click deploy mode is
+// the empty string, so it can never be routed to a cleanup action by accident.
+func vpsActionOf(mode string) string {
+	switch mode {
+	case nezha.RenewMode:
+		return "vps_renew"
+	case nezha.DiscoverMode: // v2.2.0
+		return "vps_discover"
+	case nezha.NodesMode: // v2.3.0
+		return "vps_nodes"
+	}
+	return ""
+}
+
+// renewNodes returns the router node ids (intent self_nodes ids) of the
+// vless-ws-tls nodes of vps id's cached export served by host ("" = every
+// one); an empty, non-nil slice when the export has such a node but the
+// router imported none. nil = no such export node.
+func renewNodes(id int, host string) []string {
+	exp, reject, err := nezha.ReadExport(cfgDir(), id)
+	if err != nil || reject != "" {
+		return nil
+	}
+	var ids []string
+	for _, n := range exp.Nodes {
+		if n.Fields["protocol"] == nezha.DeployWSTLS && (host == "" || n.Fields["host"] == host) {
+			ids = append(ids, nezha.NodeID(id, n.Name))
+		}
+	}
+	return ids
+}
+
+// vpsDeployPendingTx is the unfinished-transaction gate shared by the rpcd
+// and CLI deploy entries (same files as the task_start_* gate).
+func vpsDeployPendingTx() bool {
+	cfg := platform.LoadPaths()
+	return exists(cfg.TXState) || exists(cfg.Pending)
+}
+
+// vpsDeployWhitelisted reads (never writes) the intent: nezha must be
+// configured and vps_id whitelisted.
+func vpsDeployWhitelisted(id int) string {
+	v := readCfgView()
+	if v.Code != "" || !v.Loaded.Present || !v.Loaded.Valid {
+		return "intent"
+	}
+	sec := nezha.SectionOf(v.Loaded.Doc)
+	switch {
+	case !sec.Enabled || sec.PanelRef == "" || sec.PATRef == "":
+		return "nezha"
+	case !slices.Contains(sec.Whitelist, id):
+		return "vps_id"
+	}
+	return ""
+}
+
+// Task errors include the task schema and method as well as the field.
+func emitVPSFieldError(method, path, code string) int {
+	out := cfgFieldError(path, code)
+	out["schema_version"], out["method"] = policy.SchemaVersion, method
+	return writeJSON(out)
+}

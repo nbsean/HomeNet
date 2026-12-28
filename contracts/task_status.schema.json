@@ -1,0 +1,62 @@
+{
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "task_status.schema.json",
+  "title": "homenet task_status (ok:true reply): the task result envelope",
+  "description": "state is the frozen task state set; queued and running are the only non-final states. result is the optional structured result (closed tokens, counts and names only); warn_codes and attribution are its top-level aliases. result_code / reason are machine tokens.",
+  "x-contract-version": 4,
+  "type": "object",
+  "required": ["ok", "method", "task_id", "action", "state", "log_tail"],
+  "properties": {
+    "envelope": { "$ref": "envelope.schema.json#/$defs/plain_envelope" },
+    "ok": { "const": true },
+    "method": { "const": "task_status" },
+    "schema_version": { "const": 1 },
+    "task_id": { "type": "string" },
+    "action": { "type": "string" },
+    "state": { "enum": ["queued", "running", "succeeded", "failed", "recovered", "recovery_failed", "timed_out"] },
+    "stale": { "type": "boolean" },
+    "accepted_at": { "type": "string" },
+    "started_at": { "type": ["string", "null"] },
+    "finished_at": { "type": ["string", "null"] },
+    "deadline_seconds": { "type": "integer" },
+    "exit_code": { "type": ["integer", "null"] },
+    "result_code": { "type": ["string", "null"] },
+    "reason": { "type": ["string", "null"] },
+    "generation_id": { "type": ["string", "null"] },
+    "list_stage_ms": { "type": "array", "maxItems": 4, "items": { "type": "integer", "minimum": 0 } },
+    "log_tail": { "type": "array", "items": { "type": "string" } },
+    "result": { "type": "object", "properties": {
+      "diagnostic": { "enum": ["403", "404", "controller_403", "controller_404", "controller", "timeout", "format", "empty", "unknown", "unverified"], "description": "Subscription refresh failure or missing readback. No provider message or URL." },
+      "persistence_issue": { "enum": ["write", "marker", "cleanup"], "description": "The core accepted the change but publishing, recording the applied generation or retiring staging was incomplete." },
+      "rollback_issue": { "enum": ["snapshot", "cleanup"], "description": "Could not record the current rollback point or finish transaction bookkeeping. May accompany persistence_issue." },
+      "retained": { "type": "boolean", "description": "Same core process and matching nonempty node-name counts before and after the failed update. Does not assert reachability." },
+      "network_state": { "enum": ["verified", "restricted", "unverified"] },
+      "network_issue": { "enum": ["reload_request", "controller", "core_changed", "rule_provider", "policy_drift", "egress_dns"] },
+      "source_issue": { "type": "string", "maxLength": 256 }
+    } },
+    "warn_codes": { "type": "array", "items": { "type": "string" } },
+    "attribution": {
+      "type": "object",
+      "properties": {
+        "egress_chain": { "type": "array", "items": { "type": "string" } },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "status"],
+            "properties": {
+              "name": { "type": "string" },
+              "nodes": { "type": "integer" },
+              "status": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "restored_snapshot": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

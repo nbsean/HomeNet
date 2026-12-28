@@ -1,0 +1,14 @@
+{
+  "standard": [
+    "balanced",
+    "dedicated",
+    "fixed",
+    "blank",
+    "empty_dedicated",
+    "no_adblock",
+    "minimal"
+  ],
+  "extra_ads": [
+    "mix"
+  ]
+}

@@ -1,0 +1,3904 @@
+{
+  "dns": {
+    "balanced": [
+      {
+        "sources": [
+          "system:+.lan"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.local"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.home.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "private_domain",
+          "inline:+.boc.cn",
+          "inline:+.unionpay.com",
+          "inline:www.gov.cn",
+          "inline:+.work.weixin.qq.com",
+          "inline:qyapi.weixin.qq.com"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "ads_domain"
+        ],
+        "target": "BLOCK"
+      },
+      {
+        "sources": [
+          "openai_domain",
+          "anthropic_domain"
+        ],
+        "target": "AI"
+      },
+      {
+        "sources": [
+          "sk_microsoft",
+          "sk_apple",
+          "steam_cn",
+          "apple-cn_domain",
+          "inline:+.deepseek.com",
+          "inline:+.deepseeksvc.com",
+          "inline:+.doubao.com",
+          "inline:+.tongyi.com",
+          "inline:+.moonshot.cn",
+          "inline:+.bigmodel.cn",
+          "inline:+.minimaxi.com",
+          "inline:+.iflytek.com",
+          "inline:+.yiyan.baidu.com",
+          "inline:+.hunyuan.tencent.com",
+          "inline:hunyuan.tencentcloudapi.com",
+          "inline:+.bytedance.com",
+          "inline:+.douyin.com",
+          "inline:+.toutiao.com",
+          "inline:+.byteimg.com",
+          "inline:+.ibytedtos.com",
+          "inline:+.feishu.cn",
+          "bilibili_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "sk_download",
+          "sk_download_extra",
+          "apple-update_domain",
+          "win-update_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "discord_domain",
+          "docker_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "paypal_domain"
+        ],
+        "target": "HQ_IP"
+      },
+      {
+        "sources": [
+          "youtube_domain"
+        ],
+        "target": "YOUTUBE"
+      },
+      {
+        "sources": [
+          "telegram_domain",
+          "github_domain",
+          "google_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "apple_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "netflix_domain"
+        ],
+        "target": "NETFLIX"
+      },
+      {
+        "sources": [
+          "spotify_domain"
+        ],
+        "target": "STREAM"
+      },
+      {
+        "sources": [
+          "microsoft_domain",
+          "cn_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "MATCH"
+        ],
+        "target": "PROXY"
+      }
+    ],
+    "blank": [
+      {
+        "sources": [
+          "system:+.lan"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.local"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.home.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "private_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "inline:+.boc.cn",
+          "inline:+.unionpay.com",
+          "inline:www.gov.cn",
+          "inline:+.work.weixin.qq.com",
+          "inline:qyapi.weixin.qq.com"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "cn_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "MATCH"
+        ],
+        "target": "PROXY"
+      }
+    ],
+    "dedicated": [
+      {
+        "sources": [
+          "system:+.lan"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.local"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.home.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "private_domain",
+          "inline:+.boc.cn",
+          "inline:+.unionpay.com",
+          "inline:www.gov.cn",
+          "inline:+.work.weixin.qq.com",
+          "inline:qyapi.weixin.qq.com"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "ads_domain"
+        ],
+        "target": "BLOCK"
+      },
+      {
+        "sources": [
+          "openai_domain",
+          "anthropic_domain"
+        ],
+        "target": "AI"
+      },
+      {
+        "sources": [
+          "sk_microsoft",
+          "sk_apple",
+          "steam_cn",
+          "apple-cn_domain",
+          "inline:+.deepseek.com",
+          "inline:+.deepseeksvc.com",
+          "inline:+.doubao.com",
+          "inline:+.tongyi.com",
+          "inline:+.moonshot.cn",
+          "inline:+.bigmodel.cn",
+          "inline:+.minimaxi.com",
+          "inline:+.iflytek.com",
+          "inline:+.yiyan.baidu.com",
+          "inline:+.hunyuan.tencent.com",
+          "inline:hunyuan.tencentcloudapi.com",
+          "inline:+.bytedance.com",
+          "inline:+.douyin.com",
+          "inline:+.toutiao.com",
+          "inline:+.byteimg.com",
+          "inline:+.ibytedtos.com",
+          "inline:+.feishu.cn",
+          "bilibili_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "sk_download",
+          "sk_download_extra",
+          "apple-update_domain",
+          "win-update_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "discord_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "docker_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "paypal_domain"
+        ],
+        "target": "HQ_IP"
+      },
+      {
+        "sources": [
+          "youtube_domain"
+        ],
+        "target": "YOUTUBE"
+      },
+      {
+        "sources": [
+          "telegram_domain"
+        ],
+        "target": "HQ_IP"
+      },
+      {
+        "sources": [
+          "github_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "google_domain"
+        ],
+        "target": "HQ_IP"
+      },
+      {
+        "sources": [
+          "apple_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "netflix_domain"
+        ],
+        "target": "NETFLIX"
+      },
+      {
+        "sources": [
+          "spotify_domain"
+        ],
+        "target": "STREAM"
+      },
+      {
+        "sources": [
+          "microsoft_domain",
+          "cn_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "MATCH"
+        ],
+        "target": "PROXY"
+      }
+    ],
+    "empty_dedicated": [
+      {
+        "sources": [
+          "system:+.lan"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.local"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.home.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "private_domain",
+          "inline:+.boc.cn",
+          "inline:+.unionpay.com",
+          "inline:www.gov.cn",
+          "inline:+.work.weixin.qq.com",
+          "inline:qyapi.weixin.qq.com"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "ads_domain",
+          "openai_domain",
+          "anthropic_domain"
+        ],
+        "target": "BLOCK"
+      },
+      {
+        "sources": [
+          "sk_microsoft",
+          "sk_apple",
+          "steam_cn",
+          "apple-cn_domain",
+          "inline:+.deepseek.com",
+          "inline:+.deepseeksvc.com",
+          "inline:+.doubao.com",
+          "inline:+.tongyi.com",
+          "inline:+.moonshot.cn",
+          "inline:+.bigmodel.cn",
+          "inline:+.minimaxi.com",
+          "inline:+.iflytek.com",
+          "inline:+.yiyan.baidu.com",
+          "inline:+.hunyuan.tencent.com",
+          "inline:hunyuan.tencentcloudapi.com",
+          "inline:+.bytedance.com",
+          "inline:+.douyin.com",
+          "inline:+.toutiao.com",
+          "inline:+.byteimg.com",
+          "inline:+.ibytedtos.com",
+          "inline:+.feishu.cn",
+          "bilibili_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "sk_download",
+          "sk_download_extra",
+          "apple-update_domain",
+          "win-update_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "discord_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "docker_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "paypal_domain"
+        ],
+        "target": "BLOCK"
+      },
+      {
+        "sources": [
+          "youtube_domain"
+        ],
+        "target": "YOUTUBE"
+      },
+      {
+        "sources": [
+          "telegram_domain"
+        ],
+        "target": "BLOCK"
+      },
+      {
+        "sources": [
+          "github_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "google_domain"
+        ],
+        "target": "BLOCK"
+      },
+      {
+        "sources": [
+          "apple_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "netflix_domain"
+        ],
+        "target": "NETFLIX"
+      },
+      {
+        "sources": [
+          "spotify_domain"
+        ],
+        "target": "STREAM"
+      },
+      {
+        "sources": [
+          "microsoft_domain",
+          "cn_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "MATCH"
+        ],
+        "target": "PROXY"
+      }
+    ],
+    "fixed": [
+      {
+        "sources": [
+          "system:+.lan"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.local"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.home.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "private_domain",
+          "inline:+.boc.cn",
+          "inline:+.unionpay.com",
+          "inline:www.gov.cn",
+          "inline:+.work.weixin.qq.com",
+          "inline:qyapi.weixin.qq.com"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "ads_domain"
+        ],
+        "target": "BLOCK"
+      },
+      {
+        "sources": [
+          "openai_domain",
+          "anthropic_domain"
+        ],
+        "target": "AI"
+      },
+      {
+        "sources": [
+          "sk_microsoft",
+          "sk_apple",
+          "steam_cn",
+          "apple-cn_domain",
+          "inline:+.deepseek.com",
+          "inline:+.deepseeksvc.com",
+          "inline:+.doubao.com",
+          "inline:+.tongyi.com",
+          "inline:+.moonshot.cn",
+          "inline:+.bigmodel.cn",
+          "inline:+.minimaxi.com",
+          "inline:+.iflytek.com",
+          "inline:+.yiyan.baidu.com",
+          "inline:+.hunyuan.tencent.com",
+          "inline:hunyuan.tencentcloudapi.com",
+          "inline:+.bytedance.com",
+          "inline:+.douyin.com",
+          "inline:+.toutiao.com",
+          "inline:+.byteimg.com",
+          "inline:+.ibytedtos.com",
+          "inline:+.feishu.cn",
+          "bilibili_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "sk_download",
+          "sk_download_extra",
+          "apple-update_domain",
+          "win-update_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "discord_domain",
+          "docker_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "paypal_domain"
+        ],
+        "target": "HQ_IP"
+      },
+      {
+        "sources": [
+          "youtube_domain"
+        ],
+        "target": "YOUTUBE"
+      },
+      {
+        "sources": [
+          "telegram_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "github_domain",
+          "google_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "apple_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "netflix_domain"
+        ],
+        "target": "NETFLIX"
+      },
+      {
+        "sources": [
+          "spotify_domain"
+        ],
+        "target": "STREAM"
+      },
+      {
+        "sources": [
+          "microsoft_domain",
+          "cn_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "MATCH"
+        ],
+        "target": "PROXY"
+      }
+    ],
+    "minimal": [
+      {
+        "sources": [
+          "system:+.lan"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.local"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.home.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "private_domain",
+          "inline:+.boc.cn",
+          "inline:+.unionpay.com",
+          "inline:www.gov.cn",
+          "inline:+.work.weixin.qq.com",
+          "inline:qyapi.weixin.qq.com"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "openai_domain",
+          "anthropic_domain"
+        ],
+        "target": "AI"
+      },
+      {
+        "sources": [
+          "sk_microsoft",
+          "sk_apple",
+          "steam_cn",
+          "apple-cn_domain",
+          "inline:+.deepseek.com",
+          "inline:+.deepseeksvc.com",
+          "inline:+.doubao.com",
+          "inline:+.tongyi.com",
+          "inline:+.moonshot.cn",
+          "inline:+.bigmodel.cn",
+          "inline:+.minimaxi.com",
+          "inline:+.iflytek.com",
+          "inline:+.yiyan.baidu.com",
+          "inline:+.hunyuan.tencent.com",
+          "inline:hunyuan.tencentcloudapi.com",
+          "inline:+.bytedance.com",
+          "inline:+.douyin.com",
+          "inline:+.toutiao.com",
+          "inline:+.byteimg.com",
+          "inline:+.ibytedtos.com",
+          "inline:+.feishu.cn",
+          "bilibili_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "sk_download",
+          "sk_download_extra",
+          "apple-update_domain",
+          "win-update_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "discord_domain",
+          "docker_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "paypal_domain"
+        ],
+        "target": "HQ_IP"
+      },
+      {
+        "sources": [
+          "telegram_domain",
+          "github_domain",
+          "google_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "apple_domain",
+          "microsoft_domain",
+          "cn_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "MATCH"
+        ],
+        "target": "PROXY"
+      }
+    ],
+    "mix": [
+      {
+        "sources": [
+          "system:+.lan"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.local"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.home.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "private_domain",
+          "inline:+.boc.cn",
+          "inline:+.unionpay.com",
+          "inline:www.gov.cn",
+          "inline:+.work.weixin.qq.com",
+          "inline:qyapi.weixin.qq.com"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "sk_reject",
+          "ads_domain"
+        ],
+        "target": "BLOCK"
+      },
+      {
+        "sources": [
+          "openai_domain",
+          "anthropic_domain"
+        ],
+        "target": "AI"
+      },
+      {
+        "sources": [
+          "sk_microsoft",
+          "sk_apple",
+          "steam_cn",
+          "apple-cn_domain",
+          "inline:+.deepseek.com",
+          "inline:+.deepseeksvc.com",
+          "inline:+.doubao.com",
+          "inline:+.tongyi.com",
+          "inline:+.moonshot.cn",
+          "inline:+.bigmodel.cn",
+          "inline:+.minimaxi.com",
+          "inline:+.iflytek.com",
+          "inline:+.yiyan.baidu.com",
+          "inline:+.hunyuan.tencent.com",
+          "inline:hunyuan.tencentcloudapi.com",
+          "inline:+.bytedance.com",
+          "inline:+.douyin.com",
+          "inline:+.toutiao.com",
+          "inline:+.byteimg.com",
+          "inline:+.ibytedtos.com",
+          "inline:+.feishu.cn",
+          "bilibili_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "sk_download",
+          "sk_download_extra",
+          "apple-update_domain",
+          "win-update_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "discord_domain",
+          "docker_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "paypal_domain"
+        ],
+        "target": "HQ_IP"
+      },
+      {
+        "sources": [
+          "youtube_domain"
+        ],
+        "target": "YOUTUBE"
+      },
+      {
+        "sources": [
+          "telegram_domain",
+          "github_domain",
+          "google_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "apple_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "netflix_domain"
+        ],
+        "target": "NETFLIX"
+      },
+      {
+        "sources": [
+          "spotify_domain"
+        ],
+        "target": "STREAM"
+      },
+      {
+        "sources": [
+          "microsoft_domain",
+          "cn_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "MATCH"
+        ],
+        "target": "PROXY"
+      }
+    ],
+    "no_adblock": [
+      {
+        "sources": [
+          "system:+.lan"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.local"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.home.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "system:+.arpa"
+        ],
+        "target": "SYSTEM"
+      },
+      {
+        "sources": [
+          "private_domain",
+          "inline:+.boc.cn",
+          "inline:+.unionpay.com",
+          "inline:www.gov.cn",
+          "inline:+.work.weixin.qq.com",
+          "inline:qyapi.weixin.qq.com"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "openai_domain",
+          "anthropic_domain"
+        ],
+        "target": "AI"
+      },
+      {
+        "sources": [
+          "sk_microsoft",
+          "sk_apple",
+          "steam_cn",
+          "apple-cn_domain",
+          "inline:+.deepseek.com",
+          "inline:+.deepseeksvc.com",
+          "inline:+.doubao.com",
+          "inline:+.tongyi.com",
+          "inline:+.moonshot.cn",
+          "inline:+.bigmodel.cn",
+          "inline:+.minimaxi.com",
+          "inline:+.iflytek.com",
+          "inline:+.yiyan.baidu.com",
+          "inline:+.hunyuan.tencent.com",
+          "inline:hunyuan.tencentcloudapi.com",
+          "inline:+.bytedance.com",
+          "inline:+.douyin.com",
+          "inline:+.toutiao.com",
+          "inline:+.byteimg.com",
+          "inline:+.ibytedtos.com",
+          "inline:+.feishu.cn",
+          "bilibili_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "sk_download",
+          "sk_download_extra",
+          "apple-update_domain",
+          "win-update_domain"
+        ],
+        "target": "LOW_COST"
+      },
+      {
+        "sources": [
+          "discord_domain",
+          "docker_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "paypal_domain"
+        ],
+        "target": "HQ_IP"
+      },
+      {
+        "sources": [
+          "youtube_domain"
+        ],
+        "target": "YOUTUBE"
+      },
+      {
+        "sources": [
+          "telegram_domain",
+          "github_domain",
+          "google_domain"
+        ],
+        "target": "PROXY"
+      },
+      {
+        "sources": [
+          "apple_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "netflix_domain"
+        ],
+        "target": "NETFLIX"
+      },
+      {
+        "sources": [
+          "spotify_domain"
+        ],
+        "target": "STREAM"
+      },
+      {
+        "sources": [
+          "microsoft_domain",
+          "cn_domain"
+        ],
+        "target": "DIRECT"
+      },
+      {
+        "sources": [
+          "MATCH"
+        ],
+        "target": "PROXY"
+      }
+    ]
+  },
+  "meta": "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/",
+  "preamble": [
+    "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT",
+    "IN-TYPE,INNER,⬇️ 下载回退"
+  ],
+  "profiles": {
+    "balanced": [
+      {
+        "id": "private_domain",
+        "tier": 3,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:127.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:10.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:172.16.0.0/12",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:192.168.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:169.254.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:100.64.0.0/10",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.boc.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.unionpay.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:www.gov.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.work.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:qyapi.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "GEOSITE:paypal@cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "ads_domain",
+        "tier": 7,
+        "target": "REJECT",
+        "kind": "ad"
+      },
+      {
+        "id": "openai_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "anthropic_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "sk_microsoft",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_apple",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "steam_cn",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "apple-cn_domain",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseeksvc.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.doubao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.tongyi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.moonshot.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bigmodel.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.minimaxi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.iflytek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.yiyan.baidu.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.hunyuan.tencent.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:hunyuan.tencentcloudapi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bytedance.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.douyin.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.toutiao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.byteimg.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.ibytedtos.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.feishu.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "bilibili_domain",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_download",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "sk_download_extra",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "apple-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "win-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "discord_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "docker_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "paypal_domain",
+        "tier": 11,
+        "target": "HQ_IP",
+        "kind": "service"
+      },
+      {
+        "id": "youtube_domain",
+        "tier": 11,
+        "target": "YOUTUBE",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_ip",
+        "tier": 11,
+        "target": "PROXY",
+        "no_resolve": true,
+        "kind": "service"
+      },
+      {
+        "id": "github_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "google_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "apple_domain",
+        "tier": 11,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "netflix_domain",
+        "tier": 16,
+        "target": "NETFLIX",
+        "kind": "service"
+      },
+      {
+        "id": "spotify_domain",
+        "tier": 16,
+        "target": "STREAM",
+        "kind": "service"
+      },
+      {
+        "id": "microsoft_domain",
+        "tier": 16,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "cn_domain",
+        "tier": 18,
+        "target": "CHINA",
+        "kind": "domestic"
+      },
+      {
+        "id": "cn_ip",
+        "tier": 18,
+        "target": "CHINA",
+        "no_resolve": true,
+        "kind": "domestic"
+      },
+      {
+        "id": "MATCH",
+        "tier": 19,
+        "target": "NO_MATCH",
+        "kind": "default"
+      }
+    ],
+    "blank": [
+      {
+        "id": "private_domain",
+        "tier": 3,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:127.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:10.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:172.16.0.0/12",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:192.168.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:169.254.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:100.64.0.0/10",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.boc.cn",
+        "tier": 13,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.unionpay.com",
+        "tier": 13,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:www.gov.cn",
+        "tier": 13,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.work.weixin.qq.com",
+        "tier": 13,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:qyapi.weixin.qq.com",
+        "tier": 13,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "GEOSITE:paypal@cn",
+        "tier": 13,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "cn_domain",
+        "tier": 18,
+        "target": "CHINA",
+        "kind": "domestic"
+      },
+      {
+        "id": "cn_ip",
+        "tier": 18,
+        "target": "CHINA",
+        "no_resolve": true,
+        "kind": "domestic"
+      },
+      {
+        "id": "MATCH",
+        "tier": 19,
+        "target": "NO_MATCH",
+        "kind": "default"
+      }
+    ],
+    "dedicated": [
+      {
+        "id": "private_domain",
+        "tier": 3,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:127.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:10.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:172.16.0.0/12",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:192.168.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:169.254.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:100.64.0.0/10",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.boc.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.unionpay.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:www.gov.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.work.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:qyapi.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "GEOSITE:paypal@cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "ads_domain",
+        "tier": 7,
+        "target": "REJECT",
+        "kind": "ad"
+      },
+      {
+        "id": "openai_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "anthropic_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "sk_microsoft",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_apple",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "steam_cn",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "apple-cn_domain",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseeksvc.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.doubao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.tongyi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.moonshot.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bigmodel.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.minimaxi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.iflytek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.yiyan.baidu.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.hunyuan.tencent.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:hunyuan.tencentcloudapi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bytedance.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.douyin.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.toutiao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.byteimg.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.ibytedtos.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.feishu.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "bilibili_domain",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_download",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "sk_download_extra",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "apple-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "win-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "discord_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "docker_domain",
+        "tier": 11,
+        "target": "LOW_COST",
+        "kind": "service"
+      },
+      {
+        "id": "paypal_domain",
+        "tier": 11,
+        "target": "HQ_IP",
+        "kind": "service"
+      },
+      {
+        "id": "youtube_domain",
+        "tier": 11,
+        "target": "YOUTUBE",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_domain",
+        "tier": 11,
+        "target": "HQ_IP",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_ip",
+        "tier": 11,
+        "target": "HQ_IP",
+        "no_resolve": true,
+        "kind": "service"
+      },
+      {
+        "id": "github_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "google_domain",
+        "tier": 11,
+        "target": "HQ_IP",
+        "kind": "service"
+      },
+      {
+        "id": "apple_domain",
+        "tier": 11,
+        "target": "LOW_COST",
+        "kind": "service"
+      },
+      {
+        "id": "netflix_domain",
+        "tier": 16,
+        "target": "NETFLIX",
+        "kind": "service"
+      },
+      {
+        "id": "spotify_domain",
+        "tier": 16,
+        "target": "STREAM",
+        "kind": "service"
+      },
+      {
+        "id": "microsoft_domain",
+        "tier": 16,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "cn_domain",
+        "tier": 18,
+        "target": "CHINA",
+        "kind": "domestic"
+      },
+      {
+        "id": "cn_ip",
+        "tier": 18,
+        "target": "CHINA",
+        "no_resolve": true,
+        "kind": "domestic"
+      },
+      {
+        "id": "MATCH",
+        "tier": 19,
+        "target": "NO_MATCH",
+        "kind": "default"
+      }
+    ],
+    "empty_dedicated": [
+      {
+        "id": "private_domain",
+        "tier": 3,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:127.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:10.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:172.16.0.0/12",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:192.168.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:169.254.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:100.64.0.0/10",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.boc.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.unionpay.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:www.gov.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.work.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:qyapi.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "GEOSITE:paypal@cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "ads_domain",
+        "tier": 7,
+        "target": "REJECT",
+        "kind": "ad"
+      },
+      {
+        "id": "openai_domain",
+        "tier": 8,
+        "target": "REJECT",
+        "kind": "service"
+      },
+      {
+        "id": "anthropic_domain",
+        "tier": 8,
+        "target": "REJECT",
+        "kind": "service"
+      },
+      {
+        "id": "sk_microsoft",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_apple",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "steam_cn",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "apple-cn_domain",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseeksvc.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.doubao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.tongyi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.moonshot.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bigmodel.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.minimaxi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.iflytek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.yiyan.baidu.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.hunyuan.tencent.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:hunyuan.tencentcloudapi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bytedance.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.douyin.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.toutiao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.byteimg.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.ibytedtos.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.feishu.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "bilibili_domain",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_download",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "sk_download_extra",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "apple-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "win-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "discord_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "docker_domain",
+        "tier": 11,
+        "target": "LOW_COST",
+        "kind": "service"
+      },
+      {
+        "id": "paypal_domain",
+        "tier": 11,
+        "target": "REJECT",
+        "kind": "service"
+      },
+      {
+        "id": "youtube_domain",
+        "tier": 11,
+        "target": "YOUTUBE",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_domain",
+        "tier": 11,
+        "target": "REJECT",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_ip",
+        "tier": 11,
+        "target": "REJECT",
+        "no_resolve": true,
+        "kind": "service"
+      },
+      {
+        "id": "github_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "google_domain",
+        "tier": 11,
+        "target": "REJECT",
+        "kind": "service"
+      },
+      {
+        "id": "apple_domain",
+        "tier": 11,
+        "target": "LOW_COST",
+        "kind": "service"
+      },
+      {
+        "id": "netflix_domain",
+        "tier": 16,
+        "target": "NETFLIX",
+        "kind": "service"
+      },
+      {
+        "id": "spotify_domain",
+        "tier": 16,
+        "target": "STREAM",
+        "kind": "service"
+      },
+      {
+        "id": "microsoft_domain",
+        "tier": 16,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "cn_domain",
+        "tier": 18,
+        "target": "CHINA",
+        "kind": "domestic"
+      },
+      {
+        "id": "cn_ip",
+        "tier": 18,
+        "target": "CHINA",
+        "no_resolve": true,
+        "kind": "domestic"
+      },
+      {
+        "id": "MATCH",
+        "tier": 19,
+        "target": "NO_MATCH",
+        "kind": "default"
+      }
+    ],
+    "fixed": [
+      {
+        "id": "private_domain",
+        "tier": 3,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:127.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:10.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:172.16.0.0/12",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:192.168.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:169.254.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:100.64.0.0/10",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.boc.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.unionpay.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:www.gov.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.work.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:qyapi.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "GEOSITE:paypal@cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "ads_domain",
+        "tier": 7,
+        "target": "REJECT",
+        "kind": "ad"
+      },
+      {
+        "id": "openai_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "anthropic_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "sk_microsoft",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_apple",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "steam_cn",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "apple-cn_domain",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseeksvc.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.doubao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.tongyi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.moonshot.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bigmodel.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.minimaxi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.iflytek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.yiyan.baidu.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.hunyuan.tencent.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:hunyuan.tencentcloudapi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bytedance.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.douyin.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.toutiao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.byteimg.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.ibytedtos.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.feishu.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "bilibili_domain",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_download",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "sk_download_extra",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "apple-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "win-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "discord_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "docker_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "paypal_domain",
+        "tier": 11,
+        "target": "HQ_IP",
+        "kind": "service"
+      },
+      {
+        "id": "youtube_domain",
+        "tier": 11,
+        "target": "YOUTUBE",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_domain",
+        "tier": 11,
+        "target": "LOW_COST",
+        "kind": "fixed"
+      },
+      {
+        "id": "telegram_ip",
+        "tier": 11,
+        "target": "LOW_COST",
+        "no_resolve": true,
+        "kind": "fixed"
+      },
+      {
+        "id": "github_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "google_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "apple_domain",
+        "tier": 11,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "netflix_domain",
+        "tier": 16,
+        "target": "NETFLIX",
+        "kind": "service"
+      },
+      {
+        "id": "spotify_domain",
+        "tier": 16,
+        "target": "STREAM",
+        "kind": "service"
+      },
+      {
+        "id": "microsoft_domain",
+        "tier": 16,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "cn_domain",
+        "tier": 18,
+        "target": "CHINA",
+        "kind": "domestic"
+      },
+      {
+        "id": "cn_ip",
+        "tier": 18,
+        "target": "CHINA",
+        "no_resolve": true,
+        "kind": "domestic"
+      },
+      {
+        "id": "MATCH",
+        "tier": 19,
+        "target": "NO_MATCH",
+        "kind": "default"
+      }
+    ],
+    "minimal": [
+      {
+        "id": "private_domain",
+        "tier": 3,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:127.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:10.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:172.16.0.0/12",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:192.168.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:169.254.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:100.64.0.0/10",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.boc.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.unionpay.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:www.gov.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.work.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:qyapi.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "GEOSITE:paypal@cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "openai_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "anthropic_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "sk_microsoft",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_apple",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "steam_cn",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "apple-cn_domain",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseeksvc.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.doubao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.tongyi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.moonshot.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bigmodel.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.minimaxi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.iflytek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.yiyan.baidu.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.hunyuan.tencent.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:hunyuan.tencentcloudapi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bytedance.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.douyin.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.toutiao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.byteimg.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.ibytedtos.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.feishu.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "bilibili_domain",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_download",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "sk_download_extra",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "apple-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "win-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "discord_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "docker_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "paypal_domain",
+        "tier": 11,
+        "target": "HQ_IP",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_ip",
+        "tier": 11,
+        "target": "PROXY",
+        "no_resolve": true,
+        "kind": "service"
+      },
+      {
+        "id": "github_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "google_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "apple_domain",
+        "tier": 11,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "microsoft_domain",
+        "tier": 16,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "cn_domain",
+        "tier": 18,
+        "target": "CHINA",
+        "kind": "domestic"
+      },
+      {
+        "id": "cn_ip",
+        "tier": 18,
+        "target": "CHINA",
+        "no_resolve": true,
+        "kind": "domestic"
+      },
+      {
+        "id": "MATCH",
+        "tier": 19,
+        "target": "NO_MATCH",
+        "kind": "default"
+      }
+    ],
+    "mix": [
+      {
+        "id": "private_domain",
+        "tier": 3,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:127.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:10.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:172.16.0.0/12",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:192.168.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:169.254.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:100.64.0.0/10",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.boc.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.unionpay.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:www.gov.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.work.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:qyapi.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "GEOSITE:paypal@cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "sk_reject",
+        "tier": 7,
+        "target": "REJECT",
+        "kind": "ad"
+      },
+      {
+        "id": "ads_domain",
+        "tier": 7,
+        "target": "REJECT",
+        "kind": "ad"
+      },
+      {
+        "id": "openai_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "anthropic_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "sk_microsoft",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_apple",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "steam_cn",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "apple-cn_domain",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseeksvc.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.doubao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.tongyi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.moonshot.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bigmodel.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.minimaxi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.iflytek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.yiyan.baidu.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.hunyuan.tencent.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:hunyuan.tencentcloudapi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bytedance.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.douyin.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.toutiao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.byteimg.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.ibytedtos.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.feishu.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "bilibili_domain",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_download",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "sk_download_extra",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "apple-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "win-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "discord_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "docker_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "paypal_domain",
+        "tier": 11,
+        "target": "HQ_IP",
+        "kind": "service"
+      },
+      {
+        "id": "youtube_domain",
+        "tier": 11,
+        "target": "YOUTUBE",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_ip",
+        "tier": 11,
+        "target": "PROXY",
+        "no_resolve": true,
+        "kind": "service"
+      },
+      {
+        "id": "github_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "google_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "apple_domain",
+        "tier": 11,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "netflix_domain",
+        "tier": 16,
+        "target": "NETFLIX",
+        "kind": "service"
+      },
+      {
+        "id": "spotify_domain",
+        "tier": 16,
+        "target": "STREAM",
+        "kind": "service"
+      },
+      {
+        "id": "microsoft_domain",
+        "tier": 16,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "cn_domain",
+        "tier": 18,
+        "target": "CHINA",
+        "kind": "domestic"
+      },
+      {
+        "id": "cn_ip",
+        "tier": 18,
+        "target": "CHINA",
+        "no_resolve": true,
+        "kind": "domestic"
+      },
+      {
+        "id": "MATCH",
+        "tier": 19,
+        "target": "NO_MATCH",
+        "kind": "default"
+      }
+    ],
+    "no_adblock": [
+      {
+        "id": "private_domain",
+        "tier": 3,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:127.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:10.0.0.0/8",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:172.16.0.0/12",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:192.168.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:169.254.0.0/16",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "IP-CIDR:100.64.0.0/10",
+        "tier": 3,
+        "target": "DIRECT",
+        "no_resolve": true,
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.boc.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.unionpay.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:www.gov.cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:+.work.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "inline:qyapi.weixin.qq.com",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "GEOSITE:paypal@cn",
+        "tier": 6,
+        "target": "DIRECT",
+        "kind": "system"
+      },
+      {
+        "id": "openai_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "anthropic_domain",
+        "tier": 8,
+        "target": "AI",
+        "kind": "service"
+      },
+      {
+        "id": "sk_microsoft",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_apple",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "steam_cn",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "apple-cn_domain",
+        "tier": 9,
+        "target": "DIRECT_FIRST",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.deepseeksvc.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.doubao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.tongyi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.moonshot.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bigmodel.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.minimaxi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.iflytek.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.yiyan.baidu.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.hunyuan.tencent.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:hunyuan.tencentcloudapi.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.bytedance.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.douyin.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.toutiao.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.byteimg.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.ibytedtos.com",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "inline:+.feishu.cn",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "bilibili_domain",
+        "tier": 9,
+        "target": "DIRECT",
+        "kind": "accelerator"
+      },
+      {
+        "id": "sk_download",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "sk_download_extra",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "apple-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "win-update_domain",
+        "tier": 10,
+        "target": "LOW_COST",
+        "kind": "download"
+      },
+      {
+        "id": "discord_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "docker_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "paypal_domain",
+        "tier": 11,
+        "target": "HQ_IP",
+        "kind": "service"
+      },
+      {
+        "id": "youtube_domain",
+        "tier": 11,
+        "target": "YOUTUBE",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "telegram_ip",
+        "tier": 11,
+        "target": "PROXY",
+        "no_resolve": true,
+        "kind": "service"
+      },
+      {
+        "id": "github_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "google_domain",
+        "tier": 11,
+        "target": "PROXY",
+        "kind": "service"
+      },
+      {
+        "id": "apple_domain",
+        "tier": 11,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "netflix_domain",
+        "tier": 16,
+        "target": "NETFLIX",
+        "kind": "service"
+      },
+      {
+        "id": "spotify_domain",
+        "tier": 16,
+        "target": "STREAM",
+        "kind": "service"
+      },
+      {
+        "id": "microsoft_domain",
+        "tier": 16,
+        "target": "DIRECT_FIRST",
+        "kind": "service"
+      },
+      {
+        "id": "cn_domain",
+        "tier": 18,
+        "target": "CHINA",
+        "kind": "domestic"
+      },
+      {
+        "id": "cn_ip",
+        "tier": 18,
+        "target": "CHINA",
+        "no_resolve": true,
+        "kind": "domestic"
+      },
+      {
+        "id": "MATCH",
+        "tier": 19,
+        "target": "NO_MATCH",
+        "kind": "default"
+      }
+    ]
+  },
+  "revision": "8600f4938937951c63ab77764e067cc0254ba858",
+  "schema": 1,
+  "sources": {
+    "GEOSITE:paypal@cn": {
+      "origin": "runtime",
+      "format": "GEOSITE",
+      "path": "paypal@cn"
+    },
+    "IP-CIDR:10.0.0.0/8": {
+      "origin": "runtime",
+      "format": "IP-CIDR",
+      "path": "10.0.0.0/8"
+    },
+    "IP-CIDR:100.64.0.0/10": {
+      "origin": "runtime",
+      "format": "IP-CIDR",
+      "path": "100.64.0.0/10"
+    },
+    "IP-CIDR:127.0.0.0/8": {
+      "origin": "runtime",
+      "format": "IP-CIDR",
+      "path": "127.0.0.0/8"
+    },
+    "IP-CIDR:169.254.0.0/16": {
+      "origin": "runtime",
+      "format": "IP-CIDR",
+      "path": "169.254.0.0/16"
+    },
+    "IP-CIDR:172.16.0.0/12": {
+      "origin": "runtime",
+      "format": "IP-CIDR",
+      "path": "172.16.0.0/12"
+    },
+    "IP-CIDR:192.168.0.0/16": {
+      "origin": "runtime",
+      "format": "IP-CIDR",
+      "path": "192.168.0.0/16"
+    },
+    "ads_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/category-ads-all.mrs"
+    },
+    "anthropic_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/anthropic.mrs"
+    },
+    "apple-cn_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/apple-cn.mrs"
+    },
+    "apple-update_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/apple-update.mrs"
+    },
+    "apple_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/apple.mrs"
+    },
+    "bilibili_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/bilibili.mrs"
+    },
+    "cn_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/cn.mrs"
+    },
+    "cn_ip": {
+      "origin": "meta",
+      "format": "ipcidr",
+      "path": "geo/geoip/cn.mrs"
+    },
+    "discord_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/discord.mrs"
+    },
+    "docker_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/docker.mrs"
+    },
+    "github_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/github.mrs"
+    },
+    "google_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/google.mrs"
+    },
+    "inline:+.bigmodel.cn": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.bigmodel.cn"
+    },
+    "inline:+.boc.cn": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.boc.cn"
+    },
+    "inline:+.bytedance.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.bytedance.com"
+    },
+    "inline:+.byteimg.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.byteimg.com"
+    },
+    "inline:+.deepseek.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.deepseek.com"
+    },
+    "inline:+.deepseeksvc.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.deepseeksvc.com"
+    },
+    "inline:+.doubao.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.doubao.com"
+    },
+    "inline:+.douyin.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.douyin.com"
+    },
+    "inline:+.feishu.cn": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.feishu.cn"
+    },
+    "inline:+.hunyuan.tencent.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.hunyuan.tencent.com"
+    },
+    "inline:+.ibytedtos.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.ibytedtos.com"
+    },
+    "inline:+.iflytek.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.iflytek.com"
+    },
+    "inline:+.minimaxi.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.minimaxi.com"
+    },
+    "inline:+.moonshot.cn": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.moonshot.cn"
+    },
+    "inline:+.tongyi.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.tongyi.com"
+    },
+    "inline:+.toutiao.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.toutiao.com"
+    },
+    "inline:+.unionpay.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.unionpay.com"
+    },
+    "inline:+.work.weixin.qq.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.work.weixin.qq.com"
+    },
+    "inline:+.yiyan.baidu.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "+.yiyan.baidu.com"
+    },
+    "inline:hunyuan.tencentcloudapi.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "hunyuan.tencentcloudapi.com"
+    },
+    "inline:qyapi.weixin.qq.com": {
+      "origin": "project",
+      "format": "domain",
+      "path": "qyapi.weixin.qq.com"
+    },
+    "inline:www.gov.cn": {
+      "origin": "project",
+      "format": "domain",
+      "path": "www.gov.cn"
+    },
+    "microsoft_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/microsoft.mrs"
+    },
+    "netflix_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/netflix.mrs"
+    },
+    "openai_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/openai.mrs"
+    },
+    "paypal_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/paypal.mrs"
+    },
+    "private_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/private.mrs"
+    },
+    "sk_apple": {
+      "origin": "sukka",
+      "format": "domain",
+      "path": "domainset/apple_cdn.txt"
+    },
+    "sk_download": {
+      "origin": "sukka",
+      "format": "domain",
+      "path": "domainset/download.txt"
+    },
+    "sk_download_extra": {
+      "origin": "sukka",
+      "format": "classical",
+      "path": "non_ip/download.txt"
+    },
+    "sk_microsoft": {
+      "origin": "sukka",
+      "format": "classical",
+      "path": "non_ip/microsoft_cdn.txt"
+    },
+    "sk_reject": {
+      "origin": "sukka",
+      "format": "domain",
+      "path": "domainset/reject.txt"
+    },
+    "spotify_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/spotify.mrs"
+    },
+    "steam_cn": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/steam@cn.mrs"
+    },
+    "telegram_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/telegram.mrs"
+    },
+    "telegram_ip": {
+      "origin": "meta",
+      "format": "ipcidr",
+      "path": "geo/geoip/telegram.mrs"
+    },
+    "win-update_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/win-update.mrs"
+    },
+    "youtube_domain": {
+      "origin": "meta",
+      "format": "domain",
+      "path": "geo/geosite/youtube.mrs"
+    }
+  },
+  "sukka": "https://ruleset.skk.moe/Clash/"
+}

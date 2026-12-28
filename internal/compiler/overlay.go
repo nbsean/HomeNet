@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package compiler
+
+import (
+	"strings"
+
+	"github.com/nbsean/HomeNet/internal/policy"
+)
+
+// v1.6.0 PR H: hot-reload overlay (decision D-new / 5). OpenClash builds a
+// processed running copy from the source config on every start (ports,
+// secret, DNS listen, TUN, smart groups, injected providers). A hot reload
+// must not redo that work in Go: it takes the CURRENT running copy and
+// replaces only the sections homenet owns, as text blocks, so every other
+// byte stays exactly what OpenClash wrote.
+
+// ownedTop are the top-level sections a hot reload replaces.
+var ownedTop = [...]string{"proxies", "proxy-providers", "proxy-groups", "rule-providers", "rules"}
+
+// ownedDNS are the dns sub-sections a hot reload replaces.
+var ownedDNS = [...]string{"nameserver-policy", "fake-ip-filter", "direct-nameserver-follow-policy"}
+
+type yblock struct{ key, text string }
+
+// splitBlocks splits YAML text into its keyed blocks at the given indent
+// (0 = top level, 2 = inside a top-level mapping). A key line is the indent
+// followed by an identifier-like key and ':'; anything else (deeper lines,
+// sequence items at the same indent, comments, blanks) continues the
+// current block. The text before the first key is kept under key "".
+func splitBlocks(s string, indent int) []yblock {
+	pad := strings.Repeat(" ", indent)
+	var out []yblock
+	cur := yblock{}
+	for _, l := range strings.SplitAfter(s, "\n") {
+		if l == "" {
+			continue
+		}
+		if k := blockKey(l, pad); k != "" {
+			out = append(out, cur)
+			cur = yblock{key: k}
+		}
+		cur.text += l
+	}
+	return append(out, cur)
+}
+
+func blockKey(l, pad string) string {
+	if !strings.HasPrefix(l, pad) || len(l) <= len(pad) {
+		return ""
+	}
+	r := l[len(pad):]
+	c := r[0]
+	if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '"' || c == '_') {
+		return ""
+	}
+	k, _, ok := strings.Cut(strings.TrimRight(r, "\r\n"), ":")
+	if !ok || strings.ContainsAny(k, " \t") && !strings.HasPrefix(k, "\"") {
+		return ""
+	}
+	return strings.Trim(k, "\"")
+}
+
+func findBlock(bs []yblock, k string) int {
+	for i, b := range bs {
+		if b.key == k && b.key != "" {
+			return i
+		}
+	}
+	return -1
+}
+
+func joinBlocks(bs []yblock) string {
+	var b strings.Builder
+	for _, x := range bs {
+		b.WriteString(x.text)
+	}
+	return b.String()
+}
+
+// Overlay returns the running copy with the owned sections of gen. smart
+// applies OpenClash's auto smart switch to the replaced groups (url-test /
+// load-balance -> smart), as its start script does. ok=false: the running
+// copy lacks proxy-groups or rules, or gen lacks an owned section.
+func Overlay(running, previous, gen []byte, smart bool) ([]byte, bool) {
+	rb, gb := splitBlocks(string(running), 0), splitBlocks(string(gen), 0)
+	if findBlock(rb, "proxy-groups") < 0 || findBlock(rb, "rules") < 0 {
+		return nil, false
+	}
+	// The plugin also rewrites other filters. Preserve the entire live
+	// block only when the two generations agree on its input. Otherwise
+	// require a controlled restart to rebuild the processed copy.
+	keepFilter := false
+	if strings.Contains(string(running), cnMRS) {
+		root, err := policy.ParseBoundedYAML(running, policy.MaxRuntimePolicyBytes, policy.MaxYAMLAliases)
+		injected, ok := checkCNFilter(root, true)
+		if err != nil || !ok {
+			return nil, false
+		}
+		keepFilter = injected
+	}
+	if !hotReloadable(previous, gb, keepFilter) {
+		return nil, false
+	}
+	return overlayBlocks(rb, gb, smart, keepFilter)
+}
+
+func overlayBlocks(rb, gb []yblock, smart, keepFilter bool) ([]byte, bool) {
+	for _, k := range ownedTop {
+		gi := findBlock(gb, k)
+		if gi < 0 {
+			return nil, false
+		}
+		text := gb[gi].text
+		ri := findBlock(rb, k)
+		switch k {
+		case "proxy-groups":
+			if smart {
+				text = strings.ReplaceAll(strings.ReplaceAll(text, "\n    type: url-test\n", "\n    type: smart\n"), "\n    type: load-balance\n", "\n    type: smart\n")
+			}
+		case "rule-providers":
+			// Keep providers injected by OpenClash. HomeNet inline DNS sets
+			// are referenced only by nameserver-policy and must be replaced
+			// along with it, even when an edit changes their generated IDs.
+			if ri, rr := findBlock(rb, k), findBlock(rb, "rules"); ri >= 0 {
+				have := splitBlocks(text, 2)
+				for _, p := range splitBlocks(rb[ri].text, 2) {
+					if p.key != "" && !strings.HasPrefix(p.key, inlinePrefix) && findBlock(have, p.key) < 0 && !strings.Contains(rb[rr].text, ","+p.key+",") {
+						text = strings.TrimRight(text, "\n") + "\n" + strings.TrimRight(p.text, "\n") + "\n"
+					}
+				}
+			}
+		}
+		if ri < 0 {
+			rb = append(rb, yblock{k, text})
+		} else {
+			rb[ri].text = text
+		}
+	}
+	if ri, gi := findBlock(rb, "dns"), findBlock(gb, "dns"); ri >= 0 && gi >= 0 {
+		rd, gd := splitBlocks(rb[ri].text, 2), splitBlocks(gb[gi].text, 2)
+		for _, k := range ownedDNS {
+			if keepFilter && k == "fake-ip-filter" {
+				continue
+			}
+			if g := findBlock(gd, k); g >= 0 {
+				if r := findBlock(rd, k); r >= 0 {
+					rd[r].text = gd[g].text
+				} else {
+					rd = append(rd, gd[g])
+				}
+			}
+		}
+		rb[ri].text = joinBlocks(rd)
+	}
+	return []byte(joinBlocks(rb)), true
+}
+
+// hotReloadable reports that next differs from prev only inside the owned
+// sections (both generated by this compiler): such a change can be applied
+// by a controller reload; anything else needs an OpenClash restart.
+func hotReloadable(prev []byte, next []yblock, keepFilter bool) bool {
+	strip := func(bs []yblock) string {
+		var keep []yblock
+		for _, b := range bs {
+			owned := false
+			for _, k := range ownedTop {
+				owned = owned || b.key == k
+			}
+			if b.key == "dns" {
+				var d []yblock
+				for _, x := range splitBlocks(b.text, 2) {
+					// A change to direct resolver behavior still requires
+					// restart. Overlay must nevertheless copy the flag when
+					// rebuilding a processed runtime document.
+					if x.key != ownedDNS[0] && (keepFilter || x.key != ownedDNS[1]) {
+						d = append(d, x)
+					}
+				}
+				b.text = joinBlocks(d)
+			}
+			if !owned {
+				keep = append(keep, b)
+			}
+		}
+		return joinBlocks(keep)
+	}
+	return len(prev) > 0 && strip(splitBlocks(string(prev), 0)) == strip(next)
+}

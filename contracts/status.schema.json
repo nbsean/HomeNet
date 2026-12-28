@@ -1,0 +1,104 @@
+{
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "status.schema.json",
+  "title": "homenet status (ok:true reply)",
+  "description": "Read-only runtime summary (contract 4). Every state is an ASCII code (envelope.schema.json $defs/state). Runtime values are strings or null exactly as read from /proc.",
+  "x-contract-version": 4,
+  "type": "object",
+  "required": ["ok", "method", "schema_version", "config", "runtime", "memory", "oom", "tx", "uci", "warnings", "envelope", "contract", "contract_max", "capabilities"],
+  "properties": {
+    "envelope": { "$ref": "envelope.schema.json#/$defs/plain_envelope" },
+    "ok": { "const": true },
+    "method": { "const": "status" },
+    "schema_version": { "const": 1 },
+    "source": { "type": "string" },
+    "collected_at": { "type": "string" },
+    "contract": { "const": 4 },
+    "contract_max": { "const": 4 },
+    "capabilities": { "$ref": "capabilities.schema.json" },
+    "config": {
+      "type": "object",
+      "required": ["present", "state"],
+      "properties": {
+        "present": { "type": "boolean" },
+        "state": { "$ref": "envelope.schema.json#/$defs/state" }
+      },
+      "additionalProperties": true
+    },
+    "runtime": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "$ref": "envelope.schema.json#/$defs/state" },
+        "pid": { "type": ["string", "null"] },
+        "uptime_seconds": { "type": ["string", "null"] },
+        "source": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "memory": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "$ref": "envelope.schema.json#/$defs/state" },
+        "total_kb": { "type": ["string", "null"] },
+        "available_kb": { "type": ["string", "null"] },
+        "source": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "oom": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "$ref": "envelope.schema.json#/$defs/state" },
+        "count": { "type": ["string", "null"] },
+        "source": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "tx": {
+      "type": "object",
+      "properties": {
+        "state": { "$ref": "envelope.schema.json#/$defs/state" },
+        "state_present": { "type": "boolean" },
+        "pending_present": { "type": "boolean" },
+        "retry": { "type": "string", "description": "Empty or the method prefix rollback: or adopt_restore: followed by 64 lowercase hex digits. Not an authorization." },
+        "phase": { "type": ["string", "null"] },
+        "generation_id": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "uci": {
+      "type": "object",
+      "properties": {
+        "core_type": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "env": { "type": "object" },
+    "homenet_version": { "type": "string", "description": "v2.1.0: installed homenet package version (\"\" when unknown)" },
+    "data_refresh": {
+      "type": "object",
+      "required": ["scheduled", "last"],
+      "properties": {
+        "scheduled": { "type": "boolean" },
+        "last": {
+          "type": ["object", "null"],
+          "properties": {
+            "at": { "type": "string" },
+            "geo": { "enum": ["ok", "failed", "skipped"] },
+            "lgbm": { "enum": ["ok", "failed", "skipped"] },
+            "pid_same": { "type": "boolean" },
+            "reason": { "enum": ["unmanaged", "busy", "core_not_running", "controller_unreachable", "download_failed"] }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true
+}
