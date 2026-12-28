@@ -159,15 +159,15 @@ unset OPENCLASH_DIR BACKUP_DIR HOMENET_ETC HOMENET_SHARE_DIR CORE_BIN
 echo "== gate 6: IPKs - homenet per arch <=$HOMENET_IPK_MAX B (packaging/homenet/build-ipk.sh), luci-app-homenet builds"
 WORK="$TMP/ipk"
 mkdir -p "$WORK"
-# PR-G4 P2: build the real package; the version is read from build-ipk.sh,
-# never hard-coded here.
+# Release filenames use VERSION. Only control metadata uses opkg's ~rc.
+ASSET_VER=$(cat VERSION)
 PKG_VER=$(sed -n 's/^PKG_VERSION=//p' packaging/homenet/build-ipk.sh)
 PKG_REL=$(sed -n 's/^PKG_RELEASE=//p' packaging/homenet/build-ipk.sh)
 [ -n "$PKG_VER" ] && [ -n "$PKG_REL" ] || { echo "FAIL: cannot read homenet version from build-ipk.sh"; exit 1; }
 build_ipk() {
   pkgarch="$1"; bin="$2"
   sh packaging/homenet/build-ipk.sh "$pkgarch" "$bin" "$WORK"
-  ipk="$WORK/homenet_${PKG_VER}-${PKG_REL}_${pkgarch}.ipk"
+  ipk="$WORK/homenet_${ASSET_VER}-${PKG_REL}_${pkgarch}.ipk"
   [ -f "$ipk" ] || { echo "FAIL: $ipk was not built"; exit 1; }
   sz=$(stat -c%s "$ipk")
   echo "$(basename "$ipk") size: $sz bytes"
