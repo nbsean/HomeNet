@@ -25,7 +25,7 @@ func templateInput(t *testing.T, key string) AdoptInput {
 	var s strings.Builder
 	for _, row := range strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(data), "\r", ""), "\n"), "\n") {
 		if !strings.HasPrefix(row, "@") {
-			s.WriteString(row + "\n")
+			s.WriteString(strings.ReplaceAll(row, "@CANARY_UUID@", canaryUUID()) + "\n")
 			continue
 		}
 		span, body, _ := strings.Cut(row, " ")
@@ -121,7 +121,7 @@ func TestAdoptPublicShapes(t *testing.T) {
 			}
 			raw, _ := json.Marshal(ad.Report)
 			t.Logf("source %.0f expanded %.0f duplicates %.0f discard %.0f absorbed %.0f dropped %.0f sets %d preview %d", bill["source"], bill["expanded"], bill["duplicates"], bill["discarded"], bill["absorbed"], bill["dropped"], len(listField(ad.Doc, "rule_sets")), len(raw))
-			if len(raw) > 48*1024 || strings.Contains(string(raw), ".invalid") || strings.Contains(string(raw), "://") {
+			if len(raw) > 48*1024 || strings.Contains(string(raw), ".invalid") || strings.Contains(string(raw), "://") || strings.Contains(string(raw), canaryUUID()) {
 				t.Fatal("report size/privacy")
 			}
 			if k == "6smart" {

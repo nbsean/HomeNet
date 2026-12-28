@@ -23,7 +23,7 @@ proxies:
     network: http
     server: relay.invalid
     port: 80
-    uuid: "00000000-0000-4000-8000-000000000001"
+    uuid: "@CANARY_UUID@"
     alterId: 0
     cipher: auto
     udp: true
