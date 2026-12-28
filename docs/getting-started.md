@@ -4,7 +4,7 @@
 本指南带你从零完成 **HomeNet** 在 OpenWrt 路由器上的安装、接管现有配置（或全新创建）以及日常运维。
 
 ::: warning 安装范围
-这是 HomeNet 的首个候选版，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。使用同一版本的完整组件。安装前先确认有独立的管理通道，备份原包、配置与凭据，并按[冲突包处理](./legacy-migration.md)卸载冲突包。接管 OpenClash 不会转换其他软件的意图或凭据。
+当前为 HomeNet 预发布版本，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。使用同一版本的完整组件。安装前先确认有独立的管理通道，备份原包、配置与凭据，并按[冲突包处理](./legacy-migration.md)卸载冲突包。接管 OpenClash 不会转换其他软件的意图或凭据。
 :::
 
 ::: warning 安全边界说明
@@ -24,13 +24,13 @@ HomeNet 依赖 OpenClash 和 Mihomo。常规安装不改路由器防火墙。可
 
 ### 方式 A：使用自动选包与校验脚本（推荐）
 
-从同一版本源码取得 `scripts/install-openwrt.sh` 并复制到路由器。候选附件可用后，在路由器上用 SSH 执行下列命令。安装器按 `opkg print-architecture` 选包并核对 `sha256sums`。仅查看选包结果时加 `--dry-run`，此时不会核验包摘要或依赖。
+从同一版本源码取得 `scripts/install-openwrt.sh` 并复制到路由器。在路由器上用 SSH 执行下列命令。安装器按 `opkg print-architecture` 选包并核对 `sha256sums`。仅查看选包结果时加 `--dry-run`，此时不会核验包摘要或依赖。
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.1
+sh install-openwrt.sh --version v1.0.0-rc.2
 ```
 
-发布标签和安装器参数使用语义版本。以首个候选版为例，安装后`opkg` 和状态接口的 `homenet_version` 均显示 `1.0.0~rc1-1`，早于 `1.0.0-1`。IPK 中的 `~rc1` 表示候选版，末尾 `-1` 是打包修订号。Schema v5 是配置格式。没有发布附件时，先用可信源码构建整套产物，再按[离线步骤](#独立备份和离线续装)安装。
+发布标签和安装器参数使用语义版本。以 `v1.0.0-rc.2` 为例，附件名使用 `1.0.0-rc.2-1`，请保留原名以便核对 `sha256sums`。包内版本、`opkg` 和状态接口的 `homenet_version` 均为 `1.0.0~rc2-1`，早于 `1.0.0-1`。IPK 中的 `~rc2` 表示候选版，末尾 `-1` 是打包修订号。Schema v5 是配置格式。没有发布附件时，先用可信源码构建整套产物，再按[离线步骤](#独立备份和离线续装)安装。
 
 | 设备当前状态 | 操作 |
 | --- | --- |
@@ -118,7 +118,7 @@ sh install-openwrt.sh --check-rollback "$RECOVERY" "$RESUME_SUM"
 
 ### 方式 B：手动下载 IPK 安装
 
-候选附件可用后，从 [GitHub Releases](https://github.com/nbsean/HomeNet/releases) 下载同一版本的主程序、Web、LuCI 和 `sha256sums`，放在路由器的同一个空目录。先运行 `opkg print-architecture`，再将示例中的 `ARCH` 改成设备支持的架构。以下命令会逐个核对文件名和校验和，缺项、重复或不匹配时停止安装。
+从 [GitHub Releases](https://github.com/nbsean/HomeNet/releases) 下载同一版本的主程序、Web、LuCI 和 `sha256sums`，放在路由器的同一个空目录。先运行 `opkg print-architecture`，再将示例中的 `ARCH` 改成设备支持的架构。以下命令会逐个核对文件名和校验和，缺项、重复或不匹配时停止安装。
 
 <!-- release:install -->
 
@@ -126,7 +126,7 @@ sh install-openwrt.sh --check-rollback "$RECOVERY" "$RESUME_SUM"
 (
   set -eu
   ARCH=aarch64_cortex-a53
-  set -- "homenet_1.0.0~rc1-1_${ARCH}.ipk" homenet-web_1.0.0~rc1-1_all.ipk luci-app-homenet_1.0.0~rc1-1_all.ipk
+  set -- "homenet_1.0.0-rc.2-1_${ARCH}.ipk" homenet-web_1.0.0-rc.2-1_all.ipk luci-app-homenet_1.0.0-rc.2-1_all.ipk
   for pkg do
     hash=$(awk -v name="$pkg" '$2 == name { n++; h=$1 } END { if (n != 1) exit 1; print h }' sha256sums)
     printf '%s  %s\n' "$hash" "$pkg" | sha256sum -c -

@@ -828,7 +828,7 @@ class TestLuciAppHomenet(unittest.TestCase):
                 timeout=120,
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            ipk = os.path.join(out_dir, "luci-app-homenet_1.0.0~rc1-1_all.ipk")
+            ipk = os.path.join(out_dir, "luci-app-homenet_1.0.0-rc.2-1_all.ipk")
             self.assertTrue(os.path.isfile(ipk), proc.stdout)
 
             with tarfile.open(ipk, "r:gz") as outer:
@@ -849,7 +849,7 @@ class TestLuciAppHomenet(unittest.TestCase):
                 postinst_text = postinst.read()
             self.assertIn("Package: luci-app-homenet", control_text)
             self.assertIn("Architecture: all", control_text)
-            pin = "Version: 1.0.0~rc1-1"
+            pin = "Version: 1.0.0~rc2-1"
             self.assertEqual([line for line in control_text.splitlines() if line.startswith("Version:")], [pin])
             version = pin.removeprefix("Version: ").rsplit("-", 1)[0]
             core_min = version if "~rc" in version else version.split(".", 1)[0] + ".0.0"

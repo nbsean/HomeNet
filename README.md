@@ -15,7 +15,7 @@
 
 <!-- release:version -->
 
-**v1.0.0-rc.1** · [功能版本](docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.2** · [功能版本](docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -81,7 +81,7 @@
 
 ## 🚀 快速开始
 
-> 这是 HomeNet 的首个候选版，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。
+> 当前为 HomeNet 预发布版本，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。
 
 ### 运行环境要求
 
@@ -96,16 +96,16 @@
 
 从同一个候选版本取得安装器和所有组件。先备份原包、配置与凭据，确认可通过独立管理通道恢复。如有同名冲突包，先按[冲突处理](docs/legacy-migration.md)停止相关服务并卸载冲突包。切勿强制覆盖。
 
-候选附件可用后，从 [GitHub Releases](https://github.com/nbsean/HomeNet/releases) 下载与你的路由器架构匹配的 IPK（附 `sha256sums` 校验），复制到路由器，按[手动安装指南](docs/getting-started.md)校验每个包后再安装。以下以 `aarch64_cortex-a53` 为例。
+从 [GitHub Releases](https://github.com/nbsean/HomeNet/releases) 下载与你的路由器架构匹配的 IPK（附 `sha256sums` 校验），复制到路由器，按[手动安装指南](docs/getting-started.md)校验每个包后再安装。以下以 `aarch64_cortex-a53` 为例。
 
 <!-- release:install -->
 
 ```sh
 # 先在路由器确认架构
 opkg print-architecture
-opkg install ./homenet_1.0.0~rc1-1_aarch64_cortex-a53.ipk \
-  ./homenet-web_1.0.0~rc1-1_all.ipk \
-  ./luci-app-homenet_1.0.0~rc1-1_all.ipk
+opkg install ./homenet_1.0.0-rc.2-1_aarch64_cortex-a53.ipk \
+  ./homenet-web_1.0.0-rc.2-1_all.ipk \
+  ./luci-app-homenet_1.0.0-rc.2-1_all.ipk
 ```
 
 <!-- /release:install -->
@@ -113,10 +113,10 @@ opkg install ./homenet_1.0.0~rc1-1_aarch64_cortex-a53.ipk \
 > [!TIP]
 > **自动选包**。从对应版本源码取得 [install-openwrt.sh](scripts/install-openwrt.sh)。仅在该候选的附件可用后执行。安装器核对架构和 `sha256sums`。可追加 `--dry-run` 仅预览选包，预览不验证摘要或依赖。
 > ```sh
-> sh install-openwrt.sh --version v1.0.0-rc.1
+> sh install-openwrt.sh --version v1.0.0-rc.2
 > ```
 
-安装器接受发布标签。以首个候选版为例，安装后`opkg` 和状态接口的 `homenet_version` 均显示 `1.0.0~rc1-1`，排序早于 `1.0.0-1`。意图格式 Schema v5 和接口契约是独立编号。尚无附件时可从源码构建，按[离线安装说明](docs/getting-started.md#独立备份和离线续装)校验。
+安装器接受发布标签。以 `v1.0.0-rc.2` 为例，附件名使用 `1.0.0-rc.2-1`，请保留原名以便核对 `sha256sums`。包内版本、`opkg` 和状态接口的 `homenet_version` 均为 `1.0.0~rc2-1`，排序早于 `1.0.0-1`。意图格式 Schema v5 和接口契约是独立编号。尚无附件时可从源码构建，按[离线安装说明](docs/getting-started.md#独立备份和离线续装)校验。
 
 **按需启用的进阶功能**
 

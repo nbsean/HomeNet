@@ -141,7 +141,7 @@ class TestHomenetWebPackage(unittest.TestCase):
     def test_makefile_contract(self) -> None:
         mk = _read(MAKEFILE)
         self.assertIn("PKG_NAME:=homenet-web", mk)
-        self.assertIn("PKG_VERSION:=1.0.0~rc1", mk)
+        self.assertIn("PKG_VERSION:=1.0.0~rc2", mk)
         self.assertIn("PKG_RELEASE:=1", mk)
         self.assertIn("PKG_LICENSE:=GPL-3.0-or-later", mk)
         self.assertIn("DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +homenet", mk)
@@ -457,7 +457,7 @@ class TestHomenetWebPackage(unittest.TestCase):
                 out = os.path.join(base, sub)
                 proc = subprocess.run([sh, BUILD, out], capture_output=True, text=True, timeout=120, env=env)
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-                ipk = os.path.join(out, "homenet-web_1.0.0~rc1-1_all.ipk")
+                ipk = os.path.join(out, "homenet-web_1.0.0-rc.2-1_all.ipk")
                 with open(ipk, "rb") as payload:
                     digests.append(payload.read())
             self.assertEqual(digests[0], digests[1], "IPK build is not reproducible")
@@ -472,7 +472,7 @@ class TestHomenetWebPackage(unittest.TestCase):
                 self.assertEqual(control.getmember("./postinst").mode & 0o777, 0o755)
                 self.assertEqual(control.getmember("./prerm").mode & 0o777, 0o755)
             self.assertIn("Package: homenet-web\n", ctl)
-            pin = "Version: 1.0.0~rc1-1"
+            pin = "Version: 1.0.0~rc2-1"
             self.assertEqual([line for line in ctl.splitlines() if line.startswith("Version:")], [pin])
             version = pin.removeprefix("Version: ").rsplit("-", 1)[0]
             core_min = version if "~rc" in version else version.split(".", 1)[0] + ".0.0"

@@ -90,7 +90,7 @@ func (f *accessFake) Run(_ context.Context, name string, args []string, stdin []
 				return nil, nil, 52, nil
 			}
 		}
-		if args[0] != "-q" || args[len(args)-1] != "https://github.com/nbsean/HomeNet/releases/download/v"+releaseVersion(f.t)+"/homenet-access_"+candidate(f.t)+"-1_x86_64.ipk" ||
+		if args[0] != "-q" || args[len(args)-1] != "https://github.com/nbsean/HomeNet/releases/download/v"+releaseVersion(f.t)+"/homenet-access_"+releaseVersion(f.t)+"-1_x86_64.ipk" ||
 			!strings.Contains(cmd, "--proto =https --proto-redir =https") || !strings.Contains(cmd, "--max-filesize 4") {
 			f.t.Fatal("curl arguments")
 		}

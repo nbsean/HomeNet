@@ -42,8 +42,9 @@ func (h *accessWorker) stage(name string) {
 // Only transport failures qualify for one retry. Never retry an HTTP,
 // certificate, file size, local I/O or digest error using another route.
 func (h *accessWorker) download(pkg accessPackage, path string) string {
-	file := "homenet-access_" + pkg.version + "_" + pkg.arch + ".ipk"
-	url := "https://github.com/nbsean/HomeNet/releases/download/v" + strings.Replace(strings.TrimSuffix(pkg.version, "-1"), "~rc", "-rc.", 1) + "/" + file
+	assetVersion := strings.Replace(pkg.version, "~rc", "-rc.", 1)
+	file := "homenet-access_" + assetVersion + "_" + pkg.arch + ".ipk"
+	url := "https://github.com/nbsean/HomeNet/releases/download/v" + strings.TrimSuffix(assetVersion, "-1") + "/" + file
 	fetch := func(route []string, auth []byte) int {
 		ctx, stop := context.WithTimeout(h.ctx, 25*time.Second)
 		defer stop()

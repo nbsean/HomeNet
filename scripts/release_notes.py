@@ -52,14 +52,13 @@ def render(root, repo, manifest):
     if block not in (root / guide).read_text(encoding="utf-8"):
         raise ValueError("Update the generated installation guide")
     names = {line.split("  ", 1)[1] for line in manifest.splitlines()}
-    pkg = version.replace("-rc.", "~rc")
-    prefix = f"homenet_{pkg}-1_"
+    prefix = f"homenet_{version}-1_"
     arches = sorted(n[len(prefix):-4] for n in names if n.startswith(prefix) and n.endswith(".ipk"))
     if not arches or not {"LICENSE", "THIRD_PARTY_NOTICES.md"} <= names:
         raise ValueError("Missing packages or license files")
     for arch in arches:
-        files = re.findall(r"[\w.~\-]+\.ipk", block.replace("${ARCH}", arch))
-        if len(files) != len(PACKAGES) or not set(files + [f"homenet-access_{pkg}-1_{arch}.ipk"]) <= names:
+        files = re.findall(r"[\w.\-]+\.ipk", block.replace("${ARCH}", arch))
+        if len(files) != len(PACKAGES) or not set(files + [f"homenet-access_{version}-1_{arch}.ipk"]) <= names:
             raise ValueError("Package example differs from the release manifest")
     supported = "、".join(f"`{a}`" for a in arches)
     return f"""## HomeNet v{version}

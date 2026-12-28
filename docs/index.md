@@ -36,7 +36,7 @@ features:
 
 <!-- release:version -->
 
-**文档版本 v1.0.0-rc.1** · [功能版本](./homenet-web.md#feature-versions)
+**文档版本 v1.0.0-rc.2** · [功能版本](./homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -44,7 +44,7 @@ features:
 
 ## 控制台预览
 
-下图使用合成数据。这是 HomeNet 的首个候选版，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。请核对[版本边界和配套安装](./homenet-web.md#web-package)。
+下图使用合成数据。当前为 HomeNet 预发布版本，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。请核对[版本边界和配套安装](./homenet-web.md#web-package)。
 
 ### 总览与查询
 

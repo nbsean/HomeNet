@@ -6,7 +6,7 @@
 # - Downloads release IPKs + sha256sums and verifies every checksum before install
 # - Never passes --force-* flags to opkg
 # Usage:
-#   sh install-openwrt.sh [--version latest|v1.0.0-rc.1] [--proxy URL | --offline DIR SHA256] [--no-luci] [--with-access] [--protect DIR [--previous DIR SHA256] [--prepare-only]] [--resume DIR SHA256 [--forward SHA256]] [--dry-run]
+#   sh install-openwrt.sh [--version latest|v1.0.0-rc.2] [--proxy URL | --offline DIR SHA256] [--no-luci] [--with-access] [--protect DIR [--previous DIR SHA256] [--prepare-only]] [--resume DIR SHA256 [--forward SHA256]] [--dry-run]
 #   sh install-openwrt.sh --backup-only DIR [--previous DIR SHA256]
 #   sh install-openwrt.sh --check-rollback DIR SHA256
 set -eu
@@ -174,7 +174,7 @@ fi
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version)
-      [ "$#" -ge 2 ] || { echo "ERROR: --version requires a tag (e.g. latest or v1.0.0-rc.1)" >&2; exit 2; }
+      [ "$#" -ge 2 ] || { echo "ERROR: --version requires a tag (e.g. latest or v1.0.0-rc.2)" >&2; exit 2; }
       TAG="$2"
       VERSION_SET=1
       shift 2
@@ -443,7 +443,13 @@ if [ "$BACKUP_ONLY$CHECK_ROLLBACK" = 00 ]; then
     echo "ERROR: expected vX.Y.Z or vX.Y.Z-rc.N" >&2; exit 2
   fi
 fi
-VER=$(printf '%s' "${TAG#v}" | sed 's/-rc[.]/~rc/')
+# GitHub assets use the tag spelling. Only package metadata and opkg
+# comparisons use the tilde, which sorts a candidate before the final build.
+opkg_version() {
+  printf '%s\n' "$1" | sed 's/-rc[.]/~rc/'
+}
+ASSET_VERSION=${TAG#v}
+VER=$(opkg_version "$ASSET_VERSION")
 CORE_MIN=${VER%%.*}.0.0
 case "$VER" in *~rc*) CORE_MIN=$VER ;; esac
 
@@ -468,11 +474,11 @@ detect_arch() {
 
 ARCH="$(detect_arch)"
 BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
-PKG_CORE="homenet_${VER}-1_${ARCH}.ipk"
-PKG_WEB="homenet-web_${VER}-1_all.ipk"
-PKG_LUCI="luci-app-homenet_${VER}-1_all.ipk"
+PKG_CORE="homenet_${ASSET_VERSION}-1_${ARCH}.ipk"
+PKG_WEB="homenet-web_${ASSET_VERSION}-1_all.ipk"
+PKG_LUCI="luci-app-homenet_${ASSET_VERSION}-1_all.ipk"
 
-PKG_ACCESS="homenet-access_${VER}-1_${ARCH}.ipk"
+PKG_ACCESS="homenet-access_${ASSET_VERSION}-1_${ARCH}.ipk"
 echo "Detected architecture : ${ARCH}"
 if [ "$CHECK_ROLLBACK" = 1 ]; then
   echo 'Read-only rollback review. No download, restore or downgrade.'
@@ -1114,8 +1120,8 @@ record_previous() {
     if [ -z "$package_status" ] && [ "$name" != homenet ]; then continue; fi
     old=$(parse_installed) || { echo "ERROR: $name installed state unconfirmed." >&2; return 1; }
     printf '%s\n' "$old" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(~rc[1-9][0-9]*)?-[0-9]+$' || { echo 'ERROR: unsupported installed version' >&2; return 1; }
-    prior="${name}_${old}_${arch}"
     old_tag=$(printf '%s' "${old%-*}" | sed 's/~rc/-rc./')
+    prior="${name}_${old_tag}-${old##*-}_${arch}"
     url="https://github.com/${REPO}/releases/download/v$old_tag"
     sums="$TMPDIR/v${old%-*}.sha256"
     if [ -n "$PREVIOUS" ]; then
@@ -1234,7 +1240,8 @@ resume_previous() (
     # Same-version file drift remains a hard stop in preflight_versions.
     # Require a second trust anchor and exactly the original component set.
     prior=$(awk 'NR==1{split($2,f,"_");print f[2]}' target.sha256)
-    opkg compare-versions "$prior" '<' "${VER}-1" || exit 1
+    printf '%s\n' "$prior" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?-[0-9]+$' || exit 1
+    opkg compare-versions "$(opkg_version "$prior")" '<' "${VER}-1" || exit 1
     awk -F'  ' '{split($2,f,"_");print f[1],substr($2,length(f[1])+length(f[2])+3)}' target.sha256 > "$TMPDIR/old.set" || exit 1
     awk -F'  ' '{split($2,f,"_");print f[1],substr($2,length(f[1])+length(f[2])+3)}' "$TMPDIR/selected.sha256" > "$TMPDIR/new.set" || exit 1
     cmp -s "$TMPDIR/old.set" "$TMPDIR/new.set" || exit 1
@@ -1282,10 +1289,11 @@ check_rollback() (
     name=${file%%_*}
     case "$seen" in *" $name "*) exit 1 ;; esac
     seen="$seen$name "
-    old=${file#*_}
-    old=${old%%_*}
-    printf '%s\n' "$old" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(~rc[1-9][0-9]*)?-[0-9]+$' || exit 1
-    [ "$file" = "${name}_${old}_${arch}.ipk" ] || exit 1
+    asset=${file#*_}
+    asset=${asset%%_*}
+    printf '%s\n' "$asset" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?-[0-9]+$' || exit 1
+    [ "$file" = "${name}_${asset}_${arch}.ipk" ] || exit 1
+    old=$(opkg_version "$asset")
     check_memory || exit 1
     tar -xzOf "$file" ./control.tar.gz > "$TMPDIR/pinned-control.tgz" || exit 1
     tar -xzOf "$TMPDIR/pinned-control.tgz" ./control > "$TMPDIR/control" || exit 1

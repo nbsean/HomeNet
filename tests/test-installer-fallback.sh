@@ -138,7 +138,7 @@ case "$1" in
           echo 'Version: 9.8.6-1'; echo 'Status: install user installed'
         fi ;;
       rc_fetch)
-        if [ "$2" != homenet-access ]; then echo 'Version: 1.0.0~rc1-1'; echo 'Status: install user installed'; fi ;;
+        if [ "$2" != homenet-access ]; then echo 'Version: 1.0.0~rc2-1'; echo 'Status: install user installed'; fi ;;
       backup_fetch)
         if [ "$2" != homenet-access ]; then echo 'Version: 9.8.7-1'; echo 'Status: install user installed'; fi ;;
       local_ok|local_hash|local_bytes|protected|stop_files|stop_services|after_backup|oldbad|installfail)
@@ -180,7 +180,7 @@ while [ "$#" -gt 0 ]; do
     -D) shift; headers=$1 ;;
     https://*)
       if [ "$MODE" = rc_fetch ]; then
-        case "$1" in https://github.com/nbsean/HomeNet/releases/download/v1.0.0-rc.1/*) ;; *) exit 96 ;; esac
+        case "$1" in https://github.com/nbsean/HomeNet/releases/download/v1.0.0-rc.2/*) ;; *) exit 96 ;; esac
       fi
       name=${1##*/} ;;
   esac
@@ -404,14 +404,18 @@ echo 'standalone backup of installed release only passed'
   mkdir "$work/rc"
   for rcfile in "$work/assets/"*.ipk; do
     name=$(basename "$rcfile")
-    rewrite_ipk "$name" 's/9.8.7-1/1.0.0~rc1-1/;s/>= 9.0.0/>= 1.0.0~rc1/' "$work/rc/$(echo "$name" | sed 's/9.8.7-1/1.0.0~rc1-1/')"
+    rewrite_ipk "$name" 's/9.8.7-1/1.0.0~rc2-1/;s/>= 9.0.0/>= 1.0.0~rc2/' "$work/rc/$(echo "$name" | sed 's/9.8.7-1/1.0.0-rc.2-1/')"
   done
   (cd "$work/rc" && sha256sum *.ipk > sha256sums)
   : > "$work/events"
   sh "$installer" --backup-only "$work/backup" > "$work/log" 2>&1
   grep -q '^Backup SHA256: ' "$work/log"
-  grep -qx 'direct homenet_1.0.0~rc1-1_x86_64.ipk' "$work/events"
-  echo 'RC backup tag and opkg filenames passed'
+  grep -Fxq 'direct homenet_1.0.0-rc.2-1_x86_64.ipk' "$work/events"
+  sh "$installer" --version v1.0.0-rc.2 --with-access --dry-run > "$work/log"
+  for path in "$work/rc/"*.ipk; do
+    grep -Fxq "  - ${path##*/}" "$work/log"
+  done
+  echo 'RC download, backup and opkg version separation passed'
 )
 # All remaining scenarios must stay offline, including failed preflight.
 touch "$work/offline"
@@ -759,7 +763,7 @@ echo 'protected-set review left the phase unchanged and unsettled resume was ref
   for bad in "$oc/config/HomeNet-v4.yaml" "$oc/HomeNet-v4.yaml" "$pending/active.json" \
       "$staging/v4/active.json" "$staging/v4/applied.json" "$work/tx/adopt-active"; do
     echo original > "$bad"
-    refuse_offline --version v1.0.0-rc.1
+    refuse_offline --version v1.0.0-rc.2
     grep -q 'missing intent.json' "$work/log"
     refuse_offline "$@" --resume "$dir" "$pin"
     grep -q 'missing intent.json' "$work/log"
@@ -813,7 +817,7 @@ for bad in '{"schema_version":1}' '{"schema_version":4}' '{"schema_version":6}' 
   '{"schema_version":5,"schema\u005fversion":5}' '{"nested":{"schema_version":5}}' \
   '{"schema_version":5}[]' '{"schema_version":5,}' '{"schema_version":5' 'null'; do
   printf '%s' "$bad" > "$cfg/intent.json"
-  refuse_offline --version v1.0.0-rc.1
+  refuse_offline --version v1.0.0-rc.2
   grep -q 'Expected schema 5' "$work/log"
   refuse_offline "$@"
   grep -q 'Expected schema 5' "$work/log"
@@ -1074,10 +1078,11 @@ echo 'offline dependency, resource, version, integrity and metadata guards passe
 # A schema 5 snapshot must never select a different core generation.
 (
   MODE=core_only
-  for ver in 4.7.0 4.10.0 1.0.0~rc1 1.0.0 6.0.0; do
+  for ver in 4.7.0 4.10.0 1.0.0~rc2 1.0.0 6.0.0; do
     checkdir=$work/schema-$ver
     mkdir -m 700 "$checkdir"
-    rewrite_ipk "$file" "s/9.8.7-1/$ver-1/" "$checkdir/homenet_${ver}-1_x86_64.ipk"
+    asset=$(printf '%s\n' "$ver" | sed 's/~rc/-rc./')
+    rewrite_ipk "$file" "s/9.8.7-1/$ver-1/" "$checkdir/homenet_${asset}-1_x86_64.ipk"
     cp "$backup/RECOVER.txt" "$backup/config.sha256" "$backup/config.tgz" "$checkdir/"
     (cd "$checkdir" && sha256sum homenet_*.ipk RECOVER.txt config.sha256 config.tgz > sha256sums)
     checkpin=$(sha256sum "$checkdir/sha256sums")

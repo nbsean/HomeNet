@@ -90,7 +90,6 @@ def permissions(acl):
 
 
 def install_block(root, packages, version, path):
-    version = version.replace("-rc.", "~rc")
     files = []
     guide = path == "docs/getting-started.md"
     for package in packages:

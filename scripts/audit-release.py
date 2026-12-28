@@ -186,12 +186,13 @@ def check_sizes(caps, packages, sizes):
 def verify_files(folder, tag, published=None, details=None):
     local = published is None
     require(re.fullmatch(r"v(0|[1-9][0-9]*)([.](0|[1-9][0-9]*)){2}(-rc[.][1-9][0-9]*)?", tag), "Invalid tag")
-    version = tag[1:].replace("-rc.", "~rc") + "-1"
+    asset_version = tag[1:] + "-1"
+    version = asset_version.replace("-rc.", "~rc")
     major = int(tag[1:].split(".")[0])
     arches = ["aarch64_cortex-a53", "aarch64_cortex-a53_neon-vfpv4", "aarch64_generic", "x86_64"]
-    core = [f"homenet_{version}_{a}.ipk" for a in arches]
-    access = [f"homenet-access_{version}_{a}.ipk" for a in arches]
-    packages = core + access + [f"{p}_{version}_all.ipk" for p in ("homenet-web", "luci-app-homenet")]
+    core = [f"homenet_{asset_version}_{a}.ipk" for a in arches]
+    access = [f"homenet-access_{asset_version}_{a}.ipk" for a in arches]
+    packages = core + access + [f"{p}_{asset_version}_all.ipk" for p in ("homenet-web", "luci-app-homenet")]
     licenses = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
     expected = set(packages + licenses + ["homenet-serve_linux_arm64", "homenet-serve_linux_amd64"])
     if local:
@@ -223,7 +224,7 @@ def verify_files(folder, tag, published=None, details=None):
     # Reconstruct the exact linker input independently from the artifacts.
     pins = {}
     for package in access + [p for p in packages if p not in access]:
-        pkg, arch = package.removesuffix(".ipk").split(f"_{version}_")
+        pkg, arch = package.removesuffix(".ipk").split(f"_{asset_version}_")
         record = {}
         if details is not None:
             record = {"data": {}, "control": {}, "sha256": manifest[package]}

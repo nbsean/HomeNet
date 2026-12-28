@@ -16,7 +16,7 @@
 set -eu
 
 PKG_NAME=homenet
-PKG_VERSION=1.0.0~rc1
+PKG_VERSION=1.0.0~rc2
 PKG_RELEASE=1
 PKG_DEPENDS=""
 
@@ -180,7 +180,9 @@ printf '2.0\n' > "$work_dir/debian-binary"
 pack "$work_dir/control.tar.gz" "$ctrl_dir" ./control ./postinst ./prerm || die "control.tar.gz failed"
 
 mkdir -p "$out_dir" || die "cannot create output directory"
-ipk="$out_dir/${PKG_NAME}_${PKG_VERSION}-${PKG_RELEASE}_${pkg_arch}.ipk"
+# Keep opkg ordering in control, and use the release spelling in asset names.
+asset_version=$(printf '%s' "$PKG_VERSION" | sed 's/~rc/-rc./')
+ipk="$out_dir/${PKG_NAME}_${asset_version}-${PKG_RELEASE}_${pkg_arch}.ipk"
 pack "$work_dir/outer.tar.gz" "$work_dir" ./debian-binary ./control.tar.gz ./data.tar.gz || die "outer ipk failed"
 mv -f "$work_dir/outer.tar.gz" "$ipk" || die "cannot write $ipk"
 

@@ -39,7 +39,7 @@ def stable(version, tags):
 def read_build(folder, exe):
     # This runs after the full package and license audit, never on downloads.
     version, = [p.name.split("_")[1].removesuffix("-1") for p in folder.glob("homenet-web_*-1_all.ipk")]
-    base, sep, rc = version.partition("~rc")
+    base, sep, rc = version.partition("-rc.")
     check(VERSION.fullmatch(base) and (not sep or re.fullmatch("[1-9][0-9]*", rc)), "invalid package version")
     hashes = {}
     for line in (folder / "sha256sums").read_text().splitlines():
@@ -72,7 +72,7 @@ def read_build(folder, exe):
                     if pkg == "homenet" and arch == "x86_64":
                         exe.write_bytes(data.extractfile(entry).read())
                         exe.chmod(0o700)
-    return {"version": version.replace("~rc", "-rc."), "bytes": sizes}
+    return {"version": version, "bytes": sizes}
 
 
 def stats(data):

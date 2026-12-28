@@ -15,7 +15,7 @@
 
 <!-- release:version -->
 
-**v1.0.0-rc.1** · [Feature availability](docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.2** · [Feature availability](docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -81,7 +81,7 @@ These simulated screens use synthetic data. Check the [package requirements](doc
 
 ## 🚀 Quick Start
 
-> This is the first HomeNet release candidate. There is no stable release yet. Only OpenWrt 23.05 and 24.10 with `opkg` are supported. Support for OpenWrt 25.12 with `apk` is planned.
+> This is a HomeNet prerelease. There is no stable release yet. Only OpenWrt 23.05 and 24.10 with `opkg` are supported. Support for OpenWrt 25.12 with `apk` is planned.
 
 ### Requirements
 
@@ -96,27 +96,27 @@ These simulated screens use synthetic data. Check the [package requirements](doc
 
 Use the installer and packages from the same candidate. Back up packages, configuration and credentials and verify a separate management path. If package names conflict, [stop the affected services and uninstall conflicting packages](docs/legacy-migration.md) first. Never force an overwrite.
 
-Once candidate assets are available, download the prebuilt IPKs (with `sha256sums`) for your architecture from [GitHub Releases](https://github.com/nbsean/HomeNet/releases), copy them to your router and [verify each package](docs/getting-started.md) before installation. This example uses `aarch64_cortex-a53`.
+Download the prebuilt IPKs (with `sha256sums`) for your architecture from [GitHub Releases](https://github.com/nbsean/HomeNet/releases), copy them to your router and [verify each package](docs/getting-started.md) before installation. This example uses `aarch64_cortex-a53`.
 
 <!-- release:install -->
 
 ```sh
 # Check your router architecture first
 opkg print-architecture
-opkg install ./homenet_1.0.0~rc1-1_aarch64_cortex-a53.ipk \
-  ./homenet-web_1.0.0~rc1-1_all.ipk \
-  ./luci-app-homenet_1.0.0~rc1-1_all.ipk
+opkg install ./homenet_1.0.0-rc.2-1_aarch64_cortex-a53.ipk \
+  ./homenet-web_1.0.0-rc.2-1_all.ipk \
+  ./luci-app-homenet_1.0.0-rc.2-1_all.ipk
 ```
 
 <!-- /release:install -->
 
 > [!TIP]
-> **Automatic selection.** Copy [install-openwrt.sh](scripts/install-openwrt.sh) from the matching source. Run it when the candidate assets are available. It checks the architecture and `sha256sums`. Append `--dry-run` to preview package selection without verifying checksums or dependencies.
+> **Automatic selection.** Copy [install-openwrt.sh](scripts/install-openwrt.sh) from the matching source. It checks the architecture and `sha256sums`. Append `--dry-run` to preview package selection without verifying checksums or dependencies.
 > ```sh
-> sh install-openwrt.sh --version v1.0.0-rc.1
+> sh install-openwrt.sh --version v1.0.0-rc.2
 > ```
 
-The installer takes a release tag. For example, after installing the first release candidate, `opkg` and the `homenet_version` status field both show `1.0.0~rc1-1`, which sorts before `1.0.0-1`. Intent schema v5 and the RPC contract have independent version numbers. If assets are unavailable, build from source and follow the [offline installation guide](docs/getting-started.md#独立备份和离线续装).
+The installer takes a release tag. For `v1.0.0-rc.2`, keep the `1.0.0-rc.2-1` filenames intact for `sha256sums` verification. The package metadata, `opkg` and the `homenet_version` status field all use `1.0.0~rc2-1`, which sorts before `1.0.0-1`. Intent schema v5 and the RPC contract have independent version numbers. If assets are unavailable, build from source and follow the [offline installation guide](docs/getting-started.md#独立备份和离线续装).
 
 **Optional integrations**
 

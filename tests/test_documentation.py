@@ -41,7 +41,7 @@ class DocumentationTest(unittest.TestCase):
                     self.assertIn(word, text)
                 self.assertNotIn("直接升级基础组件", text)
                 self.assertNotIn("4.x to 5.x", text)
-        ipk = read('VERSION').strip().replace("-rc.", "~rc")
+        ipk = read('VERSION').strip()
         from scripts import release_notes
         names = [f"homenet_{ipk}-1_x86_64.ipk",
                  f"homenet-access_{ipk}-1_x86_64.ipk",
@@ -60,9 +60,9 @@ class DocumentationTest(unittest.TestCase):
             with self.subTest(path=path):
                 # Include escaped grep expressions, which the release updater cannot rewrite.
                 text = read(path).replace(r"\.", ".")
-                refs = re.findall(r"(homenet(?:-web)?|luci-app-homenet)_(\d+\.\d+\.\d+(?:~rc[1-9][0-9]*)?)-", text)
+                refs = re.findall(r"(homenet(?:-web)?|luci-app-homenet)_(\d+\.\d+\.\d+(?:-rc\.[1-9][0-9]*)?)-", text)
                 self.assertEqual({name for name, _ in refs}, {"homenet", "homenet-web", "luci-app-homenet"})
-                self.assertEqual({v for _, v in refs}, {version.replace("-rc.", "~rc")})
+                self.assertEqual({v for _, v in refs}, {version})
                 self.assertIn("--version v" + version, text)
 
     def test_contract_version(self):

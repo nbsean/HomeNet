@@ -62,6 +62,6 @@ Installed-Size: $installed_size
 EOF
 pack "$work_dir/control.tar.gz" -C "$c" .
 echo 2.0 >"$work_dir/debian-binary"
-ipk="$out/homenet-access_${v}-${rel}_$arch.ipk"
+ipk="$out/homenet-access_$(cat VERSION)-${rel}_$arch.ipk"
 pack "$ipk" -C "$work_dir" ./debian-binary ./control.tar.gz ./data.tar.gz
 sha256sum "$ipk"

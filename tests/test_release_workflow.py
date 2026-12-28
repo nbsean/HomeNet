@@ -110,8 +110,6 @@ class TestReleaseWorkflow(unittest.TestCase):
     def test_draft_matches_release_inputs(self):
         root = Path(ROOT)
         v = (root / "VERSION").read_text().strip()
-        tag = v
-        v = v.replace("-rc.", "~rc")
         suffixes = ["x86_64", "aarch64_cortex-a53", "aarch64_cortex-a53_neon-vfpv4", "aarch64_generic"]
         files = [f"{pkg}_{v}-1_{a}.ipk" for pkg in ("homenet", "homenet-access") for a in suffixes]
         files.extend([f"homenet-web_{v}-1_all.ipk", f"luci-app-homenet_{v}-1_all.ipk",
@@ -119,10 +117,14 @@ class TestReleaseWorkflow(unittest.TestCase):
         def draft(names):
             return release_notes.render(root, "example/project", "".join("0" * 64 + "  " + n + "\n" for n in names))
         text = draft(files)
+        if "-rc." in v:
+            for other in ("~rc", ".rc"):
+                with self.assertRaises(ValueError):
+                    draft([f.replace("-rc.", other) for f in files])
         for arch in suffixes:
             self.assertIn(arch, text)
         self.assertNotIn("](docs/", text)
-        self.assertIn(f"/example/project/blob/v{tag}/docs/getting-started.md", text)
+        self.assertIn(f"/example/project/blob/v{v}/docs/getting-started.md", text)
         self.assertIn("GPL-3.0-or-later", text)
         for missing in ("LICENSE", f"homenet-access_{v}-1_x86_64.ipk", f"homenet-web_{v}-1_all.ipk"):
             with self.assertRaises(ValueError):

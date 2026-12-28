@@ -19,10 +19,11 @@ b=$(mktemp -d)
 # Bind the exact per-architecture companion to the router binary. The Web
 # installer never trusts a downloaded manifest or a client-provided URL.
 access_pins=''
+asset_version="$(cat VERSION)-1"
+version="$(sed 's/-rc[.]/~rc/' VERSION)-1"
 for arch in aarch64_cortex-a53 aarch64_generic aarch64_cortex-a53_neon-vfpv4 x86_64; do
   PKG_RELEASE=1 sh packaging/homenet-access/build-ipk.sh "$arch" "$out"
-  version="$(sed 's/-rc[.]/~rc/' VERSION)-1"
-  file="$out/homenet-access_${version}_${arch}.ipk"
+  file="$out/homenet-access_${asset_version}_${arch}.ipk"
   tar -xzOf "$file" ./control.tar.gz > "$b/access.tar.gz"
   tar -xzOf "$b/access.tar.gz" ./control > "$b/control"
   installed=$(sed -n 's/^Installed-Size: //p' "$b/control")

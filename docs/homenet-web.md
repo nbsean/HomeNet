@@ -11,11 +11,11 @@ HomeNet 的完整控制台由独立软件包 `homenet-web` 提供：一个只监
 
 按[安装与快速上手](./getting-started.md)核对架构和校验和，一起安装同版本的 `homenet` 和 `homenet-web`。不需要 LuCI 时，自动安装脚本可加 `--no-luci`。
 
-Web 需要 `uhttpd`、`uhttpd-mod-ubus`、`rpcd` 和核心包 `homenet`。例如，首个候选版 Web 和 LuCI 的 SDK 包及独立 IPK 均声明 `homenet (>= 1.0.0~rc1)`。最低版本只用于依赖解析，安装时仍须选同一版本、同一批次的配套包。核心包提供 RPC 链接，LuCI 提供对 Web 资源的链接。安装脚本重载 rpcd，启用并启动服务。在浏览器打开 `http://<路由器 LAN 地址>:8090/`，使用路由器账户登录（默认用户名 `root`，可修改）。
+Web 需要 `uhttpd`、`uhttpd-mod-ubus`、`rpcd` 和核心包 `homenet`。例如，第二个候选版 Web 和 LuCI 的 SDK 包及独立 IPK 均声明 `homenet (>= 1.0.0~rc2)`。最低版本只用于依赖解析，安装时仍须选同一版本、同一批次的配套包。核心包提供 RPC 链接，LuCI 提供对 Web 资源的链接。安装脚本重载 rpcd，启用并启动服务。在浏览器打开 `http://<路由器 LAN 地址>:8090/`，使用路由器账户登录（默认用户名 `root`，可修改）。
 
-这是 HomeNet 的首个候选版，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。它使用 Schema v5 和接口契约 4。请先核对[同名包与配置](./legacy-migration.md)，备份后再处理冲突。
+当前为 HomeNet 预发布版本，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。它使用 Schema v5 和接口契约 4。请先核对[同名包与配置](./legacy-migration.md)，备份后再处理冲突。
 
-This is the first HomeNet release candidate. There is no stable release yet. Only OpenWrt 23.05 and 24.10 with `opkg` are supported. Support for OpenWrt 25.12 with `apk` is planned. Use packages from the same build. Back up and [resolve package conflicts](./legacy-migration.md) before installation. The intent schema and RPC contract have separate version numbers.
+This is a HomeNet prerelease. There is no stable release yet. Only OpenWrt 23.05 and 24.10 with `opkg` are supported. Support for OpenWrt 25.12 with `apk` is planned. Use packages from the same build. Back up and [resolve package conflicts](./legacy-migration.md) before installation. The intent schema and RPC contract have separate version numbers.
 
 ## 端口与 UCI
 

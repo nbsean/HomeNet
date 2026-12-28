@@ -488,19 +488,23 @@ def service_files(refresh, *, preview=False, base=None):
 RELEASE = r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}(?:-rc[.][1-9][0-9]*)?"
 
 
-def targets():
+def targets(version):
+    # Keep filename and control pins distinct even in a single test file.
+    opkg = version.replace("-rc.", "~rc")
     package_version = NUMBER + r"(?:~rc[1-9][0-9]*)?"
     for package in PACKAGES:
-        yield f"{package}/Makefile", rf"(?m)(?<=^PKG_VERSION:=){package_version}"
-        yield f"{package}/build-ipk.sh", rf"(?m)(?<=^PKG_VERSION=){package_version}"
+        yield f"{package}/Makefile", rf"(?m)(?<=^PKG_VERSION:=){package_version}$", opkg
+        yield f"{package}/build-ipk.sh", rf"(?m)(?<=^PKG_VERSION=){package_version}$", opkg
+    tests = ("tests/test_luci_app_homenet.py", "homenet-web/tests/test_homenet_web_pkg.py")
     for name in (
         ".github/workflows/validate-g3-rootfs-ipk.yml",
-        ".github/workflows/validate-homenet-web.yml", "scripts/g3-final-gates.sh",
-        "tests/test_luci_app_homenet.py", "homenet-web/tests/test_homenet_web_pkg.py",
+        ".github/workflows/validate-homenet-web.yml", "scripts/g3-final-gates.sh", *tests,
     ):
-        yield name, rf"(?:(?<=homenet_)|(?<=luci-app-homenet_)|(?<=homenet-web_)|(?<=--version v)|(?<=Version: )|(?<=PKG_VERSION:=)){package_version}"
-    yield ".github/ISSUE_TEMPLATE/bug_report.yml", rf"(?<=homenet ){package_version}|(?<=homenet-web ){package_version}"
-    yield "scripts/install-openwrt.sh", rf"(?<=latest\|v){RELEASE}|(?<=latest or v){RELEASE}"
+        yield name, rf"(?:(?<=homenet_)|(?<=homenet-web_)){RELEASE}(?=-[0-9]+_)", version
+    for name in tests:
+        yield name, rf"(?:(?<=Version: )|(?<=PKG_VERSION:=)){package_version}", opkg
+    yield ".github/ISSUE_TEMPLATE/bug_report.yml", rf"(?<=homenet ){package_version}|(?<=homenet-web ){package_version}", opkg
+    yield "scripts/install-openwrt.sh", rf"(?<=latest\|v){RELEASE}|(?<=latest or v){RELEASE}", version
 
 
 LIMITS = "scripts/size-limits.conf"
@@ -725,10 +729,9 @@ def main():
     if args.write_docs:
         write_changes(changes)
         return
-    for name, pattern in targets():
+    for name, pattern, value in targets(version):
         path = ROOT / name
-        source = path.read_text(encoding="utf-8")
-        value = version if name.endswith("install-openwrt.sh") else version.replace("-rc.", "~rc")
+        source = changes[name].decode() if name in changes else path.read_text(encoding="utf-8")
         updated, count = re.subn(pattern, value, source)
         if not count:
             raise SystemExit(f"missing version reference in {name}")
