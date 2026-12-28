@@ -95,22 +95,25 @@ func (e *Engine) syncV4(ctx context.Context, md compiler.Mode) int {
 		}
 	}
 	probe := runtime.SyncFeatureProbe(e.Env.CoreBin, e.DryRun)
-	probeCtx, stopProbe := watchPrecheck(ctx, readPressure)
+	registered, finish := e.registerCheck(ctx)
+	probeCtx, stopProbe := watchPrecheck(registered, readPressure)
 	if probeCtx.Err() != nil {
+		finish()
 		if slot != nil {
 			slot.Close()
 		}
 		stopProbe()
-		return e.fail("内存余量不足，取消本次内核探测" + pressureDetail(probeCtx))
+		return e.fail("内存余量不足，取消本次内核探测" + e.pressureMessage(probeCtx))
 	}
 	env, err := runtime.CompileEnvProbe(probeCtx, e.runner(), probe, md, e.Env.CoreBin, coreOK, e.Warn)
+	probeErr := probeCtx.Err()
+	stopProbe()
+	finish()
 	if slot != nil {
 		slot.Close()
 	}
-	probeErr := probeCtx.Err()
-	stopProbe()
 	if probeErr != nil {
-		return e.fail("内核探测已取消，现有配置未变" + pressureDetail(probeCtx))
+		return e.fail("内核探测已取消，现有配置未变" + e.pressureMessage(probeCtx))
 	}
 	if err != nil {
 		return e.fail("意图编译未通过: inbound_router_addrs@inbound（无法只读获取路由器自身地址，拒绝生成外部回连入站）")

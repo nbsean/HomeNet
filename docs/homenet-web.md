@@ -74,6 +74,20 @@ LAN 接口重新启动（`ifup lan`，例如地址变化）时，`/etc/hotplug.d
 
 <a id="feature-versions"></a>
 
+## 首次接管与重构账单
+
+仅在未接管的路由器上使用。先备份现有配置与缓存，再打开「预览接管」。预览只读，采用以下三部分。
+
+1. **业务分流与命名**。检查均衡预设、服务出口、吸收和去重数量。原名用序号代替。只有新接管才会清洗名称，已保存的 v5 标识、缓存键与手动固定保持原样。订阅名会去除叠加图标、装饰符和倍率，生成不超过 16 个字符的短 ID。重名的显示名用空格加编号区分。
+2. **专属规则与顺序**。完整清点源规则，普通预览最多列出前 64 条。提示中的源序号、专属序号和 L1 至 L19 分别指原位置、保留后位置和先命中的层。缺少可验证的本地缓存时，结果会标明部分核对，不能据此认定没有冲突。若顺序不能接受，先取消接管并调整来源。接管后也可以逐条核对强制、普通、补充三个优先级。强制规则可能越过业务保护，务必检查出口与 DNS。
+3. **手动补配与确认**。逐项核对拒绝保护、入站监听、Shell 覆写、DNS 和 Tailscale 出口。缺少专用落地时，AI 和高质量 IP 业务拒绝连接。不等价的 Smart 或中转配置继续阻断。确认维护窗口后才可开始，切换失败按既有事务路径恢复。
+
+### 超过 256 条时
+
+普通接管不截断规则。剩余展开规则超过 256 条且有可用订阅、无不能独立还原的中转或其他阻断时，可以选用**按 HomeNet 默认业务分流纯净接管**。它舍弃全部剩余展开规则，**包括用户例外，前 256 条也不会保留**。相关规则集一并移除，保留可表达的订阅、节点和出口意图。需要保留例外时请先备份，手动整理到上限以内再走普通接管。
+
+此选项默认关闭。勾选后会重新预览并清空之前的签核，须再确认舍弃的数量和维护窗口。变更源、运行副本、相关缓存内容或处置方式后，旧确认码失效。兼容原来的两个 RPC，只有主动选择时预览才传 `clean: true`，启动才传 `clean: "1"`。命令行继续使用保留规则的默认路径。
+
 ## 功能版本
 
 <!-- release:features -->
@@ -185,7 +199,7 @@ config login
 ## Route A 与 Route B
 
 - **Route A（本包）**：浏览器 → 专用 uhttpd（LAN）→ `/ubus` → rpcd → `homenet`。无需启动独立的 `homenet-serve`。
-- **Route B（见下方 `homenet-serve`）**：独立 HTTP 接口（内存中的 Bearer 令牌 + `fetch`/SSE 流式任务事件）。前端的 `apiClient`（`login` / `logout` / `call` / `subscribeTask`）与传输无关，启动时自动探测并切换传输层，页面不变；仍不使用浏览器存储或 Cookie。
+- **Route B（见下方 `homenet-serve`）**：独立 HTTP 接口（内存中的 Bearer 令牌 + `fetch`/SSE 流式任务事件）。前端的 `apiClient`（`login` / `logout` / `call` / `subscribeTask`）与传输无关，启动时根据首页标记选择传输方式，页面不变。仍不使用浏览器存储或 Cookie。
 
 ## 独立服务模式 `homenet-serve`（Route B）
 
@@ -202,7 +216,7 @@ ssh -N -L 8091:127.0.0.1:8091 "root@$ROUTER"  # 在电脑另开终端，先把 R
 - 只监听回环地址；绑定其它地址必须显式加 `--allow-remote`，且请求为明文 HTTP，只应在可信网络内使用。
 - 令牌：每次启动随机生成 32 字节（64 位十六进制），只保存在进程内存，只在启动时输出到标准错误一次；也可用环境变量 `HOMENET_SERVE_TOKEN`（至少 32 个字符）指定。浏览器端只保存在页面内存中，不写入存储、Cookie 或 URL。
 - 接口：`POST /api/v1/call/<方法>`（只接受 `contracts/acl-groups.json` 列出的方法，见[权限表](#rpcd-permissions)，请求体为参数 JSON，最大 64 KiB），`GET /api/v1/tasks/<task_id>/events`（SSE，任务结束或客户端断开即关闭，最多 8 路），`GET /api/v1/health`（无需令牌）。未认证返回 401 `E_AUTH`。
-- 控制台页面在启动时探测 `api/v1/health`：由 `homenet-serve` 提供时使用令牌登录与 REST/SSE；由 uhttpd 提供时照旧使用 `/ubus`。
+- 请配套使用同版本的 `homenet-serve` 和 Web 资源。独立服务只在返回的首页根元素上添加 `data-homenet-route="b"`，控制台据此启用令牌登录和 REST/SSE。uhttpd 的静态首页和 LuCI 嵌入页使用 `/ubus`。启动时无需请求健康接口。
 - 不做的事（按设计）：没有多用户与权限分级、没有 TLS 证书申请、没有数据库；需要这些能力时请使用 Route A。
 
 <a id="service-routing"></a>
@@ -679,7 +693,7 @@ node scripts/service-families.cjs old.dat --domain-diff internal/intent/service_
 
 线路页的开发源码放在 `homenet-web/assets/routes/`，由 `page-routes.js` 依次引入。新增功能分段后，在入口文件中登记一次。运行 `node homenet-web/assets/build-offline.cjs`，再运行 `python3 scripts/release-version.py --write-web`。构建和本地测试共用相同的拼接顺序。路由器仍只加载原有线路页脚本。
 
-在 `homenet-web/assets/` 修改样式、英文词典、服务分类与图标，然后运行 `python3 scripts/release-version.py --write-web`。该命令只用本地文件生成 `www/app.css`、`www/lang-en.js` 和 `www/static.bin`。生成的 `www/` 上限为 480 KiB。安装后的 `www/`（含 `static.bin`）单独计量，上限为 456 KiB，余量不足 32 KiB 时会预警。静态数据只从同源加载一次，长度或校验不符时可重试，加载完成前不启动登录和业务操作。版本准备也会自动生成这三个文件。英文词典随页面一起下载，首次使用英文时在本地解压，切换语言无需额外请求。图标和解压器的授权见 `THIRD_PARTY_NOTICES.md`。
+在 `homenet-web/assets/` 修改样式、英文词典、服务分类与图标，然后运行 `python3 scripts/release-version.py --write-web`。该命令只用本地文件生成 `www/app.css`、`www/lang-en.js` 和 `www/static.bin`。生成的 `www/` 上限为 480 KiB。安装后的 `www/`（含 `static.bin`）单独计量，上限为 472 KiB，余量不足 32 KiB 时会预警。静态数据只从同源加载一次，长度或校验不符时可重试，加载完成前不启动登录和业务操作。版本准备也会自动生成这三个文件。英文词典随页面一起下载，首次使用英文时在本地解压，切换语言无需额外请求。图标和解压器的授权见 `THIRD_PARTY_NOTICES.md`。
 
 ## 界面语言（中文 / English）
 

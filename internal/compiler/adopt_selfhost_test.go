@@ -156,7 +156,7 @@ func TestAdoptSelfHostedProvidersBecomeLandingPools(t *testing.T) {
 		t.Fatalf("self_nodes = %v", desc)
 	}
 	g := ad.Doc["general"].(map[string]any)
-	if g["default_landing_pool"] != "land" || g["low_cost_pool"] != "land_low" {
+	if g["default_landing_pool"] != "daily" || g["low_cost_pool"] != "cost" {
 		t.Fatalf("general = %v", g)
 	}
 	// pools keep the source preference: Proxies = HK first, AI / HQ = US first
@@ -169,13 +169,13 @@ func TestAdoptSelfHostedProvidersBecomeLandingPools(t *testing.T) {
 		}
 		pools = append(pools, m["id"].(string)+"="+strings.Join(ms, ","))
 	}
-	if strings.Join(pools, " ") != "land=hk_1,us_1,us_2 land_low=hk_1_low land_ai=us_1,us_2,hk_1" {
+	if strings.Join(pools, " ") != "daily=hk1,us1,us2 cost=hk2 ai=us1,us2,hk1" {
 		t.Fatalf("pools = %v", pools)
 	}
 	sens := ad.Doc["sensitive"].(map[string]any)
 	for _, k := range []string{"ai", "hq_ip"} {
 		s := sens[k].(map[string]any)
-		if p, _ := s["pools"].([]any); len(p) != 1 || p[0] != "land_ai" {
+		if p, _ := s["pools"].([]any); len(p) != 1 || p[0] != "ai" || s["fail_closed"] != true || s["fallback"] != "REJECT" {
 			t.Fatalf("%s pools = %v", k, s["pools"])
 		}
 	}
@@ -205,7 +205,7 @@ func TestAdoptSelfHostedProvidersBecomeLandingPools(t *testing.T) {
 	vault.Save(dir, st)
 	intent.Save(dir, res.Doc, 1)
 	text := string(mustCompile(t, DetectMode(dir)).text)
-	for _, w := range []string{"type: vmess", "dialer-proxy: \"💰 低成本前置\"", "- name: \"🤖 AI专用\"\n    type: fallback\n    proxies:\n      - \"" + poolGroupPrefix + "land_ai\""} {
+	for _, w := range []string{"type: vmess", "dialer-proxy: \"💰 低成本前置\"", "- name: \"🤖 AI专用\"\n    type: fallback\n    proxies:\n      - \"REJECT\"\n      - \"" + poolGroupPrefix + "ai\""} {
 		if !strings.Contains(text, w) {
 			t.Fatalf("compiled text missing %q", w)
 		}
@@ -219,9 +219,45 @@ func TestAdoptSelfHostedMissingCacheStaysBlocker(t *testing.T) {
 	found := false
 	for _, d := range ad.Report["drops"].([]any) {
 		m := d.(map[string]any)
-		found = found || (m["id"] == "provider:SELF-HOST-US-NODE-PROVIDER" && m["code"] == "self_hosted_cache_missing" && m["severity"] == DropBlocker)
+		found = found || (strings.HasPrefix(asStr(m["id"]), "provider:") && m["code"] == "self_hosted_cache_missing" && m["severity"] == DropBlocker)
 	}
 	if !found {
 		t.Fatalf("missing cache must block: %v", ad.Report["drops"])
+	}
+}
+
+func TestAdoptSelfHostedInvalidEdges(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"[HK-FLOWER-NODE]", "[前置-上游]"},
+		{"[HK-FLOWER-NODE]", "[香港-自建]"},
+		{"[HK-FLOWER-NODE]", "[missing]"},
+		{"use: [PRPR]", "use: [missing]"},
+		{"dialer-proxy: 前置-上游", "dialer-proxy: missing"},
+		{"[香港-自建, 全局FALLBACK]", "[Proxies, 全局FALLBACK]"},
+	} {
+		in := shInput()
+		in.Config = []byte(strings.Replace(string(in.Config), pair[0], pair[1], 1))
+		ad := Adopt(in)
+		if ad.Report["blockers"] == float64(0) || len(ad.Creds) != 2 || len(listField(ad.Doc, "self_nodes")) != 0 {
+			t.Fatal("unsafe provider graph", pair)
+		}
+	}
+}
+
+func TestAdoptSelfHostedCacheIntegrity(t *testing.T) {
+	const provider = "SELF-HOST-HK-NODE-PROVIDER"
+	for _, change := range []string{"method: GET, headers: {Other: [hidden]}", "method: GET, headers: {Host: [one.invalid, two.invalid]}"} {
+		in := shInput()
+		in.ProviderFiles[provider] = []byte(strings.Replace(string(in.ProviderFiles[provider]), "method: GET", change, 1))
+		if ad := Adopt(in); ad.Report["blockers"] == float64(0) {
+			t.Fatal("accepted lossy provider transport", change)
+		}
+	}
+	in := shInput()
+	const low = "LOW-COST-SELF-HOST-HK-NODE-PROVIDER"
+	in.ProviderFiles[low] = []byte(strings.Replace(string(in.ProviderFiles[low]), shPath, "/different", 1))
+	ad := Adopt(in)
+	if ad.Report["blockers"] != float64(0) || len(ad.Creds) != 6 {
+		t.Fatal("different transports collapsed into one credential", ad.Report["drops"])
 	}
 }

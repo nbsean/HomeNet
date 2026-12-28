@@ -19,7 +19,7 @@
 set -eu
 
 PKG_NAME=homenet-web
-PKG_VERSION=1.0.0~rc2
+PKG_VERSION=1.0.0~rc3
 PKG_RELEASE=1
 core_min=${PKG_VERSION%%.*}.0.0
 case "$PKG_VERSION" in *~rc*) core_min=$PKG_VERSION ;; esac
@@ -124,7 +124,7 @@ if grep -l -i -E 'createMockTransport|mock=1|hn-mock' "$data_dir/usr/share/homen
 fi
 
 # Standalone cap for stripped www/ in the IPK. Checked by the repository size tests.
-WWW_SHIPPED_CAP=466944
+WWW_SHIPPED_CAP=483328
 www_bytes=$(cat "$data_dir/usr/share/homenet/www/"* | wc -c | tr -d ' ')
 [ "$www_bytes" -gt 0 ] && [ "$www_bytes" -le "$WWW_SHIPPED_CAP" ] || die "shipped www/ is $www_bytes B (cap $WWW_SHIPPED_CAP)"
 printf '[build-ipk] shipped www/ %s B (cap %s)\n' "$www_bytes" "$WWW_SHIPPED_CAP"

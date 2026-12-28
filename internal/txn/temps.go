@@ -1,6 +1,7 @@
 package txn
 
 import (
+	"context"
 	"errors"
 	"os"
 	"sync"
@@ -14,6 +15,30 @@ type tempRegistry struct {
 	mu     sync.Mutex
 	dirs   map[string]struct{}
 	closed bool // CleanupTemps ran: no new temp dir may be created
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// The CLI signal handler can exit without unwinding the caller's defers.
+// Register before Start, and join the process group before deleting its inputs.
+// The heavy slot already serializes probes and checks.
+func (e *Engine) registerCheck(ctx context.Context) (context.Context, func()) {
+	r := &e.temps
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	child, cancel := context.WithCancel(ctx)
+	if r.closed || r.done != nil {
+		cancel()
+		return child, func() {}
+	}
+	r.cancel, r.done = cancel, make(chan struct{})
+	return child, func() {
+		cancel()
+		r.mu.Lock()
+		close(r.done)
+		r.cancel, r.done = nil, nil
+		r.mu.Unlock()
+	}
 }
 
 var errTempsClosed = errors.New("temp registry closed (process is exiting)")
@@ -61,8 +86,15 @@ func (e *Engine) CleanupTemps() {
 	}
 	r := &e.temps
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.closed = true
+	if r.done != nil {
+		done := r.done
+		r.cancel()
+		r.mu.Unlock()
+		<-done
+		r.mu.Lock()
+	}
+	defer r.mu.Unlock()
 	for dir := range r.dirs {
 		_ = os.RemoveAll(dir)
 		delete(r.dirs, dir)

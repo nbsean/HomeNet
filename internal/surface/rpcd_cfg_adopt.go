@@ -4,6 +4,7 @@ package surface
 
 import (
 	"bufio"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +21,7 @@ import (
 // This file must not import txn or task.
 
 var cfgAdoptMethods = []cfgMethod{
-	{name: "adopt_preview", run: runAdoptPreview},
+	{name: "adopt_preview", run: runAdoptPreview, params: []paramSpec{{"clean", kindBool, false}}},
 }
 
 // adoptUCIKeys are the openclash.config keys the preview reads (the managed
@@ -68,6 +69,10 @@ func readAdoptInput(cfgPath string) (compiler.AdoptInput, string) {
 	in.Running = runningCopy(cfgPath)
 	in.ProviderFiles = providerFiles(b, in.Running)
 	in.Subscriptions = subscribeEntries()
+	// Preview stays read-only. Stream local categories and never launch a
+	// conversion process or assume that pre-adoption caches match the plan.
+	_, in.ReadCache, in.Sites = inspectionReader(context.Background())
+	in.Low = true
 	return in, ""
 }
 
@@ -196,11 +201,12 @@ func runningCopy(src string) []byte {
 	return b
 }
 
-func runAdoptPreview(_ map[string]any) map[string]any {
+func runAdoptPreview(p map[string]any) map[string]any {
 	in, code := readAdoptInput("")
 	if code != "" {
 		return cfgErr(codeNotFound)
 	}
+	in.Clean = p["clean"] == true
 	ad := compiler.Adopt(in)
 	if len(ad.Errors) > 0 {
 		return cfgFailure(codeValidation, ad.Errors)

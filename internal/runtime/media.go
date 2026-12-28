@@ -53,6 +53,10 @@ type MediaBudget struct {
 	DirectBy  int64  `json:"d,omitempty"`
 	ResumeDue int64  `json:"r,omitempty"` // Original deadline while a single outage check is pending.
 	Blocked   string `json:"b,omitempty"` // Verified landing while both members are down.
+	// Diagnostic evidence only. The retry clock and authorization never
+	// depend on these, even when the snapshot has to shed details.
+	Witness uint64 `json:"i,omitempty"`
+	Since   int64  `json:"a,omitempty"`
 }
 
 type mediaCandidate struct {
@@ -154,14 +158,16 @@ func ObserveMedia(idx compiler.ReviewIndex, watch *FlowWatch, deferProbe bool, e
 		}
 		var p recoveryGroup
 		site := !fast && cfg["service_probe"] == true
-		if readProxy(get, name, &p) != nil || p.Fixed != "" || !p.matches(name, site) {
-			continue
+		var order []string
+		if readProxy(get, name, &p) == nil && p.Fixed == "" && p.matches(name, site) && (p.Now == "REJECT" || p.online()) {
+			order = mediaOrder(&idx, &p.proxyStats, cfg, sensitive)
 		}
-		if p.Now != "REJECT" && !p.online() {
-			continue
-		}
-		order := mediaOrder(&idx, &p.proxyStats, cfg, sensitive)
 		if order == nil || custom && !slices.Equal(idx.FlowParents[name], p.All) {
+			if b := budgets[key]; b.Witness != 0 {
+				b.Since, b.Witness = 0, 0
+				budgets[key] = b
+				changed = true
+			}
 			continue
 		}
 		old := events[key]
@@ -213,7 +219,15 @@ func ObserveMedia(idx compiler.ReviewIndex, watch *FlowWatch, deferProbe bool, e
 					due = append(due, c)
 					// Keep a same-tick generic media check from consuming a
 					// named exit's retry before its front has been verified.
-					first := fast && !candidate.fast || fast == candidate.fast && key < candidate.key
+					// An observed failure or a recently bypassed primary
+					// only breaks equal-deadline ties within the same class.
+					recent := func(k string, b MediaBudget) bool {
+						ev := events[k]
+						return b.Seen > 0 && b.Seen <= now && now-b.Seen < 90 && (ev.Recheck == "landing" || ev.Recheck == "front_timeout") ||
+							ev.From != "" && ev.At > 0 && ev.At <= now && now-ev.At < 90
+					}
+					a, other := recent(key, b), recent(candidate.key, candidate.budget)
+					first := fast && !candidate.fast || fast == candidate.fast && (!a && other || a == other && key < candidate.key)
 					if candidate.key == "" || b.Due < candidate.budget.Due || b.Due == candidate.budget.Due && first {
 						candidate = c
 					}
@@ -284,6 +298,16 @@ func ObserveMedia(idx compiler.ReviewIndex, watch *FlowWatch, deferProbe bool, e
 			e.Recheck = result
 			if peer.fast {
 				b.Seen = now
+				// Only the same authorized landing can corroborate the
+				// first failure. A dependency result is a different target.
+				if !front && (result == "landing" || result == "timeout") {
+					id := flowTag(14695981039346656037, peer.member)
+					if id != b.Witness || now < b.Since || now-b.Since > 45 {
+						b.Since, b.Witness = now, id
+					}
+				} else {
+					b.Since, b.Witness = 0, 0
+				}
 			}
 			if result == "front_ok" {
 				// One fresh worker to check the same pool. Do not let a

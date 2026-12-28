@@ -40,32 +40,52 @@ func newCmd(name string, args, env []string, dir string, in io.Reader, out, errw
 
 const childPipeWaitDelay = 2 * time.Second
 
+type precheckGroupKey struct{}
+
+// WithPrecheckGroup scopes the lifetime of each core probe to its Run call.
+// Ordinary commands (notably init scripts) may leave a daemon behind.
+func WithPrecheckGroup(ctx context.Context) context.Context {
+	return context.WithValue(ctx, precheckGroupKey{}, true)
+}
+
 // Run executes name with args. code is the process exit status; err is only
 // set when the process could not be started or ctx expired (child killed).
 func (r ExecRunner) Run(ctx context.Context, name string, args []string, stdin []byte) ([]byte, []byte, int, error) {
-	return r.run(ctx, name, args, stdin, false)
+	var out, errb bytes.Buffer
+	code, err := r.run(ctx, name, args, stdin, &out, &errb)
+	return out.Bytes(), errb.Bytes(), code, err
+}
+
+// RunTo sends stdout directly to a bounded consumer. Wait joins the pipe
+// copier before the caller can inspect the result, including on cancellation.
+func (r ExecRunner) RunTo(ctx context.Context, name string, args []string, stdin []byte, dst io.Writer) (int, error) {
+	return r.run(ctx, name, args, stdin, dst, nil)
 }
 
 // CheckQuiet avoids buffering or disclosing core diagnostics on a private preview.
 func (r ExecRunner) CheckQuiet(ctx context.Context, name string, args []string) bool {
-	_, _, code, err := r.run(ctx, name, args, nil, true)
+	code, err := r.run(ctx, name, args, nil, nil, nil)
 	return err == nil && code == 0 && ctx.Err() == nil
 }
 
-func (r ExecRunner) run(ctx context.Context, name string, args []string, stdin []byte, quiet bool) ([]byte, []byte, int, error) {
+func (r ExecRunner) run(ctx context.Context, name string, args []string, stdin []byte, stdout, stderr io.Writer) (int, error) {
 	var in io.Reader
 	if stdin != nil {
 		in = bytes.NewReader(stdin)
 	}
-	var out, errb bytes.Buffer
-	var stdout, stderr io.Writer
-	if !quiet {
-		stdout = &out
-		stderr = &errb
-	}
 	cmd := newCmd(name, args, r.Env, r.Dir, in, stdout, stderr)
+	if ctx.Value(precheckGroupKey{}) == true {
+		if err := ctx.Err(); err != nil {
+			return -1, err
+		}
+		return runPrecheckGroup(ctx, cmd)
+	}
+	return runSingle(ctx, cmd)
+}
+
+func runSingle(ctx context.Context, cmd *exec.Cmd) (int, error) {
 	if err := cmd.Start(); err != nil {
-		return nil, nil, -1, err
+		return -1, err
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -75,10 +95,9 @@ func (r ExecRunner) run(ctx context.Context, name string, args []string, stdin [
 	case <-ctx.Done():
 		_ = cmd.Process.Kill()
 		<-done
-		return out.Bytes(), errb.Bytes(), -1, ctx.Err()
+		return -1, ctx.Err()
 	}
-	code, err := exitStatus(cmd, err)
-	return out.Bytes(), errb.Bytes(), code, err
+	return exitStatus(cmd, err)
 }
 
 // exitStatus maps cmd.Wait's error to (code, err). exec.ErrWaitDelay only

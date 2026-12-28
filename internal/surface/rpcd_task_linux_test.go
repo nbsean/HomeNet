@@ -177,7 +177,7 @@ func TestListEightMethodsAndSignatures(t *testing.T) {
 		"secret_batch":     {"items": isArr, "rotate": isTable, "initial": isTable, "business_review": isTable},
 		"audit_v4":         {},                 // T-C V2-2
 		"render_report":    {"task_id": isStr}, // T-C V2-2
-		"task_start_adopt": {"confirm": isStr, "confirm_window": isStr},
+		"task_start_adopt": {"confirm": isStr, "confirm_window": isStr, "clean": isStr},
 
 		"task_start_adopt_restore": {"retry": isStr},
 

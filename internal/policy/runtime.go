@@ -175,6 +175,7 @@ func toBounded(n *yaml.Node, depth int) (*BoundedNode, error) {
 		out.Kind, out.Value = YScalar, n.Value
 	case yaml.SequenceNode:
 		out.Kind = YSeq
+		out.Items = make([]*BoundedNode, 0, len(n.Content))
 		for _, c := range n.Content {
 			b, err := toBounded(c, depth+1)
 			if err != nil {
@@ -184,7 +185,10 @@ func toBounded(n *yaml.Node, depth int) (*BoundedNode, error) {
 		}
 	case yaml.MappingNode:
 		out.Kind = YMap
-		seen := map[string]bool{}
+		fields := len(n.Content) / 2
+		out.Keys = make([]string, 0, fields)
+		out.Vals = make([]*BoundedNode, 0, fields)
+		seen := make(map[string]bool, fields)
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i]
 			if k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" || seen[k.Value] {

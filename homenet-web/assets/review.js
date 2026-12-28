@@ -5,6 +5,14 @@
   const observationLabels={__proto__:null,memory:'内存保护已跳过连接观察',table:'连接表超过观察上限',unavailable:'未读取到连接记录',generation:'生效版本未确认',no_match:'未捕获本次连接'};
   H.observationText=key=>observationLabels[key];
   const row=(k,v,localized)=>'<div class="item-row"'+(localized?' translate="no"':'')+'><div class="item-main">'+esc(k)+'</div><strong>'+esc(v)+'</strong></div>';
+  const family=x=>({ipv4:'IPv4',ipv6:'IPv6',both:'双栈'})[x]||'未知';
+  function evidence(h){
+    const s=h?.signals,f=h?.families;
+    const buckets={unconfirmed:'待确认波动',confirmed:'已证实故障',front_timeout:'前置超时',landing_failure:'落地失败',dns_failure:'DNS 失败',rejected:'主动拒绝保护',unknown:'原因未明'};
+    return (s?Object.entries(buckets).map(([k,v])=>s[k]>0?row(v,s[k]):'').join('')+
+      (Number.isFinite(s.age)?row('观测时效',s.age+' s'):''):'')+
+      (f?row('目标地址族',family(f.destination))+row('出口地址族',family(f.exit)):'');
+  }
   const health=x=>x===true?'正常':x===false?'异常':'未知';
   const title=(items,id)=>items.find(n=>n.id===id)?.label||id||'—';
   const target=(d,t)=>t?H.ruleTargetText(d,t):'未知';
@@ -173,6 +181,7 @@
         const via=p?[p.group&&target(d,p.group),p.fallback&&'回落代理',p.pool&&title(d.self_pools,p.pool),p.node&&title(d.self_nodes,p.node),p.exit==='direct'?'直连':'策略节点'].filter(Boolean).join(' → '):
           x.mixed?'多条路径':x.result==='resolved'?'可能命中缓存或连接已结束':'未观察到新增回包';
         out.innerHTML=(v6?'IPv6':'IPv4')+row('解析结果',x.result==='resolved'?'已解析':x.result==='no_answer'?'未返回地址':'未知')+
+          (x.answer_family?row('应答地址族',family(x.answer_family)):'')+evidence(x)+
           row('预计 DNS',target(d,expected))+
           row('同期 DNS 回包',x.incomplete?'连接记录不完整':via)+
           (p&&typeof x.reused==='boolean'?row('连接记录',x.reused?'已有连接继续收发':'新增连接有回包'):'')+
@@ -382,7 +391,7 @@
       const online=subs&&H.subOnline({alive:subs.reduce((a,s)=>a+s.alive,0),unknown:subs.some(s=>s.unknown)});
       const lines=[['运行状态',health(st.running)],['路由器内存',st.mem_free_mib==null?'未知':st.mem_free_mib+' MiB'],['安全审计',health(audit)],['服务器在线',S.nezha?.vps?.length?S.nezha.vps.filter(v=>v.status==='online').length+' / '+S.nezha.vps.length:'—'],['上游订阅',subs?online+' / '+subs.reduce((a,s)=>a+s.nodes,0):'未知'],['Tailscale',access]];
       const report={running:st.running,freeMiB:st.mem_free_mib,audit,subscriptions:subs?.length,pools:d.self_pools.length,nodes:d.self_nodes.length,down:h?.nodes&&!H.healthHint(h)?Object.values(h.nodes).filter(x=>x.alive===false&&x.failures>1).length:null};
-      let html=renderRows(lines)+historyCache(info.sub_cache)+(info.busy?row('快速复测','任务忙，请稍后复查'):recovery(h,d));
+      let html=renderRows(lines)+evidence(h)+historyCache(info.sub_cache)+(info.busy?row('快速复测','任务忙，请稍后复查'):recovery(h,d));
       if(!h?.recovery_state||h.recovery_state==='applied')html+=H.switchHistory(h);
       if(st.mem_free_mib!=null&&st.mem_free_mib<48)html+='<p class="notice amber">可用内存较低</p>';
       if(!st.running||audit===false)html+='<p class="notice amber">请先检查内核状态和安全审计明细</p>';

@@ -69,13 +69,13 @@ jobs:
           free=$((WWW_SHIPPED_CAP - shipped))
           [ "$free" -ge "$WARN_FREE_BYTES" ] || echo "::warning::Shipped Web size headroom $free bytes"
           sh homenet-web/build-ipk.sh "$RUNNER_TEMP/b"
-          cmp "$RUNNER_TEMP/a/homenet-web_1.0.0-rc.2-1_all.ipk" "$RUNNER_TEMP/b/homenet-web_1.0.0-rc.2-1_all.ipk"
+          cmp "$RUNNER_TEMP/a/homenet-web_1.0.0-rc.3-1_all.ipk" "$RUNNER_TEMP/b/homenet-web_1.0.0-rc.3-1_all.ipk"
           test -s homenet-web/www/static.bin
           tar -xzOf "$RUNNER_TEMP"/a/homenet-web_*.ipk ./data.tar.gz |
             tar -xzOf - ./usr/share/homenet/www/static.bin |
             cmp - homenet-web/www/static.bin
           www=$(find homenet-web/www -type f -printf '%s\n' | awk '{s+=$1} END{print s+0}')
-          ipk=$(wc -c < "$RUNNER_TEMP/a/homenet-web_1.0.0-rc.2-1_all.ipk")
+          ipk=$(wc -c < "$RUNNER_TEMP/a/homenet-web_1.0.0-rc.3-1_all.ipk")
           echo "generated www/: $www B (source cap $WWW_SOURCE_CAP); installed: $shipped B (cap $WWW_SHIPPED_CAP); IPK: $ipk B"
           test "$www" -gt 0 && test "$www" -le "$WWW_SOURCE_CAP" || exit 1
 

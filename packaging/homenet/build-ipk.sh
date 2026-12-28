@@ -16,7 +16,7 @@
 set -eu
 
 PKG_NAME=homenet
-PKG_VERSION=1.0.0~rc2
+PKG_VERSION=1.0.0~rc3
 PKG_RELEASE=1
 PKG_DEPENDS=""
 

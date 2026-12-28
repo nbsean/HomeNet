@@ -182,7 +182,7 @@ func TestAdoptMapsRuleSetsRulesAndSubscriptions(t *testing.T) {
 	}
 	// subscriptions: FLOWER standard (first provider of the first scoped chain), PRPR fallback, SELF-HK blocker
 	airports := ad.Doc["airports"].([]any)
-	if len(airports) != 2 || airports[0].(map[string]any)["label"] != "FLOWER" || airports[0].(map[string]any)["role"] != "standard" {
+	if len(airports) != 2 || airports[0].(map[string]any)["label"] != "✈️ FLOWER" || airports[0].(map[string]any)["role"] != "standard" {
 		t.Fatalf("airports = %v", airports)
 	}
 	// rule sets carried in source order (unused one not carried)
@@ -191,7 +191,7 @@ func TestAdoptMapsRuleSetsRulesAndSubscriptions(t *testing.T) {
 	for _, r := range rs {
 		ids = append(ids, r.(map[string]any)["id"].(string))
 	}
-	if strings.Join(ids, ",") != "reject_non_ip_drop,ai_non_ip,apple_cdn,stream_jp_ip" {
+	if strings.Join(ids, ",") != "reject_non_ip_dr,ai_non_ip,apple_cdn,stream_jp_ip" {
 		t.Fatalf("rule sets = %v", ids)
 	}
 	// custom rules in source order with mapped targets
@@ -201,8 +201,8 @@ func TestAdoptMapsRuleSetsRulesAndSubscriptions(t *testing.T) {
 		got = append(got, m["type"].(string)+","+m["value"].(string)+","+m["target"].(string))
 	}
 	want := []string{"DOMAIN-SUFFIX," + adCanaryDom + ",DIRECT", "PROCESS-NAME,agent-x,DIRECT", "IP-CIDR," + adCanaryIP + "/32,LOW_COST",
-		"RULE-SET,reject_non_ip_drop,REJECT", "RULE-SET,ai_non_ip,AI", "RULE-SET,apple_cdn,DIRECT_FIRST", "RULE-SET,stream_jp_ip,STREAM",
-		"DOMAIN-SUFFIX,cn-only.example,CHINA", "GEOSITE,netflix,NETFLIX"}
+		"RULE-SET,reject_non_ip_dr,REJECT", "RULE-SET,ai_non_ip,AI", "RULE-SET,apple_cdn,DIRECT_FIRST", "RULE-SET,stream_jp_ip,STREAM",
+		"DOMAIN-SUFFIX,cn-only.example,CHINA"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("custom rules\n got %v\nwant %v", got, want)
 	}
@@ -217,7 +217,7 @@ func TestAdoptMapsRuleSetsRulesAndSubscriptions(t *testing.T) {
 		m := d.(map[string]any)
 		codes[m["id"].(string)] = m["severity"].(string) + ":" + m["code"].(string)
 	}
-	for id, w := range map[string]string{"provider:SELF-HK": "blocker:self_hosted_cache_missing", "rule:10": "signoff:unmapped_target",
+	for id, w := range map[string]string{"provider:1": "blocker:self_hosted_cache_missing", "rule:10": "signoff:unmapped_target",
 		"rule:12": "signoff:unsupported_type", "listeners": "signoff:recreate_after_cutover"} {
 		if codes[id] != w {
 			t.Fatalf("drop %s = %q, want %q (all %v)", id, codes[id], w, codes)
@@ -231,7 +231,7 @@ func TestAdoptMapsRuleSetsRulesAndSubscriptions(t *testing.T) {
 		t.Fatalf("invariants = %v", inv)
 	}
 	so := strings.Join(toStrings(rep["signoff"]), ",")
-	if so != "custom_dns_disabled,custom_overwrite_disabled,sensitive_not_isolated" {
+	if so != "custom_dns_disabled,custom_overwrite_disabled,sensitive_blocked,service_rebuild" {
 		t.Fatalf("signoff = %s", so)
 	}
 }
@@ -243,7 +243,7 @@ func TestAdoptReportNeverLeaks(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	for _, bad := range []string{adCanaryHost, adCanaryRule, adCanaryDom, adCanaryIP, adCanaryPW, "canary-controller-secret", "https://", "token=", "cn-only.example", "deep.example"} {
+	for _, bad := range []string{adCanaryHost, adCanaryRule, adCanaryDom, adCanaryIP, adCanaryPW, "canary-controller-secret", "https://", "token=", "cn-only.example", "deep.example", "SELF-HK", "南部落地代理", "oc-cn-domain", "agent-x"} {
 		if strings.Contains(s, bad) {
 			t.Fatalf("report leaks %q", bad)
 		}
@@ -251,7 +251,7 @@ func TestAdoptReportNeverLeaks(t *testing.T) {
 	if !strings.Contains(s, `"match":"domain(len 18)"`) || !strings.Contains(s, `"match":"cidr/32"`) || !strings.Contains(s, `"match":"private cidr/16"`) {
 		t.Fatalf("value classes missing: %s", s)
 	}
-	if !strings.Contains(s, `"name":"oc-cn-domain","status":"injected"`) {
+	if !strings.Contains(s, `"status":"injected"`) {
 		t.Fatalf("injected provider missing: %s", s)
 	}
 	c1, c2 := ad.Report["confirm"], Adopt(adoptInputFixture()).Report["confirm"]
@@ -309,7 +309,7 @@ func TestAdoptedIntentValidatesAndCompiles(t *testing.T) {
 	md := DetectMode(dir)
 	v := mustCompile(t, md)
 	text := string(v.text)
-	for _, want := range []string{`"RULE-SET,u-ai_non_ip,🤖 AI专用"`, `"RULE-SET,u-stream_jp_ip,海外流媒体,no-resolve"`, "u-apple_cdn:", "ipv6: true"} {
+	for _, want := range []string{`"RULE-SET,u-ai_non_ip,REJECT"`, `"RULE-SET,u-stream_jp_ip,海外流媒体,no-resolve"`, "u-apple_cdn:", "ipv6: true"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("compiled text missing %q", want)
 		}

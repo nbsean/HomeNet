@@ -1,0 +1,158 @@
+mixed-port: 7890
+mode: rule
+proxy-providers:
+  provider1:
+    type: http
+    url: https://source1.invalid/sub
+    path: ./proxy_provider/provider1.yaml
+    interval: 86400
+    health-check: {enable: true, url: "https://probe.invalid/check", interval: 300}
+    override:
+      additional-prefix: "[provider1]"
+  provider2:
+    type: http
+    url: https://source2.invalid/sub
+    path: ./proxy_provider/provider2.yaml
+    interval: 86400
+    health-check: {enable: true, url: "https://probe.invalid/check", interval: 300}
+    override:
+      additional-prefix: "[provider2]"
+proxies:
+  - name: SYN-HK-LAB
+    type: vmess
+    network: http
+    server: relay.invalid
+    port: 80
+    uuid: "00000000-0000-4000-8000-000000000001"
+    alterId: 0
+    cipher: auto
+    udp: true
+    http-opts: {method: GET, path: [/placeholder]}
+    dialer-proxy: 总模式
+proxy-groups:
+  - name: 总模式
+    type: select
+    proxies: [手动选择, 美国·智能, 香港·智能, 狮城·智能, 日本·智能, 台湾·智能]
+  - name: 手动选择
+    type: select
+    include-all-providers: true
+  - name: 狮城·智能
+    type: smart
+    uselightgbm: true
+    prefer-asn: true
+    hidden: true
+    include-all-providers: true
+    filter: "^(?=.*(新加坡|坡|狮城|SG|Singapore)).*$"
+  - name: 美国·智能
+    type: smart
+    uselightgbm: true
+    prefer-asn: true
+    hidden: true
+    include-all-providers: true
+    filter: "^(?=.*(美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|America|US|United States)).*$"
+  - name: 香港·智能
+    type: smart
+    uselightgbm: true
+    prefer-asn: true
+    hidden: true
+    include-all-providers: true
+    filter: "^(?=.*(港|HK|hk|Hong Kong|HongKong|hongkong)).*$"
+  - name: 日本·智能
+    type: smart
+    uselightgbm: true
+    prefer-asn: true
+    hidden: true
+    include-all-providers: true
+    filter: "^(?=.*(日本|川日|东京|大阪|泉日|埼玉|沪日|深日|JP|Japan)).*$"
+  - name: 台湾·智能
+    type: smart
+    uselightgbm: true
+    prefer-asn: true
+    hidden: true
+    include-all-providers: true
+    filter: "^(?=.*(台|新北|彰化|TW|Taiwan)).*$"
+  - name: AI
+    type: select
+    proxies: [SYN-HK-LAB, 总模式, 香港·智能, 台湾·智能, 狮城·智能, 日本·智能, 美国·智能, 手动选择, DIRECT, REJECT]
+  - name: YouTube
+    type: select
+    proxies: [总模式, 香港·智能, 台湾·智能, 狮城·智能, 日本·智能, 美国·智能, 手动选择, DIRECT, REJECT]
+  - name: Telegram
+    type: select
+    proxies: [总模式, 香港·智能, 台湾·智能, 狮城·智能, 日本·智能, 美国·智能, 手动选择, DIRECT, REJECT]
+  - name: 漏网之鱼
+    type: select
+    proxies: [总模式, 香港·智能, 台湾·智能, 狮城·智能, 日本·智能, 美国·智能, 手动选择, DIRECT, REJECT]
+rule-providers:
+  Private_域:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/s0.mrs
+    interval: 86400
+  Private_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/s1.mrs
+    interval: 86400
+  CN_域:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/s2.mrs
+    interval: 86400
+  CN_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/s3.mrs
+    interval: 86400
+  AI_域:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/s4.mrs
+    interval: 86400
+  AI_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/s5.mrs
+    interval: 86400
+  YouTube_域:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/s6.mrs
+    interval: 86400
+  YouTube_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/s7.mrs
+    interval: 86400
+  Telegram_域:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/s8.mrs
+    interval: 86400
+  Telegram_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/s9.mrs
+    interval: 86400
+rules:
+  - RULE-SET,Private_域,DIRECT
+  - RULE-SET,Private_IP,DIRECT,no-resolve
+  - RULE-SET,CN_域,DIRECT
+  - RULE-SET,CN_IP,DIRECT
+  - RULE-SET,AI_域,AI
+  - RULE-SET,AI_IP,AI,no-resolve
+  - RULE-SET,YouTube_域,YouTube
+  - RULE-SET,YouTube_IP,YouTube,no-resolve
+  - RULE-SET,Telegram_域,Telegram
+  - RULE-SET,Telegram_IP,Telegram,no-resolve
+  - MATCH,漏网之鱼

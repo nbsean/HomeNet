@@ -35,6 +35,7 @@ func loadMedia(p compiler.Paths, gen, core string) mediaState {
 			// paths, samples and due tasks, never waive the quiet period.
 			until := st.Watch.Cooldown
 			st = mediaState{Generation: gen, Core: core, Events: map[string]runtime.MediaEvent{}}
+			st.Watch.CoreUntil = time.Now().Unix() + 5
 			if until > 0 && until <= time.Now().Unix()+90 {
 				st.Watch.Cooldown = until
 			}
@@ -390,9 +391,118 @@ func recoverySummary(st mediaState, now int64) map[string]any {
 	return out
 }
 
+// Report only current, unpinned selections. A DNS reconnect flag can
+// also mean a partial read or exhausted cleanup budget, not a failed query.
+func evidenceSummary(st mediaState, health map[string]any, now int64) map[string]int {
+	paths, _ := health["paths"].(map[string]string)
+	pins, _ := health["pins"].(map[string]string)
+	media, _ := health["media"].(map[string][]string)
+	signals := map[string]int{}
+	live := func(k string, e runtime.MediaEvent) bool {
+		return pins[k] == "" && e.To != "" && e.At <= now && (paths[k] == e.To || len(media[k]) > 0 && media[k][0] == e.To)
+	}
+	var seen [8]uint64
+	var confirmed [8]bool
+	var latest int64
+	for _, events := range []map[string]runtime.MediaEvent{st.Events, st.Fronts} {
+		for k, e := range events {
+			if !live(k, e) {
+				continue
+			}
+			if e.To == "REJECT" {
+				signals["rejected"]++
+				latest = now
+			}
+			b := st.Budgets[k]
+			if b.Seen <= 0 || b.Seen > now || now-b.Seen > 90 || b.Seen < e.At {
+				if e.Retry && e.At > 0 && now-e.At <= 45 {
+					signals["unknown"]++
+					latest = max(latest, e.At)
+				}
+				continue
+			}
+			switch e.Recheck {
+			case "front_timeout", "front_timeout_retry":
+				signals["front_timeout"]++
+			case "landing", "timeout", "timeout_retry":
+				if b.Witness == 0 || b.Since <= 0 || b.Since > b.Seen || now-b.Since > 45 {
+					continue
+				}
+				i := 0
+				for i < len(seen) && seen[i] != 0 && seen[i] != b.Witness {
+					i++
+				}
+				if i == len(seen) {
+					continue
+				}
+				seen[i] = b.Witness
+				confirmed[i] = confirmed[i] || b.Seen-b.Since >= 8
+			case "unconfirmed":
+				signals["unknown"]++
+			default:
+				continue
+			}
+			latest = max(latest, b.Seen)
+		}
+	}
+	// Merging a newly enrolled peer must never downgrade an already
+	// confirmed pool depending on the order of a Go map iteration.
+	for i, id := range seen {
+		if id != 0 {
+			signals["landing_failure"]++
+			if confirmed[i] {
+				signals["confirmed"]++
+			} else {
+				signals["unconfirmed"]++
+			}
+		}
+	}
+	for k, s := range st.Watch.Paths {
+		if s.At <= 0 || s.At > now || now-s.At > 45 || s.Signal == "checked" || !s.Waiting && s.Signal == "" && s.Peer == 0 {
+			continue
+		}
+		e := st.Events[k]
+		if strings.HasPrefix(k, "pool:") {
+			for owner, event := range st.Events {
+				if event.To == k && !event.Retry && event.At < s.At && live(owner, event) {
+					e = event
+					break
+				}
+			}
+		} else if !live(k, e) {
+			continue
+		}
+		if e.Retry || e.At >= s.At || !strings.HasPrefix(e.To, "pool:") {
+			continue
+		}
+		if s.Confirmed(now) {
+			signals["confirmed"]++
+			signals["landing_failure"]++
+		} else {
+			signals["unconfirmed"]++
+		}
+		latest = max(latest, s.At)
+	}
+	if latest > 0 {
+		signals["age"] = int(now - latest)
+	}
+	return signals
+}
+
 func saveMedia(p compiler.Paths, st mediaState) bool {
 	st.Watch.Ready = nil
 	b, err := json.Marshal(st)
+	if len(b) > 4096 {
+		for k, item := range st.Budgets {
+			item.Since, item.Witness = 0, 0
+			st.Budgets[k] = item
+		}
+		for k, item := range st.Watch.Paths {
+			item.Window = [3]int64{}
+			st.Watch.Paths[k] = item
+		}
+		b, err = json.Marshal(st)
+	}
 	if len(b) > 4096 && len(st.Fronts) > 0 {
 		// Optional diagnostic history must never evict monitoring state.
 		for k, e := range st.Fronts {

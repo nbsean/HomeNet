@@ -3,11 +3,10 @@
 package compiler
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
+	"encoding/json"
 	"regexp"
-	"strconv"
-	"strings"
+	"slices"
 
 	"github.com/nbsean/HomeNet/internal/intent"
 	"github.com/nbsean/HomeNet/internal/policy"
@@ -18,31 +17,36 @@ import (
 // override.dialer-proxy) is adopted as v4 relay nodes instead of being a
 // blocker. Its nodes come from the provider's cached file on the router
 // (AdoptInput.ProviderFiles), selected by the provider filter and
-// de-duplicated by server|port|uuid across providers: one vault node per
+// de-duplicated by full endpoint across providers: one vault node per
 // distinct node, one self_node per (node, front role). The dialer-proxy
 // group decides the role: a front whose name marks cost (成本 / low / cost)
-// is low_cost, anything else standard. Pools: land = standard relays,
-// land_low = low-cost relays; Proxies / 成本优化 / AI / HQ are pinned to them.
+// is low_cost, anything else standard.
+
+type adVia struct {
+	Role  string `json:"role,omitempty"`
+	Front string `json:"front_group,omitempty"`
+}
 
 type adSelfNode struct {
 	ID     string `json:"id"`
 	Region string `json:"region"`
 	Ref    string `json:"node_ref"`
 	Mode   string `json:"mode"`
-	Via    struct {
-		Role string `json:"role"`
-	} `json:"via"`
-	Label string `json:"label,omitempty"`
+	Via    *adVia `json:"via"`
+	Label  string `json:"label,omitempty"`
 }
 
 type adPool struct {
 	ID       string   `json:"id"`
+	Label    string   `json:"label,omitempty"`
 	Members  []string `json:"members"`
 	Strategy string   `json:"strategy"`
 }
 
 // shState collects the adopted self-hosted nodes across providers.
 type shState struct {
+	creds    []intent.NewCred
+	daily    string
 	refs     map[string]string // identity -> vault ref
 	nodes    []adSelfNode
 	seen     map[string]bool   // identity|role
@@ -56,7 +60,7 @@ var reCost = regexp.MustCompile(`(?i)成本|low|cost`)
 // selfHosted adopts one self-hosted provider; false = blocker (reported).
 func (a *adoptCtx) selfHosted(name string, p *policy.BoundedNode, row *adSub) bool {
 	if a.sh == nil {
-		a.sh = &shState{refs: map[string]string{}, seen: map[string]bool{}, n: map[string]int{}, from: map[string]string{}}
+		a.sh = &shState{refs: map[string]string{}, seen: map[string]bool{}, n: map[string]int{}, from: map[string]string{}, daily: uniqueAdoptID("daily", "p", a.used, 16)}
 	}
 	b, ok := a.in.ProviderFiles[name]
 	root, err := policy.ParseBoundedYAML(b, policy.MaxRuntimePolicyBytes, 0)
@@ -77,14 +81,15 @@ func (a *adoptCtx) selfHosted(name string, p *policy.BoundedNode, row *adSub) bo
 			return false
 		}
 	}
-	added := 0
+	added, matched := 0, false
 	for _, it := range items {
 		nm := scalar(get(it, "name"))
 		if rx != nil && !rx.MatchString(nm) {
 			continue
 		}
+		matched = true
 		fields, ok := vmessFields(it)
-		if !ok {
+		if !ok || !endpointMatches(it, nm, scalar(get(it, "dialer-proxy")), fields, true) {
 			row.Reason = "self_hosted_unsupported"
 			return false
 		}
@@ -96,45 +101,37 @@ func (a *adoptCtx) selfHosted(name string, p *policy.BoundedNode, row *adSub) bo
 			row.Reason = "self_hosted_unsupported"
 			return false
 		}
-		h := sha256.Sum256([]byte(fields["server"] + "|" + fields["port"] + "|" + fields["uuid"]))
-		key := hex.EncodeToString(h[:6])
-		ref, have := a.sh.refs[key]
-		if !have {
-			a.sh.n[region]++
-			ref = "sh_" + strings.ToLower(region) + "_" + strconv.Itoa(a.sh.n[region])
-			a.sh.refs[key] = ref
-			a.creds = append(a.creds, intent.NewCred{Ref: ref, Cred: vault.Cred{Type: vault.TypeNode, Fields: fields}})
-		}
+		raw, _ := json.Marshal(fields)
+		key := string(raw)
 		if a.sh.seen[key+"|"+role] {
 			continue
 		}
-		a.sh.seen[key+"|"+role] = true
-		sn := adSelfNode{ID: strings.TrimPrefix(ref, "sh_"), Region: region, Ref: ref, Mode: "relay", Label: truncLabel(region + " 自建")}
-		if role == "low_cost" {
-			sn.ID += "_low"
+		if len(a.sh.nodes) >= intent.MaxSelfNodes {
+			row.Reason = "self_hosted_unsupported"
+			return false
 		}
-		sn.Via.Role = role
+		a.sh.seen[key+"|"+role] = true
+		a.sh.n[region]++
+		id, label := a.nodeName(nm, region, a.sh.n[region])
+		ref, have := a.sh.refs[key]
+		if !have {
+			ref = "sh_" + id
+			a.sh.refs[key] = ref
+			a.sh.creds = append(a.sh.creds, intent.NewCred{Ref: ref, Cred: vault.Cred{Type: vault.TypeNode, Fields: fields}})
+		}
+		sn := adSelfNode{ID: id, Region: region, Ref: ref, Mode: "relay", Label: label, Via: &adVia{Role: role}}
 		if role == "standard" {
 			a.sh.from[sn.ID] = name
 		}
 		a.sh.nodes = append(a.sh.nodes, sn)
 		added++
 	}
-	if added == 0 && !a.anySeen(items, rx) {
+	if !matched {
 		row.Reason = "self_hosted_cache_missing"
 		return false
 	}
 	row.Status, row.Role, row.Priority = "carry", role, added
 	return true
-}
-
-func (a *adoptCtx) anySeen(items []*policy.BoundedNode, rx *regexp.Regexp) bool {
-	for _, it := range items {
-		if rx == nil || rx.MatchString(scalar(get(it, "name"))) {
-			return true
-		}
-	}
-	return false
 }
 
 // vmessFields maps one cached Mihomo vmess proxy to the vault field set;
@@ -198,30 +195,49 @@ func SelfHostedProviderPaths(source, running []byte) map[string]string {
 // copy names it. Names / paths only.
 func ProviderPaths(source, running []byte, selfOnly bool) map[string]string {
 	out := map[string]string{}
-	src, err1 := policy.ParseBoundedYAML(source, policy.MaxRuntimePolicyBytes, 0)
-	run, err2 := policy.ParseBoundedYAML(running, policy.MaxRuntimePolicyBytes, 0)
-	if err1 != nil || err2 != nil {
+	src := providerIndex(source, selfOnly)
+	if len(src) == 0 {
 		return out
 	}
-	pp, rp := get(src, "proxy-providers"), get(run, "proxy-providers")
+	run := src
+	if !(selfOnly && len(running) == 0) && !bytes.Equal(source, running) {
+		run = providerIndex(running, false)
+	}
+	if run == nil {
+		return out
+	}
+	for name, info := range src {
+		active, present := run[name]
+		if (!selfOnly && (!present || info.url == "")) || (present && info.url != active.url) {
+			continue // a same-named provider in an older running copy
+		}
+		if path := orDefault(active.path, info.path); path != "" {
+			out[name] = path
+		}
+	}
+	return out
+}
+
+type providerInfo struct{ url, path string }
+
+// No parse tree escapes this call. In particular the source is no longer
+// live when parsing the running copy. nil means invalid input.
+func providerIndex(data []byte, selfOnly bool) map[string]providerInfo {
+	root, err := policy.ParseBoundedYAML(data, policy.MaxRuntimePolicyBytes, 0)
+	if err != nil {
+		return nil
+	}
+	out := map[string]providerInfo{}
+	pp := get(root, "proxy-providers")
 	if pp == nil || pp.Kind != policy.YMap {
 		return out
 	}
-	for _, n := range pp.Keys {
-		if selfOnly && scalar(get(get(get(pp, n), "override"), "dialer-proxy")) == "" {
+	for i, n := range pp.Keys {
+		p := pp.Vals[i]
+		if selfOnly && scalar(get(get(p, "override"), "dialer-proxy")) == "" {
 			continue
 		}
-		if !selfOnly && (scalar(get(get(pp, n), "url")) == "" ||
-			scalar(get(get(pp, n), "url")) != scalar(get(get(rp, n), "url"))) {
-			continue // a same-named provider in an older running copy
-		}
-		path := scalar(get(get(rp, n), "path"))
-		if path == "" {
-			path = scalar(get(get(pp, n), "path"))
-		}
-		if path != "" {
-			out[n] = path
-		}
+		out[n] = providerInfo{scalar(get(p, "url")), scalar(get(p, "path"))}
 	}
 	return out
 }
@@ -236,51 +252,64 @@ func (a *adoptCtx) selfBlocked() bool {
 	return false
 }
 
-// providerOrder: the self-hosted providers in the order a group reaches
-// them (depth first over its members), e.g. AI专用 = [美国-自建, 香港-自建].
-func (a *adoptCtx) providerOrder(group string) []string {
+// Expand each provider once, in the order the policy reaches it. Source
+// order is stable inside a provider and among the unreferenced members.
+func (a *adoptCtx) orderedMembers(members []string, group string) []string {
 	var out []string
 	seen := map[string]bool{}
-	var walk func(n string)
-	walk = func(n string) {
-		g := a.groups[n]
-		if g == nil || seen[n] {
-			return
+	var walk func(n string) bool
+	walk = func(n string) bool {
+		if done, visited := seen[n]; visited {
+			return done
 		}
-		seen[n] = true
-		use, _ := strList(get(g, "use"))
+		g := a.groups[n]
+		if g == nil {
+			return n == "DIRECT" || n == "REJECT" || n == "REJECT-DROP"
+		}
+		seen[n] = false // still on the current recursion stack
+		use, ok := strList(get(g, "use"))
+		if !ok {
+			return false
+		}
 		for _, u := range use {
-			if a.selfPPs[u] && !seen["p:"+u] {
-				seen["p:"+u] = true
-				out = append(out, u)
+			if get(get(a.root, "proxy-providers"), u) == nil {
+				return false
+			}
+			for _, id := range members {
+				if a.sh.from[id] == u && !slices.Contains(out, id) {
+					appendMember(&out, id)
+				}
 			}
 		}
-		px, _ := strList(get(g, "proxies"))
+		px, ok := strList(get(g, "proxies"))
 		for _, p := range px {
-			walk(p)
+			if !walk(p) {
+				return false
+			}
+		}
+		seen[n] = true
+		return ok
+	}
+	if a.groups[group] != nil && !walk(group) {
+		return nil
+	}
+	for _, id := range members {
+		if !slices.Contains(out, id) {
+			appendMember(&out, id)
 		}
 	}
-	walk(group)
-	return out
-}
-
-// orderedMembers sorts the standard self nodes by the provider order of a
-// source group (stable; nodes of unreached providers keep their place last).
-func (a *adoptCtx) orderedMembers(members []string, group string) []string {
-	rank := map[string]int{}
-	for i, p := range a.providerOrder(group) {
-		rank[p] = i + 1
-	}
-	out := append([]string{}, members...)
-	key := func(id string) int {
-		if r := rank[a.sh.from[id]]; r > 0 {
-			return r
+	if group == gProxies {
+		for _, name := range a.order {
+			if !walk(name) {
+				return nil
+			}
 		}
-		return 99
-	}
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && key(out[j]) < key(out[j-1]); j-- {
-			out[j], out[j-1] = out[j-1], out[j]
+		for provider := range a.selfPPs {
+			p := get(get(a.root, "proxy-providers"), provider)
+			front := scalar(get(get(p, "override"), "dialer-proxy"))
+			if a.groups[front] == nil || a.reachesSelf(front, map[string]bool{}) {
+				return nil
+			}
 		}
 	}
 	return out
@@ -291,10 +320,11 @@ func (a *adoptCtx) orderedMembers(members []string, group string) []string {
 // keeps the preference order of the source Proxies group; AI / HQ get their
 // own pool when their source group prefers another order.
 func (a *adoptCtx) selfHostedDoc(d *adDoc) bool {
-	if a.sh == nil || len(a.sh.nodes) == 0 {
+	if a.sh == nil || len(a.sh.nodes) == 0 || a.selfBlocked() {
 		return false
 	}
-	land, low := adPool{ID: "land", Strategy: "fallback"}, adPool{ID: "land_low", Strategy: "fallback"}
+	land := adPool{ID: a.sh.daily, Label: "🛡️ 日常落地", Strategy: "fallback"}
+	low := a.newPool(1, "fallback")
 	for _, n := range a.sh.nodes {
 		if n.Via.Role == "low_cost" {
 			appendMember(&low.Members, n.ID)
@@ -303,25 +333,31 @@ func (a *adoptCtx) selfHostedDoc(d *adDoc) bool {
 		}
 	}
 	if len(land.Members) == 0 {
-		land, low = low, adPool{}
-		land.ID = "land"
+		land.Members, low.Members = low.Members, nil
 	}
-	sensPool := "land"
-	if len(a.sh.from) > 0 {
+	if len(a.order) > maxGroups || len(a.order) != len(a.groups) || len(land.Members) > intent.MaxPoolMember || len(low.Members) > intent.MaxPoolMember {
+		land.Members = nil
+	} else {
 		land.Members = a.orderedMembers(land.Members, gProxies)
-		ai := a.orderedMembers(land.Members, "AI专用")
-		if strings.Join(ai, ",") != strings.Join(land.Members, ",") {
-			sensPool = "land_ai"
-			defer func() { d.Pools = append(d.Pools, adPool{ID: "land_ai", Members: ai, Strategy: "fallback"}) }()
-		}
 	}
+	if len(land.Members) == 0 {
+		a.drop("groups", "self_hosted_provider", DropBlocker, "self_hosted_unsupported", 1)
+		return false
+	}
+	a.creds = append(a.creds, a.sh.creds...)
 	d.Nodes = a.sh.nodes
 	d.Pools = []adPool{land}
-	d.General.Landing = "land"
+	d.General.Landing = land.ID
 	if len(low.Members) > 0 {
 		d.Pools = append(d.Pools, low)
-		d.General.LowCost = "land_low"
+		d.General.LowCost = low.ID
 	}
-	a.sh.sensPool = sensPool
+	a.sh.sensPool = land.ID
+	if ai := a.orderedMembers(land.Members, "AI专用"); !sameList(ai, land.Members) {
+		pool := a.newPool(2, "fallback")
+		pool.Members = ai
+		a.sh.sensPool = pool.ID
+		d.Pools = append(d.Pools, pool)
+	}
 	return true
 }

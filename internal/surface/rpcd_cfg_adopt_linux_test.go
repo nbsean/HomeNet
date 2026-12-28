@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -73,7 +74,7 @@ func TestAdoptPreviewReadOnlyAndRedacted(t *testing.T) {
 		rep["hooks"].(map[string]any)["custom_dns_servers"] != float64(1) {
 		t.Fatalf("report %s", b)
 	}
-	if !strings.Contains(string(b), `"name":"oc-injected","status":"injected"`) {
+	if !strings.Contains(string(b), `"status":"injected"`) || strings.Contains(string(b), "oc-injected") {
 		t.Fatalf("injected provider missing: %s", b)
 	}
 	for _, l := range strings.Split(strings.TrimSpace(readFileStr(a.uciLog)), "\n") {
@@ -157,5 +158,32 @@ func TestAdoptPreviewReadsSelfHostedCache(t *testing.T) {
 	b, _ := json.Marshal(rep)
 	if rep["blockers"] != float64(0) || strings.Contains(string(b), "198.51.100.99") || strings.Contains(string(b), "secret-path") || strings.Contains(string(b), "11111111") {
 		t.Fatalf("report: %s", b)
+	}
+}
+
+func TestCleanPreviewChoice(t *testing.T) {
+	a := newAdoptBox(t, "0")
+	src := filepath.Join(a.ocDir, "config", "main.yaml")
+	cfg, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules strings.Builder
+	for i := 0; i < 257; i++ {
+		rules.WriteString("  - DOMAIN,r" + strconv.Itoa(i) + ".invalid,DIRECT\n")
+	}
+	if err := os.WriteFile(src, []byte(strings.Replace(string(cfg), "  - MATCH", rules.String()+"  - MATCH", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := a.ok("adopt_preview", map[string]any{})["report"].(map[string]any)
+	next := a.ok("adopt_preview", map[string]any{"clean": true})["report"].(map[string]any)
+	if old["blockers"] == float64(0) || next["blockers"] != float64(0) || old["confirm"] == next["confirm"] || next["rebuild"].(map[string]any)["clean"] != true {
+		t.Fatal("preview consent")
+	}
+	for _, v := range []string{"1", "true", "0", ""} {
+		code := checkStartParams("adopt", map[string]string{"confirm": next["confirm"].(string), "clean": v})
+		if (code == "") != (v == "1") {
+			t.Fatal("invalid task consent")
+		}
 	}
 }

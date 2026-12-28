@@ -199,7 +199,7 @@
   /* v1.6.0 PR G: adoption of the router's own proxy plugin configuration
      (adopt_preview -> per-item sign-off -> task_start_adopt). The preview
      carries no URL / domain / IP: sources are hash prefixes. */
-  const ADOPT_ST = { carry: ['green', '迁移'], approx: ['amber', '近似迁移'], builtin: ['', '已内置'], unused: ['', '未使用'], injected: ['', '插件注入'], drop: ['red', '不迁移'], ok: ['green', '满足'], bad: ['red', '不满足'] };
+  const ADOPT_ST = { discarded: ['red', '已舍弃'], duplicate: ['', '已去重'], carry: ['green', '迁移'], approx: ['amber', '近似迁移'], builtin: ['', '已内置'], unused: ['', '未使用'], injected: ['', '插件注入'], drop: ['red', '不迁移'], ok: ['green', '满足'], bad: ['red', '不满足'] };
   const ADOPT_CODE_ZH = window.HomeNetMessages.ADOPT_CODE_ZH;
   function adoptCode(c) { return ADOPT_CODE_ZH[c] || c; }
   function adoptPill(st) { const p = ADOPT_ST[st] || ['', st]; return '<span class="pill' + (p[0] ? ' ' + p[0] : '') + '">' + esc(p[1]) + '</span>'; }
@@ -209,36 +209,64 @@
       '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
   }
 
-  async function openAdopt() {
+  let previewNumber = 0;
+  async function openAdopt(clean = false) {
+    clean = clean === true;
+    const ticket = ++previewNumber;
     const client=H.api, session=client.planSession(), status=S.status;
-    const current=()=>client===H.api && client.isAuthed() && client.planSession()===session &&
+    const current=()=>ticket===previewNumber && client===H.api && client.isAuthed() && client.planSession()===session &&
       S.status===status && !status.pending_tx && unmanaged() && !S.readError;
     let rep;
-    try { rep = (await client.query('adopt_preview', {})).report; } catch (e) { if(current()) showError(e); return; }
+    try { rep = (await client.query('adopt_preview', clean ? {clean:true} : {})).report; } catch (e) { if(current()) showError(e); return; }
     if(!current() || $('modalHost').firstChild) return;
+    const b=rep.rebuild||{}, t=H.biz05.t;
+    if(clean!==!!b.clean || (clean && (!(b.discarded>256) || !rep.signoff?.includes('discard_expanded')))) {
+      toast(t('接管条件已变化，请重新预览','Import conditions changed. Review again.'));
+      return;
+    }
     const signs = (rep.signoff || []).map(c => ({ key: 's:' + c, text: adoptCode(c), count: c === 'inline_relay_matched' ? rep.counts.relays : 0 }))
       .concat((rep.drops || []).filter(d => d.severity === 'signoff').map(d => ({ key: 'd:' + d.id, text: d.id + ' · ' + adoptCode(d.code) + (d.count > 1 ? '（' + d.count + '）' : '') })));
     const blockers = (rep.drops || []).filter(d => d.severity === 'blocker');
     const checked = {};
     const inv = rep.invariants || {};
+    const title=(n,zh,en)=>'<h3>'+n+'　'+esc(t(zh,en))+'</h3>';
+    const stats=(zh,en,value)=>'<div class="item-row"><span>'+esc(t(zh,en))+'</span><strong>'+esc(value)+'</strong></div>';
     const body =
+      title(1,'业务分流与命名','Routing and names')+
+      (rep.rebuild?stats('推荐预设','Recommended preset',t('均衡','Balanced'))+
+        stats('原规则 / 已吸收 / 重复 / 省去的规则集','Source / absorbed / duplicates / sets saved',[b.source,b.absorbed,b.duplicates,b.removed_sets].join(' / '))+
+        Object.entries(b.service_routes||{}).map(([id,exit])=>stats(id,id,exit)).join(''):'')+
+      (rep.subscriptions||[]).filter(s=>s.id).map(s=>stats('订阅 '+s.name,'Subscription '+s.name,'✈️ '+(s.id==='main'?t('主力订阅','Primary subscription'):s.id==='backup'?t('备用订阅','Backup subscription'):s.id))).join('')+
+      title(2,'专属规则与顺序','Custom rules and precedence')+
+      stats('保留 / 未迁移 / 纯净接管舍弃','Kept / unsupported / discarded',[rep.counts?.custom_rules||0,b.dropped||0,b.discarded||0].join(' / '))+
+      (b.clean_available?'<label class="check-pill block danger-sel"><input id="adoptClean" type="checkbox"'+(clean?' checked':'')+'><span>'+
+        esc(t('按 HomeNet 默认业务分流纯净接管。仅提取订阅、节点与出口意图，舍弃全部剩余展开规则','Use HomeNet defaults. Keep subscriptions, nodes and exit choices. Discard all remaining expanded rules'))+
+        ' × '+esc(b.expanded)+'</span></label>':'')+
+      (b.partial?'<p class="field-hint">'+esc(t('本地缓存不足，未核对的规则仍保留','Incomplete local data. Unchecked rules are kept.'))+'</p>':'')+
+      (b.shadowed?.length?'<div class="notice amber">'+esc(t('可能被抢先命中，请在规则页核对优先级','Earlier matches possible. Check rule priority.'))+'</div>'+
+        b.shadowed.map(x=>stats('专属规则 #'+x.index,'Custom rule #'+x.index,'#'+x.pos+' → '+(x.layer?'L'+x.layer+' / ':'')+(x.peer?'#'+x.peer:x.service||t('内置规则','Built-in'))+(x.dns?' / DNS':''))).join(''):'')+
+      (b.discarded?'<p class="notice amber">'+esc(t('纯净接管会一并舍弃专属例外','Custom exceptions will also be discarded.'))+'</p>':'')+
+      (b.shadowed?.length?'<p class="field-hint">'+esc(t('按原序保留。若需改动，取消接管并调整来源，或在接管后逐条选强制、普通、补充','Source order retained. Cancel to edit the source or set each rule to Force, Normal or Extra after import.'))+'</p>':'')+
+      (b.source>(rep.rules||[]).length?stats('明细仅显示前几条','First rows shown',(rep.rules||[]).length):'')+
       (blockers.length
         ? '<div class="notice red" id="adoptBlockers" style="margin-bottom:12px;"><span><strong>阻断项：</strong>' + blockers.map(b => esc(b.id) + (b.count > 0 ? ' × ' + esc(b.count) : '') + ' · ' + esc(adoptCode(b.code))).join('；') + '。解决后重新预览。</span></div>'
         : '<div class="notice green" style="margin-bottom:12px;"><span>没有阻断项 · 确认码 <span class="mono">' + esc(rep.confirm) + '</span></span></div>') +
+      title(3,'手动补配与切换确认','Manual setup and cutover')+
+      '<p class="field-hint">'+esc(t('入站监听、Shell 覆写和 Tailscale 出口需手动核对并补配','Configure listeners, Shell overrides and Tailscale exits manually.'))+'</p>'+
       '<div class="card-sub" style="margin-bottom:6px;">关键开关</div>' +
       adoptTable(['开关', '当前值', '要求'], [
         '<tr><td class="mono">router_self_proxy</td><td class="mono">' + esc(inv.router_self_proxy || '—') + '</td><td>保持不变</td></tr>',
         '<tr><td class="mono">enable_redirect_dns</td><td class="mono">' + esc(inv.enable_redirect_dns || '—') + '</td><td class="nowrap">' + (inv.enable_redirect_dns_ok ? adoptPill('ok') : '接管后设为') + ' 2</td></tr>',
         '<tr><td>IPv6</td><td>' + (inv.ipv6 ? '开启' : '关闭') + '</td><td>保持不变</td></tr>']) +
       '<div class="card-sub" style="margin-bottom:6px;">上游订阅（' + (rep.subscriptions || []).length + '）</div>' +
-      adoptTable(['名称', '来源', '处理'], (rep.subscriptions || []).map(s => '<tr><td class="nowrap">' + esc(s.name) + '</td><td class="mono">' + esc(s.src) + '</td><td>' + adoptPill(s.status) +
+      adoptTable(['名称', '来源', '处理'], (rep.subscriptions || []).map(s => '<tr><td class="nowrap">' + esc(s.name) + (s.id?' → '+esc(s.id):'') + '</td><td class="mono">' + esc(s.src) + '</td><td>' + adoptPill(s.status) +
         (s.role ? ' ' + esc(ROLE_ZH[s.role] || s.role) : '') + (s.reason ? ' · ' + esc(adoptCode(s.reason)) : '') + '</td></tr>')) +
       '<div class="card-sub" style="margin-bottom:6px;">规则集（' + (rep.rule_sets || []).length + '）</div>' +
-      adoptTable(['名称', '类型', '来源', '处理'], (rep.rule_sets || []).map(s => '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.behavior || '—') + '</td><td class="mono">' + esc(s.src || '—') +
+      adoptTable(['名称', '类型', '来源', '处理'], (rep.rule_sets || []).map(s => '<tr><td>' + esc(s.name) + (s.id?' → '+esc(s.id):'') + '</td><td>' + esc(s.behavior || '—') + '</td><td class="mono">' + esc(s.src || '—') +
         '</td><td>' + adoptPill(s.status) + '</td></tr>')) +
       '<details class="adopt-more" style="margin-bottom:12px;"><summary><span>规则（' + (rep.rules || []).length + '）</span> · <span>策略组（' + (rep.groups || []).length + '）</span></summary>' +
         adoptTable(['#', '类型', '匹配', '去向', '处理'], (rep.rules || []).map(r => '<tr><td>' + esc(r.pos) + '</td><td>' + esc(r.type) + '</td><td class="mono">' + esc(r.match || '') +
-          '</td><td>' + esc(r.target) + (r.v4 ? ' → ' + esc(r.v4) : '') + '</td><td>' + adoptPill(r.status) + (r.reason ? ' · ' + esc(adoptCode(r.reason)) : '') + '</td></tr>')) +
+          '</td><td>' + esc(r.target||'') + (r.v4 ? (r.target?' → ':'') + esc(r.v4) : '') + '</td><td>' + adoptPill(r.status) + (r.reason ? ' · ' + esc(adoptCode(r.reason)) : '') + '</td></tr>')) +
         adoptTable(['策略组', '类型', '对应', '处理'], (rep.groups || []).map(g => '<tr><td>' + esc(g.name) + '</td><td>' + esc(g.type) + '</td><td>' + esc(g.v4 === 'region' ? '地区组' : (g.v4 || '—')) +
           '</td><td>' + adoptPill(g.status) + '</td></tr>')) +
         adoptTable(['受管开关', '当前', '接管后'], (rep.uci_diff || []).map(u => '<tr><td class="mono">' + esc(u.key) + '</td><td class="mono">' + esc(u.from || '—') + '</td><td class="mono">' + esc(u.to) + '</td></tr>')) +
@@ -249,10 +277,16 @@
     openModal('接管现有配置 · 预览', body,
       '<button type="button" class="btn ghost" data-close>取消</button><button type="button" class="btn primary" id="adoptGo" disabled>确认接管</button>',
       () => {
-        const go = $('adoptGo');
+        const go = $('adoptGo'), choice=$('adoptClean');
+        choice?.addEventListener('change',()=>{
+          if(!current()||go!==$('adoptGo'))return;
+          go.disabled=true;
+          closeModal();
+          openAdopt(choice.checked);
+        });
         const upd = () => {
           const all = signs.every(s => checked[s.key]);
-          go.disabled = !current() || S.businessWrite!==true || H.taskRunning() || !!blockers.length || !all || !$('adoptWin').checked;
+          go.disabled = !current() || S.businessWrite!==true || H.taskRunning() || !!blockers.length || !!rep.blockers || !rep.confirm || !!choice?.checked!==clean || !all || !$('adoptWin').checked;
         };
         if(S.businessWrite!==true)go.textContent=H.biz05.t('需要管理员权限','Administrator access required');
         H.all('.adopt-sign input').forEach(el => el.addEventListener('change', () => {
@@ -265,7 +299,7 @@
           if(go.disabled)return;
           go.disabled = true;
           closeModal();
-          runTask('接管现有配置', 'task_start_adopt', { confirm: rep.confirm, confirm_window: '1' }, {
+          runTask('接管现有配置', 'task_start_adopt', { confirm: rep.confirm, confirm_window: '1', ...(clean?{clean:'1'}:{}) }, {
             onDone: (snap) => { if (snap.state === 'ok') toast(S.activeTask?.caution ? S.activeTask.phase : '已接管：现在由本工具管理'); else toast(S.activeTask.phase); }
           }).catch(showError);
         });

@@ -5,7 +5,6 @@ package compiler
 import (
 	"encoding/json"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/nbsean/HomeNet/internal/intent"
@@ -41,53 +40,99 @@ func inlineFields(it *policy.BoundedNode, name, front string) map[string]string 
 			return nil
 		}
 	}
-	var e emitter
-	if f == nil || e.node(selfNode{name: name, dialer: front}, f) != nil {
-		return nil
-	}
-	root, err := policy.ParseBoundedYAML(e.b.Bytes(), policy.MaxRuntimePolicyBytes, 0)
-	if err != nil || root == nil || len(root.Items) != 1 || !sameEndpoint(it, root.Items[0]) {
+	if !endpointMatches(it, name, front, f, false) {
 		return nil
 	}
 	return f
 }
 
+func endpointMatches(it *policy.BoundedNode, name, front string, f map[string]string, cached bool) bool {
+	var e emitter
+	if f == nil || e.node(selfNode{name: name, dialer: front}, f) != nil {
+		return false
+	}
+	root, err := policy.ParseBoundedYAML(e.b.Bytes(), policy.MaxRuntimePolicyBytes, 0)
+	if err != nil || root == nil || len(root.Items) != 1 {
+		return false
+	}
+	if !cached {
+		return sameEndpoint(it, root.Items[0])
+	}
+	// A cache may omit defaults. Every option actually present must survive,
+	// including transport headers, paths and certificate-related fields.
+	for i, k := range it.Keys {
+		if k == "tls" && scalar(it.Vals[i]) == "false" {
+			continue
+		}
+		if !sameEndpoint(it.Vals[i], get(root.Items[0], k)) {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *adoptCtx) inlineRelays(d adDoc, px []*policy.BoundedNode) (adDoc, string) {
-	const invalid = "inline_relay_unsupported"
+	// Build into a private document. Publish the credentials only once the
+	// full graph matches. The caller discards this copy on every failure.
+	d.Custom = slices.Clone(d.Custom)
+	reason := a.inlineApply(&d, px)
+	return d, reason
+}
+
+func (a *adoptCtx) inlineApply(d *adDoc, px []*policy.BoundedNode) string {
+	invalid := "inline_relay_unsupported"
+	if a.hasSmart() {
+		invalid = "inline_smart_unsupported"
+		d.General.Smart = "on"
+	}
 	gs, _ := seqOrEmpty(get(a.root, "proxy-groups"))
 	if a.sh != nil || len(d.Airports) != 2 || len(gs) != len(a.order) || len(px) > intent.MaxSelfNodes || len(a.order) != len(a.groups) || len(a.order) > maxGroups {
-		return d, invalid
+		return invalid
 	}
-	front := scalar(get(px[0], "dialer-proxy"))
+	front := ""
+	counts := map[string]int{}
 	ids := map[string]string{}
 	creds := make([]intent.NewCred, 0, len(px))
-	for i, node := range px {
+	for _, node := range px {
 		name := scalar(get(node, "name"))
 		region := regionOf(name)
-		fields := inlineFields(node, name, front)
-		if fields == nil || front == "" || region == "" || ids[name] != "" || a.groups[name] != nil {
-			return d, "inline_relay_endpoint"
+		dialer := scalar(get(node, "dialer-proxy"))
+		fields := inlineFields(node, name, dialer)
+		if fields == nil || region == "" || ids[name] != "" || a.groups[name] != nil || name == "REJECT" || name == "DIRECT" {
+			return "inline_relay_endpoint"
 		}
-		id := "relay_" + strconv.Itoa(i+1)
+		counts[region]++
+		id, label := a.nodeName(name, region, counts[region])
 		ids[name] = id
-		n := adSelfNode{ID: id, Region: region, Mode: "relay", Ref: "sh_" + id}
-		n.Via.Role = "standard"
+		n := adSelfNode{ID: id, Region: region, Mode: "direct", Ref: "sh_" + id, Label: label}
+		if dialer != "" {
+			if front != "" && front != dialer {
+				return invalid
+			}
+			front = dialer
+			n.Mode, n.Via = "relay", &adVia{Role: "standard"}
+		}
 		creds = append(creds, intent.NewCred{Ref: n.Ref, Cred: vault.Cred{Type: vault.TypeNode, Fields: fields}})
 		d.Nodes = append(d.Nodes, n)
 	}
 	// Only a two-subscription automatic template maps to our built-in
 	// standard and low-cost fronts. Order comes from references, never
 	// YAML map order, similarity of labels or the current selected node.
-	rename := map[string]string{front: gStd}
-	subs, _ := strList(get(a.groups[gGlobal], "proxies"))
-	if len(subs) != 2 || len(a.rep.Subscriptions) != 2 || a.groups[front] == nil || front == gGlobal {
-		return d, invalid
+	root := a.members(gProxies)
+	if len(root) != 2 {
+		return invalid
+	}
+	global := root[1]
+	rename := map[string]string{global: gGlobal}
+	subs := a.members(global)
+	if len(subs) != 2 || len(a.rep.Subscriptions) != 2 || a.groups[front] == nil || front == global {
+		return invalid
 	}
 	d.Airports = slices.Clone(d.Airports)
 	for i, group := range subs {
 		use, _ := strList(get(a.groups[group], "use"))
 		if len(use) != 1 {
-			return d, invalid
+			return invalid
 		}
 		if i == 0 && a.seeds[d.Airports[1].ID] == use[0] {
 			d.Airports[0], d.Airports[1] = d.Airports[1], d.Airports[0]
@@ -95,14 +140,14 @@ func (a *adoptCtx) inlineRelays(d adDoc, px []*policy.BoundedNode) (adDoc, strin
 		sub := &d.Airports[i]
 		provider := get(get(a.root, "proxy-providers"), use[0])
 		if a.seeds[sub.ID] != use[0] || !inlineProvider(provider) {
-			return d, invalid
+			return invalid
 		}
 		sub.Priority = i + 1
 		sub.Role = []string{"standard", "low_cost"}[i]
 		rename[group] = subGroupPrefix + sub.ID
 	}
-	if !a.inlinePools(&d, ids, rename) || !a.inlineGraph(&d, ids, rename) {
-		return d, invalid
+	if !a.inlinePools(d, ids, rename) || !a.inlineGuards(d, front, rename) || !a.inlineGraph(d, ids, rename) {
+		return invalid
 	}
 	a.creds = append(a.creds, creds...)
 	for _, s := range d.Airports {
@@ -116,7 +161,7 @@ func (a *adoptCtx) inlineRelays(d adDoc, px []*policy.BoundedNode) (adDoc, strin
 		r := &a.rep.Groups[i]
 		r.V4, r.Status = orDefault(rename[r.Name], r.Name), "carry"
 	}
-	return d, ""
+	return ""
 }
 
 func inlineProvider(p *policy.BoundedNode) bool {
@@ -143,7 +188,7 @@ func (a *adoptCtx) inlinePools(d *adDoc, ids, rename map[string]string) bool {
 	used := map[string]bool{}
 	d.Sensitive = map[string]any{}
 	for i, name := range []string{gProxies, gCost, gAI, gHQ} {
-		members, _ := strList(get(a.groups[name], "proxies"))
+		members := a.members(name)
 		if len(members) != 2 {
 			return false
 		}
@@ -153,12 +198,12 @@ func (a *adoptCtx) inlinePools(d *adDoc, ids, rename map[string]string) bool {
 		}
 		if rename[source] == "" {
 			g := a.groups[source]
-			strategy := scalar(get(g, "type"))
-			items, _ := strList(get(g, "proxies"))
+			strategy := inlineType(g, d.General.Smart == "on")
+			items := a.members(source)
 			if len(items) == 0 || len(items) > intent.MaxPoolMember || (strategy != "fallback" && strategy != "url-test") {
 				return false
 			}
-			pool := adPool{ID: []string{"land", "land_low", "land_ai", "land_hq"}[i], Strategy: strategy}
+			pool := a.newPool(i, strategy)
 			for _, item := range items {
 				if ids[item] == "" || slices.Contains(pool.Members, ids[item]) {
 					return false
@@ -199,14 +244,17 @@ func (a *adoptCtx) inlineGraph(d *adDoc, ids, rename map[string]string) bool {
 		g := a.groups[name]
 		to := orDefault(rename[name], name)
 		i, ok := expected.gidx[to]
-		if !ok || name == "REJECT" || name == "DIRECT" || seen[to] || !inlineOptions(g) {
+		if !ok || name == "REJECT" || name == "DIRECT" || seen[to] || !p.inlineOptions(g, expected.groups[i]) {
 			return false
 		}
 		seen[to] = true
 		match := expected.groups[i]
 		members, mok := strList(get(g, "proxies"))
 		use, uok := strList(get(g, "use"))
-		if !mok || !uok || match.typ != scalar(get(g, "type")) || len(use) != len(match.use) || len(members) != len(match.proxies) {
+		if !mok || !uok || match.typ != inlineType(g, d.General.Smart == "on") || len(use) != len(match.use) || len(members) != len(match.proxies) || groupFilter(to) != scalar(get(g, "filter")) {
+			return false
+		}
+		if len(use) != 0 && (a.seeds[strings.TrimPrefix(match.use[0], providerPrefix)] != use[0] || scalar(get(g, "empty-fallback")) != match.emptyFallback) {
 			return false
 		}
 		if match.typ == "url-test" {
@@ -240,7 +288,7 @@ func (a *adoptCtx) inlineGraph(d *adDoc, ids, rename map[string]string) bool {
 	// Only exact compiler headers at their original positions are rebuilt.
 	// A different IN-TYPE rule or an unmapped business must never disappear.
 	rules, ok := strList(get(a.root, "rules"))
-	if !ok {
+	if !ok || len(rules) != len(a.rep.Rules) || len(rules) > intent.MaxRules || len(rules) == 0 || a.rep.Rules[len(rules)-1].Type != "MATCH" {
 		return false
 	}
 	for i, r := range a.rep.Rules {
@@ -251,26 +299,43 @@ func (a *adoptCtx) inlineGraph(d *adDoc, ids, rename map[string]string) bool {
 			continue
 		}
 		if r.Type == "MATCH" {
-			if i != len(rules)-1 || rules[i] != "MATCH,"+r.Target || (r.Target != gProxies && r.Target != gNoMatch) {
+			if i != len(rules)-1 || rules[i] != "MATCH,"+r.Target || !seen[r.Target] || (r.Target != gProxies && r.Target != gNoMatch) {
 				return false
 			}
-		} else if r.Status == "approx" || r.Status == "drop" || ids[r.Target] != "" || rename[r.Target] != "" {
+		} else if pool, ok := strings.CutPrefix(rename[r.Target], poolGroupPrefix); ok && seen[rename[r.Target]] && r.Status == "approx" {
+			// A rule aimed at a landing pool must not inherit the
+			// business group's fallback. Resolve it only after every
+			// endpoint and ordered membership check has passed.
+			j := slices.Index(a.rep.Rebuild.positions, i+1)
+			if j < 0 || j >= len(d.Custom) {
+				return false
+			}
+			d.Custom[j].Target = "pool:" + pool
+			a.rep.Rules[i].V4, a.rep.Rules[i].Status = d.Custom[j].Target, "carry"
+		} else if id := a.exits[r.Target]; id != "" && r.Status == "carry" && r.V4 == "exit:"+id && seen[exitPrefix+id] {
+			continue
+		} else if r.Status == "approx" || r.Status == "drop" || ids[r.Target] != "" || rename[r.Target] != "" || (r.Target != "DIRECT" && r.Target != "REJECT" && !seen[r.Target]) {
 			return false
 		}
 	}
 	return true
 }
 
-func inlineOptions(g *policy.BoundedNode) bool {
+func (p *plan) inlineOptions(g *policy.BoundedNode, match group) bool {
+	url, status := p.groupProbe(match)
 	for _, k := range g.Keys {
 		switch k {
-		case "name", "type", "use", "proxies", "interval", "timeout", "lazy", "max-failed-times", "tolerance":
+		case "name", "type", "use", "proxies", "interval", "timeout", "lazy", "max-failed-times", "tolerance", "filter":
 		case "uselightgbm":
 			if v := scalar(get(g, k)); v != "true" && v != "false" {
 				return false
 			}
+		case "expected-status":
+			if status == "" || scalar(get(g, k)) != status {
+				return false
+			}
 		case "url":
-			if scalar(get(g, k)) != probeURL {
+			if scalar(get(g, k)) != url {
 				return false
 			}
 		case "empty-fallback":

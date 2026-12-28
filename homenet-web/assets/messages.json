@@ -120,6 +120,18 @@
     "conflict": "与其他设置冲突"
   },
   "ADOPT_CODE_ZH": {
+    "invalid_graph": "策略组存在循环或悬空引用",
+    "ambiguous_group": "策略组重名，无法判定实际出口",
+    "more_rules": "其他未迁移规则",
+    "too_many_sets": "专属规则集超过上限",
+    "too_many_drops": "未迁移项目太多，请精简后重试",
+    "conflicting_service": "同一服务存在不同出口",
+    "rule_order_review": "我已核对可能被优先匹配的规则",
+    "clean_unavailable": "当前配置不支持纯净接管",
+    "discard_expanded": "我确认舍弃全部剩余展开规则及其专属例外",
+    "service_rebuild": "内置分流可能改变覆盖范围、优先级、DNS 解析或默认出口",
+    "inline_smart_unsupported": "Smart 筛选或回退无法等价还原",
+    "sensitive_blocked": "缺少专用落地时 AI 和高质量 IP 将拒绝连接",
     "self_hosted_nodes": "自建节点未能对应到落地池",
     "unsupported_url": "订阅地址不是 https",
     "unsupported_provider": "规则集类型或格式不受支持",

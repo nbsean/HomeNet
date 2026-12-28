@@ -190,9 +190,12 @@ func TestAdoptGenericACL4SSRZeroBlockers(t *testing.T) {
 	// community group names map onto the business targets: the catch-all
 	// select group is PROXY, 直连 groups DIRECT, 拦截 groups REJECT.
 	want := []string{"DOMAIN-KEYWORD,adservice,REJECT", "DOMAIN-SUFFIX,telegram.org,PROXY",
-		"IP-CIDR,91.108.4.0/22,PROXY", "GEOSITE,netflix,NETFLIX", "DOMAIN-SUFFIX,example-cn.invalid,DIRECT"}
+		"IP-CIDR,91.108.4.0/22,PROXY", "DOMAIN-SUFFIX,example-cn.invalid,DIRECT"}
 	if got := customRules(ad); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("custom rules\n got %v\nwant %v", got, want)
+	}
+	if asMap(ad.Doc["service_routes"])["netflix"] != "NETFLIX" {
+		t.Fatal("service exit missing")
 	}
 	codes := dropCodes(ad.Report)
 	for id, c := range codes {
@@ -299,7 +302,12 @@ proxies:
   - {name: four, type: vmess, network: http, dialer-proxy: upstream}
   - {name: five, type: vless, network: xhttp, tls: true, dialer-proxy: upstream}
 `
-	plain := adoptGeneric(t, groups, genericUCI(), nil)
+	// The five relay references are dangling if the relay block is
+	// omitted. The ordinary case must reference the one declared node.
+	if adoptGeneric(t, groups, genericUCI(), nil).Report["blockers"] == float64(0) {
+		t.Fatal("missing pool members must block")
+	}
+	plain := adoptGeneric(t, strings.Replace(groups, "[one, two, three, four, five]", "[plain]", 1), genericUCI(), nil)
 	if plain.Report["blockers"] != float64(0) {
 		t.Fatal("ordinary provider with inline entries must remain usable")
 	}

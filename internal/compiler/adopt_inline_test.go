@@ -69,11 +69,11 @@ func TestInlineRelayTemplate(t *testing.T) {
 	cold := AdoptFallback(ad.Doc, map[string]int{"sub_a": 0, "sub_b": 3})
 	if cold == nil || cold.Backup != subGroupPrefix+"b" || cold.Front != gStd || len(cold.Pools) != 4 ||
 		cold.Pools[0].Strategy != "url-test" || cold.Pools[2].Name != cold.Pools[3].Name ||
-		!sameList(cold.Root, []string{poolGroupPrefix + "land", gGlobal}) ||
-		!sameList(cold.Pools[0].Members, m.groups[m.gidx[poolGroupPrefix+"land"]].proxies) {
+		!sameList(cold.Root, []string{poolGroupPrefix + "daily", gGlobal}) ||
+		!sameList(cold.Pools[0].Members, m.groups[m.gidx[poolGroupPrefix+"daily"]].proxies) {
 		t.Fatal("missing or misrouted relay recovery probe")
 	}
-	for name, members := range map[string][]string{gStd: {subGroupPrefix + "a", gGlobal}, gLow: {subGroupPrefix + "b", gStd}, gAI: {"REJECT", poolGroupPrefix + "land_ai"}, gHQ: {"REJECT", poolGroupPrefix + "land_ai"}, gProxies: {poolGroupPrefix + "land", gGlobal}, gCost: {poolGroupPrefix + "land_low", gProxies}, poolGroupPrefix + "land_low": {m.proxies[3].name}, poolGroupPrefix + "land_ai": {m.proxies[1].name, m.proxies[2].name}} {
+	for name, members := range map[string][]string{gStd: {subGroupPrefix + "a", gGlobal}, gLow: {subGroupPrefix + "b", gStd}, gAI: {"REJECT", poolGroupPrefix + "ai"}, gHQ: {"REJECT", poolGroupPrefix + "ai"}, gProxies: {poolGroupPrefix + "daily", gGlobal}, gCost: {poolGroupPrefix + "cost", gProxies}, poolGroupPrefix + "cost": {m.proxies[3].name}, poolGroupPrefix + "ai": {m.proxies[1].name, m.proxies[2].name}} {
 		if !sameList(m.groups[m.gidx[name]].proxies, members) {
 			t.Errorf("wrong order %s", name)
 		}

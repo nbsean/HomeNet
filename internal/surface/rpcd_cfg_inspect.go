@@ -354,14 +354,13 @@ func runNetworkReview(p map[string]any) map[string]any {
 	}
 	var ep policy.Endpoints
 	var core string
-	get, _ := controllerAction(ctx, false, &ep, &core)
+	idx := compiler.IndexForReview(saved.Doc)
+	get, _ := controllerAction(ctx, false, &ep, &core, &idx)
 	if service {
 		return checkService(ctx, ep, key, paths, md, get)
 	}
-	idx := compiler.IndexForReview(saved.Doc)
-
 	if q == "" {
-		health := cfgReply(runtime.ReviewHealth(idx, get("/proxies")))
+		health := cfgReply(runtime.FilteredHealth(idx, get("/proxies")))
 		if health == nil && !reviewMemory(platform.LoadPaths()) {
 			health = map[string]any{"low_memory": true}
 		}
@@ -374,6 +373,10 @@ func runNetworkReview(p map[string]any) map[string]any {
 			health.set("recovery_state", state)
 			if state == "applied" {
 				st := loadMedia(paths, m.GenerationID, core)
+				health.set("families", map[string]string{"destination": "unknown", "exit": "unknown"})
+				if signals := evidenceSummary(st, health, time.Now().Unix()); len(signals) > 0 {
+					health.set("signals", signals)
+				}
 				health.set("recovery", recoverySummary(st, time.Now().Unix()))
 				health.set("switches", st.Events)
 				if age := time.Now().Unix() - st.Watch.IncidentAt; age >= 0 && age <= 300 {
@@ -493,7 +496,7 @@ func reviewMemory(paths platform.Config) bool {
 
 // Resolve the running controller once, independent of the saved or staged
 // config. Never use a draft, a user-provided endpoint or a CLI shell seam.
-func controllerAction(ctx context.Context, unpin bool, dest *policy.Endpoints, core *string) (func(string) []byte, func(string) bool) {
+func controllerAction(ctx context.Context, unpin bool, dest *policy.Endpoints, core *string, health ...*compiler.ReviewIndex) (func(string) []byte, func(string) bool) {
 	unavailable := func(string) []byte { return nil }
 	paths := platform.LoadPaths()
 	enough := func() bool {
@@ -530,7 +533,11 @@ func controllerAction(ctx context.Context, unpin bool, dest *policy.Endpoints, c
 			if path == "pair" {
 				return controllerRequest(ctx, &ep, "/connections", true, false)
 			}
-			raw := controllerRequest(ctx, &ep, path, false, false)
+			var idx *compiler.ReviewIndex
+			if path == "/proxies" && len(health) > 0 {
+				idx = health[0]
+			}
+			raw := requestTable(ctx, &ep, path, false, false, idx)
 			if path == "service-sample" && raw != nil && len(raw) == 0 {
 				return raw // size limit, distinct from a missing response
 			}

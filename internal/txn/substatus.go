@@ -5,11 +5,13 @@ package txn
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
 	"github.com/nbsean/HomeNet/internal/intent"
+	"github.com/nbsean/HomeNet/internal/platform"
 	"github.com/nbsean/HomeNet/internal/runtime"
 )
 
@@ -61,11 +63,11 @@ func (e *Engine) SubUpdate(ctx context.Context, sub string) (int, SubUpdateState
 	}
 	before, members := e.subFind(ctx, id.Cfg, sub)
 	if !members.Present() {
-		e.Warn("[sub-update] 运行中的配置里没有订阅 " + sub + "：未更新（先检查并生效）")
+		e.Warn("[sub-update] 运行中的配置里没有该订阅：未更新（先检查并生效）")
 		st.Reason = "unknown_sub"
 		return ExitErr, st
 	}
-	e.Log("[sub-update] 正在经控制器更新订阅 " + sub + "（内核自行下载，不重启）")
+	e.Log("[sub-update] 正在经控制器更新订阅（内核自行下载，不重启）")
 	c, cancel := context.WithTimeout(ctx, 100*time.Second)
 	raw, timeout := e.ctlResponse(c, id.Cfg, "PUT", "/providers/proxies/sub_"+sub, "", 90)
 	code := statusOf(raw)
@@ -97,6 +99,11 @@ func (e *Engine) SubUpdate(ctx context.Context, sub string) (int, SubUpdateState
 	}
 	st.Result = RefreshOK
 	e.Log("[sub-update] 订阅已更新")
+	// A controller readback proves in-memory nodes only. Never manufacture
+	// a provider file or issue another PUT to make a precheck reusable.
+	if fi, err := os.Lstat(platform.JoinPath(e.providerDir(), providerFile(sub))); err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+		e.Warn("[sub-update] 未确认订阅缓存已落盘，缓存缺失时将重新预检")
+	}
 	st.Added, st.Removed, st.Compared = added, removed, compared
 	return ExitOK, st
 }

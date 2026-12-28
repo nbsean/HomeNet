@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -103,6 +104,15 @@ func TestAdoptRefusesBeforeAnyWrite(t *testing.T) {
 		name, reason string
 		fn           func(e *Engine, r *AdoptReq)
 	}{
+		{"clean without a fresh signature", "stale_preview", func(_ *Engine, r *AdoptReq) {
+			var b strings.Builder
+			for i := 0; i < 257; i++ {
+				b.WriteString("  - DOMAIN,r" + strconv.Itoa(i) + ".invalid,DIRECT\n")
+			}
+			r.Input.Config = []byte(strings.Replace(adoptSrc, "  - MATCH", b.String()+"  - MATCH", 1))
+			r.Confirm = compiler.Adopt(r.Input).Report["confirm"].(string)
+			r.Input.Clean = true
+		}},
 		{"stale confirm", "stale_preview", func(_ *Engine, r *AdoptReq) { r.Confirm = "000000000000" }},
 		{"blocker", "blockers", func(_ *Engine, r *AdoptReq) { // no usable upstream (http:// provider only)
 			r.Input.Config = []byte(strings.Replace(adoptSrc, "https://adopt-txn.invalid/s", "http://adopt-txn.invalid/s", 1))

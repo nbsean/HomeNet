@@ -27,7 +27,7 @@ HomeNet 依赖 OpenClash 和 Mihomo。常规安装不改路由器防火墙。可
 从同一版本源码取得 `scripts/install-openwrt.sh` 并复制到路由器。在路由器上用 SSH 执行下列命令。安装器按 `opkg print-architecture` 选包并核对 `sha256sums`。仅查看选包结果时加 `--dry-run`，此时不会核验包摘要或依赖。
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.2
+sh install-openwrt.sh --version v1.0.0-rc.3
 ```
 
 发布标签和安装器参数使用语义版本。以 `v1.0.0-rc.2` 为例，附件名使用 `1.0.0-rc.2-1`，请保留原名以便核对 `sha256sums`。包内版本、`opkg` 和状态接口的 `homenet_version` 均为 `1.0.0~rc2-1`，早于 `1.0.0-1`。IPK 中的 `~rc2` 表示候选版，末尾 `-1` 是打包修订号。Schema v5 是配置格式。没有发布附件时，先用可信源码构建整套产物，再按[离线步骤](#独立备份和离线续装)安装。
@@ -126,7 +126,7 @@ sh install-openwrt.sh --check-rollback "$RECOVERY" "$RESUME_SUM"
 (
   set -eu
   ARCH=aarch64_cortex-a53
-  set -- "homenet_1.0.0-rc.2-1_${ARCH}.ipk" homenet-web_1.0.0-rc.2-1_all.ipk luci-app-homenet_1.0.0-rc.2-1_all.ipk
+  set -- "homenet_1.0.0-rc.3-1_${ARCH}.ipk" homenet-web_1.0.0-rc.3-1_all.ipk luci-app-homenet_1.0.0-rc.3-1_all.ipk
   for pkg do
     hash=$(awk -v name="$pkg" '$2 == name { n++; h=$1 } END { if (n != 1) exit 1; print h }' sha256sums)
     printf '%s  %s\n' "$hash" "$pkg" | sha256sum -c -

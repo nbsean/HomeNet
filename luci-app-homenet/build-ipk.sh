@@ -12,7 +12,7 @@
 set -eu
 
 PKG_NAME=luci-app-homenet
-PKG_VERSION=1.0.0~rc2
+PKG_VERSION=1.0.0~rc3
 PKG_RELEASE=1
 core_min=${PKG_VERSION%%.*}.0.0
 case "$PKG_VERSION" in *~rc*) core_min=$PKG_VERSION ;; esac

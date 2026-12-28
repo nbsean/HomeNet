@@ -12,9 +12,9 @@ const P = require('./paths.js');
 const SHIPPED = fs.readFileSync(path.join(P.WWW, 'api.js'), 'utf8');
 // Static analysis depends on readable function names. Runtime tests use the built adapter.
 const SRC = fs.readFileSync(path.join(P.PKG, 'assets', 'api.js'), 'utf8');
-function load() {
+function load(document) {
   const ctx = { console, setTimeout, clearTimeout, JSON, Promise, Date, Math, TextDecoder, AbortController };
-  ctx.globalThis = ctx; ctx.window = ctx;
+  ctx.globalThis = ctx; ctx.window = ctx; ctx.document = document;
   vm.createContext(ctx);
   vm.runInContext(SHIPPED, ctx, { filename: 'api.js' });
   return ctx.HomeNetApi;
@@ -94,12 +94,15 @@ test('rest: SSE events split across chunks are parsed in order and stop at a ter
   assert.strictEqual(sse.init.headers.Authorization, 'Bearer ' + TOKEN);
 });
 
-test('route detection: only {ok:true, route:"b"} selects Route B; 404, errors and other JSON stay on /ubus', async () => {
-  const Api = load();
-  assert.strictEqual(await Api.detectRoute(fakeFetch(() => ({ json: { ok: true, route: 'b' } }))), 'b');
-  assert.strictEqual(await Api.detectRoute(fakeFetch(() => ({ status: 404, json: null }))), 'a');
-  assert.strictEqual(await Api.detectRoute(fakeFetch(() => ({ json: { ok: true } }))), 'a');
-  assert.strictEqual(await Api.detectRoute(async () => { throw new Error('offline'); }), 'a');
+test('only the exact standalone document marker selects REST', () => {
+  assert.strictEqual(load().detectRoute(), 'a');
+  for (const value of [null, '', 'B', 'b ', '/api/v1/', 'b']) {
+    const Api = load({ documentElement: { getAttribute(name) {
+      assert.strictEqual(name, 'data-homenet-route');
+      return value;
+    } } });
+    assert.strictEqual(Api.detectRoute(), value === 'b' ? 'b' : 'a');
+  }
 });
 
 test('rest transport source never touches storage, cookies or the URL with the token', () => {

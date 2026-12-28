@@ -36,7 +36,7 @@ var taskStartActions = [...]struct {
 	{"task_start_apply", "apply", []string{"generation_id", "confirm_window"}},
 	{"task_start_rollback", "rollback", []string{"snapshot", "retry"}},
 	{"task_start_nezha_pull", "nezha_pull", nil},
-	{"task_start_adopt", "adopt", []string{"confirm", "confirm_window"}},
+	{"task_start_adopt", "adopt", []string{"confirm", "confirm_window", "clean"}},
 	{"task_start_adopt_restore", "adopt_restore", []string{"retry"}},
 	{"task_start_data_refresh", "data_refresh", nil},
 	{"task_start_sub_update", "sub_update", []string{"sub"}},
@@ -200,6 +200,9 @@ func checkStartParams(action string, p map[string]string) string {
 			if !probeScopeOK(p) {
 				return "invalid_scope_or_groups"
 			}
+			continue
+		}
+		if action == "adopt" && k == "clean" && v == "1" {
 			continue
 		}
 		if action == "adopt" && k == "confirm" { // v1.6.0 PR D: 12 lowercase hex

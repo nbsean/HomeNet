@@ -1,8 +1,6 @@
 package surface
 
 import (
-	"runtime/debug"
-
 	"github.com/nbsean/HomeNet/internal/platform"
 )
 
@@ -78,7 +76,7 @@ func parseCLIFlags(args []string) cliFlags {
 
 // cliMain is the native CLI (blueprint §1.1 row 5). args excludes argv[0].
 func cliMain(args []string) int {
-	debug.SetMemoryLimit(64 << 20)
+	processMemory(64 << 20)
 	platform.SetUmask077()
 	f := parseCLIFlags(args)
 	c := newCLI(f)

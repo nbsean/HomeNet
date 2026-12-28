@@ -2,6 +2,7 @@
 package runtime
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -19,17 +20,19 @@ type FlowWatch struct {
 	IncidentAt int64                 `json:"a,omitempty"`
 	Incident   string                `json:"s,omitempty"`
 	Cooldown   int64                 `json:"c,omitempty"`
+	CoreUntil  int64                 `json:"l,omitempty"`
 }
 
 type FlowSample struct {
-	Tag      uint64 `json:"i"`
-	Upload   uint64 `json:"u,omitempty"`
-	Download uint64 `json:"d,omitempty"`
-	Route    uint64 `json:"r,omitempty"`
-	Peer     uint64 `json:"p,omitempty"`
-	At       int64  `json:"t"`
-	Waiting  bool   `json:"w,omitempty"`
-	Signal   string `json:"s,omitempty"`
+	Tag      uint64   `json:"i"`
+	Upload   uint64   `json:"u,omitempty"`
+	Download uint64   `json:"d,omitempty"`
+	Route    uint64   `json:"r,omitempty"`
+	Peer     uint64   `json:"p,omitempty"`
+	At       int64    `json:"t"`
+	Waiting  bool     `json:"w,omitempty"`
+	Signal   string   `json:"s,omitempty"`
+	Window   evidence `json:"e,omitzero"`
 }
 
 const smallTransferLimit = 16 << 10
@@ -60,6 +63,18 @@ type flowTable struct {
 		Chains           []string
 		Upload, Download *uint64
 	}
+}
+
+// Avoid growing and repeatedly copying a large slice of structs. The count
+// is only a bounded capacity hint. The JSON decoder still verifies all rows.
+func (t *flowTable) decode(raw []byte) bool {
+	if len(raw) > 32<<10 {
+		return false
+	}
+	n := min(bytes.Count(raw, []byte(`"chains"`)), len(raw)/64)
+	clear(t.Connections)
+	t.Connections = slices.Grow(t.Connections[:0], n)
+	return json.Unmarshal(raw, t) == nil && len(t.Connections) != 0
 }
 
 type flowPath struct{ node, parent string }
@@ -183,6 +198,7 @@ func (s FlowSample) observe(old FlowSample) FlowSample {
 		s.Signal = "stalled"
 		if old.Signal != "" {
 			s.Signal = old.Signal
+			s.Window = old.Window
 		}
 	}
 	return s
@@ -190,26 +206,32 @@ func (s FlowSample) observe(old FlowSample) FlowSample {
 
 // The selected child must have independently failed the original test URL.
 // A newer successful pool sample supersedes that evidence.
-func flowFailure(idx *compiler.ReviewIndex, c mediaCandidate, path flowPath, since, now int64, get func(string) []byte) (verified, failed bool) {
+func flowFailure(idx *compiler.ReviewIndex, c mediaCandidate, path flowPath, since, now int64, get func(string) []byte) (verified bool, failure int64) {
 	node := path.node
 	// Re-read a shared parent only after the passive evidence threshold.
 	if path.parent != "" && path.parent != c.group {
 		var parent recoveryGroup
 		if readProxy(get, path.parent, &parent) != nil || !parent.online() ||
 			!parent.ordinary() || !parent.unchangedFallback(c.member, idx.FlowParents[path.parent]) {
-			return false, false
+			return false, 0
 		}
 	}
 	var p, n recoverySample
 	if !p.landing(idx, c.member, node, get) || !p.online() || !availableFront(idx, node, get) {
-		return false, false
+		return false, 0
 	}
 	if readProxy(get, node, &n) != nil || n.Fixed != "" || !currentCandidate(c, get) {
-		return false, false
+		return false, 0
 	}
 	at, d := n.result(compiler.RecoveryProbeURL, false)
 	passed, ms := p.result(compiler.RecoveryProbeURL, false)
-	return true, d == 0 && ms > 0 && at.After(passed) && at.Unix() >= since && at.Unix() <= now && now-at.Unix() <= 30
+	if d == 0 && ms > 0 && at.After(passed) && at.Unix() > since && at.Unix() <= now && now-at.Unix() <= 30 && passed.Unix() <= since {
+		return true, at.Unix()
+	}
+	if d > 0 && at.Unix() > since && at.Unix() <= now || ms > 0 && passed.Unix() > since && passed.Unix() <= now {
+		return true, -1
+	}
+	return true, 0
 }
 
 // Share one bounded local read across all opt-in groups. Active
@@ -227,7 +249,7 @@ func (w *FlowWatch) observe(idx *compiler.ReviewIndex, active []mediaCandidate, 
 	old := w.Paths
 	w.Paths = nil
 	var table flowTable
-	if len(active) == 0 || w.Ready == nil || !w.Ready() {
+	if len(active) == 0 || now < w.CoreUntil || w.Ready == nil || !w.Ready() {
 		return expired || len(old) != 0
 	}
 	read := func(path string) []byte {
@@ -242,13 +264,20 @@ func (w *FlowWatch) observe(idx *compiler.ReviewIndex, active []mediaCandidate, 
 	if !dns.loaded {
 		raw = get("front-burst")
 	}
-	if len(raw) > 32<<10 || json.Unmarshal(raw, &table) != nil || len(table.Connections) == 0 {
+	if !table.decode(raw) {
 		return expired || len(old) != 0
 	}
 	changed := expired
+	var round evidenceRound
+	// Keep the order stable when the activity set exceeds the snapshot.
+	for i := 1; i < len(active); i++ {
+		for j := i; j > 0 && active[j].key < active[j-1].key; j-- {
+			active[j], active[j-1] = active[j-1], active[j]
+		}
+	}
 	// One extra slot per distinct opted-in pool, independent of rule count.
 	// Use a pool label for shared evidence, never attribute it to the owner.
-	for i := 0; i < 2*len(active); i++ {
+	for i := 0; i < 2*len(active) && len(w.Paths) < 8; i++ {
 		c := active[i%len(active)]
 		shared := i >= len(active)
 		key := c.key
@@ -262,19 +291,25 @@ func (w *FlowWatch) observe(idx *compiler.ReviewIndex, active []mediaCandidate, 
 			}
 		}
 		prev := old[key]
+		if prev.At <= events[c.key].At {
+			prev = FlowSample{}
+		}
 		s, path := table.sample(idx, c, shared, prev, events[c.key].At, now)
 		if s.Tag == 0 {
 			continue
 		}
 		s = s.observe(prev)
+		if s.Signal == "stalled" && prev.Route != 0 && s.Route == prev.Route && prev.Window.pending(now) {
+			s.Window, s.Signal = prev.Window, prev.Signal
+		}
 		// A second wakeup in the same second reuses the first sample.
 		// Do not turn a replay into another independent verification.
-		if s.Signal == "stalled" && s.At == now && prev.At != now {
+		if (s.Signal == "stalled" || s.Window.pending(now) || s.Confirmed(now)) && s.At == now && prev.At != now && round.take(c.member) {
 			verified, failed := flowFailure(idx, c, path, prev.At, now, read)
 			if !verified || !w.Ready() {
 				continue
 			}
-			if failed && now >= w.Cooldown {
+			if failed > 0 && now >= w.Cooldown && s.Window[0] == 0 {
 				w.Cooldown = now + 90
 				s.Signal = recoveryCheck(c.member, read)
 				if s.Signal == "landing" {
@@ -282,6 +317,10 @@ func (w *FlowWatch) observe(idx *compiler.ReviewIndex, active []mediaCandidate, 
 				}
 				changed = true
 			}
+			if failed < 0 && s.Window[0] > 0 {
+				s.Signal = "checked"
+			}
+			s.Window.record(now, failed, s.Signal)
 			if s.Signal != "stalled" || w.IncidentAt == 0 || now-w.IncidentAt > 90 {
 				w.IncidentAt, w.Incident = now, s.Signal
 				changed = true

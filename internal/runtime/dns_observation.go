@@ -123,6 +123,11 @@ func ProbeDNS(idx compiler.ReviewIndex, q string, get func(string) []byte) map[s
 // Only the address family is selectable. Never interpolate a DNS type or
 // arbitrary resolver supplied by a client into the controller URL.
 func DNSAnswer(q string, v6 bool, get func(string) []byte) string {
+	result, _ := dnsAnswer(q, v6, get)
+	return result
+}
+
+func dnsAnswer(q string, v6 bool, get func(string) []byte) (string, bool) {
 	rr, code := "A", 1
 	if v6 {
 		rr, code = "AAAA", 28
@@ -136,22 +141,35 @@ func DNSAnswer(q string, v6 bool, get func(string) []byte) string {
 	}
 	raw := get("/dns/query?name=" + q + "&type=" + rr)
 	if len(raw) > 65536 || json.Unmarshal(raw, &answer) != nil || answer.Status == nil {
-		return "unknown"
+		return "unknown", false
 	}
 	if *answer.Status == 0 {
 		for _, a := range answer.Answer {
 			if ip, e := netip.ParseAddr(a.Data); e == nil && a.Type == code && ip.Is6() == v6 && !ip.Is4In6() && ip.Zone() == "" {
-				return "resolved"
+				return "resolved", false
 			}
 		}
 	}
-	return "no_answer"
+	// A missing record, NXDOMAIN or policy refusal does not prove a
+	// resolver outage. Count only a definite server failure.
+	return "no_answer", *answer.Status == 2
 }
 
 // Snapshot the same counters on both sides of a single, opt-in query.
 func ProbeDNSFamily(idx compiler.ReviewIndex, q string, v6 bool, get func(string) []byte) map[string]any {
 	before := dnsCounters(&idx, get("/connections"))
-	res := map[string]any{"result": DNSAnswer(q, v6, get)}
+	result, failed := dnsAnswer(q, v6, get)
+	family := "unknown"
+	if result == "resolved" {
+		family = "ipv4"
+		if v6 {
+			family = "ipv6"
+		}
+	}
+	res := map[string]any{"result": result, "answer_family": family}
+	if failed {
+		res["signals"] = map[string]int{"dns_failure": 1}
+	}
 	if res["result"] == "unknown" {
 		return res
 	}
@@ -382,6 +400,17 @@ type DatagramActivity struct {
 	V6    bool `json:"v6,omitempty"`
 }
 
+func (h *DatagramActivity) destination(raw string) {
+	ip, err := netip.ParseAddr(raw)
+	if err == nil && ip.Zone() == "" {
+		ip = ip.Unmap()
+		if !ip.IsUnspecified() {
+			h.V4 = h.V4 || ip.Is4()
+			h.V6 = h.V6 || ip.Is6()
+		}
+	}
+}
+
 // Ages of the earliest still-visible, bidirectional connections opened
 // after an observed switch. Neither value is an application success time.
 type observedAfter struct {
@@ -428,6 +457,7 @@ func RecoveryTraffic(idx *compiler.ReviewIndex, events map[string]MediaEvent, he
 	var sent map[string]sample
 	result := map[string]string{}
 	var after map[string]observedAfter
+	var family DatagramActivity
 	for pass := 0; pass < 2; pass++ {
 		var table connectionTable
 		raw := read()
@@ -475,12 +505,9 @@ func RecoveryTraffic(idx *compiler.ReviewIndex, events map[string]MediaEvent, he
 				} else if !h.Reply {
 					h = DatagramActivity{Reply: true}
 				}
-				if ip, err := netip.ParseAddr(c.Metadata.DestinationIP); err == nil {
-					ip = ip.Unmap()
-					if !ip.IsUnspecified() {
-						h.V4 = h.V4 || ip.Is4()
-						h.V6 = h.V6 || ip.Is6()
-					}
+				h.destination(c.Metadata.DestinationIP)
+				if len(selected[key]) > 0 && selected[key][0] == e.To {
+					family.V4, family.V6 = family.V4 || h.V4, family.V6 || h.V6
 				}
 
 				packets[key] = h
@@ -499,8 +526,13 @@ func RecoveryTraffic(idx *compiler.ReviewIndex, events map[string]MediaEvent, he
 							if x.DNS == 0 || elapsed < x.DNS {
 								x.DNS = elapsed
 							}
-						} else if x.TCP == 0 || elapsed < x.TCP {
-							x.TCP = elapsed
+						} else {
+							if x.TCP == 0 || elapsed < x.TCP {
+								x.TCP = elapsed
+							}
+							if media && !landing && key == idx.Targets[outer] {
+								family.destination(c.Metadata.DestinationIP)
+							}
 						}
 						after[key] = x
 					}
@@ -557,6 +589,16 @@ func RecoveryTraffic(idx *compiler.ReviewIndex, events map[string]MediaEvent, he
 	}
 	if len(after) > 0 {
 		health["observed_after"] = after
+	}
+	if f, ok := health["families"].(map[string]string); ok {
+		switch {
+		case family.V4 && family.V6:
+			f["destination"] = "both"
+		case family.V4:
+			f["destination"] = "ipv4"
+		case family.V6:
+			f["destination"] = "ipv6"
+		}
 	}
 	return result
 }

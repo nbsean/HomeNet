@@ -3,6 +3,7 @@
 package compiler
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -28,10 +29,16 @@ import (
 
 // AdoptInput is everything adoption reads.
 type AdoptInput struct {
-	Config  []byte            // the active OpenClash YAML (source file)
-	UCI     map[string]string // openclash.config.* values (selected keys)
-	Running []byte            // the running copy (optional): its extra rule providers are reported as injected
-	Hooks   AdoptHooks
+	// Clean is an explicit, separate authorization to discard an over-limit
+	// expanded table. Never infer it from a failed ordinary import.
+	Clean     bool
+	ReadCache CacheReader
+	Sites     GeoStream
+	Low       bool
+	Config    []byte            // the active OpenClash YAML (source file)
+	UCI       map[string]string // openclash.config.* values (selected keys)
+	Running   []byte            // the running copy (optional): its extra rule providers are reported as injected
+	Hooks     AdoptHooks
 	// ProviderFiles (v1.6.0 PR V): cached provider files of the
 	// self-hosted providers, by provider name (read on the router).
 	ProviderFiles map[string][]byte
@@ -162,6 +169,7 @@ type adReportCounts struct {
 }
 
 type adReport struct {
+	Rebuild       adBill             `json:"rebuild"`
 	RelayTemplate string             `json:"relay_template,omitempty"`
 	OK            bool               `json:"ok"`
 	Subscriptions []adSub            `json:"subscriptions"`
@@ -187,6 +195,9 @@ const adoptBusiness = "|" + gProxies + "=PROXY|" + gCost + "=LOW_COST|" + gDirec
 	"=YOUTUBE|DIRECT=DIRECT|REJECT=REJECT|REJECT-DROP=REJECT|"
 
 func businessTarget(name string) string {
+	if strings.ContainsAny(name, "|=") {
+		return ""
+	}
 	if i := strings.Index(adoptBusiness, "|"+name+"="); i >= 0 {
 		rest := adoptBusiness[i+len(name)+2:]
 		return rest[:strings.IndexByte(rest, 124)]
@@ -230,39 +241,48 @@ type adCustom struct {
 }
 
 type adDocGeneral struct {
-	Preset   string `json:"network_preset,omitempty"`
-	LightGBM bool   `json:"smart_lightgbm,omitempty"`
-	IPv6     bool   `json:"ipv6"`
-	FindProc string `json:"find_process_mode,omitempty"`
-	Landing  string `json:"default_landing_pool,omitempty"`
-	LowCost  string `json:"low_cost_pool,omitempty"`
+	Smart    string         `json:"smart_core,omitempty"`
+	Media    map[string]any `json:"media_exits,omitempty"`
+	Preset   string         `json:"network_preset,omitempty"`
+	LightGBM bool           `json:"smart_lightgbm,omitempty"`
+	IPv6     bool           `json:"ipv6"`
+	FindProc string         `json:"find_process_mode,omitempty"`
+	Landing  string         `json:"default_landing_pool,omitempty"`
+	LowCost  string         `json:"low_cost_pool,omitempty"`
 }
 
 type adDoc struct {
-	Schema    int            `json:"schema_version"`
-	Airports  []adAirport    `json:"airports"`
-	RuleSets  []adRuleSet    `json:"rule_sets,omitempty"`
-	Custom    []adCustom     `json:"custom_rules"`
-	Nodes     []adSelfNode   `json:"self_nodes"`
-	Pools     []adPool       `json:"self_pools"`
-	General   adDocGeneral   `json:"general"`
-	Sensitive map[string]any `json:"sensitive"`
+	Exits     []map[string]any `json:"exit_groups,omitempty"`
+	Fronts    []adFront        `json:"front_groups,omitempty"`
+	Schema    int              `json:"schema_version"`
+	Airports  []adAirport      `json:"airports"`
+	RuleSets  []adRuleSet      `json:"rule_sets,omitempty"`
+	Custom    []adCustom       `json:"custom_rules"`
+	Nodes     []adSelfNode     `json:"self_nodes"`
+	Pools     []adPool         `json:"self_pools"`
+	General   adDocGeneral     `json:"general"`
+	Sensitive map[string]any   `json:"sensitive"`
 }
 
 // Never infer a tunnel or a listener from an imported policy.
 const adoptFixed = `{"tunnels":[],"personal_ref":null,"inbound":{"enabled":false,"lan_allow":[],"listeners":[]}}`
 
 type adoptCtx struct {
-	in      AdoptInput
-	root    *policy.BoundedNode
-	groups  map[string]*policy.BoundedNode
-	order   []string
-	selfPPs map[string]bool // proxy providers with override.dialer-proxy
-	rep     adReport
-	creds   []intent.NewCred
-	used    map[string]bool
-	sh      *shState          // v1.6.0 PR V: adopted self-hosted nodes
-	seeds   map[string]string // v1.6.0: airport id -> source provider name
+	exits       map[string]string
+	runningSets []string
+	direct      map[string]bool
+	routes      map[string]string
+	builtin     map[string]string
+	in          AdoptInput
+	root        *policy.BoundedNode
+	groups      map[string]*policy.BoundedNode
+	order       []string
+	selfPPs     map[string]bool // proxy providers with override.dialer-proxy
+	rep         adReport
+	creds       []intent.NewCred
+	used        map[string]bool
+	sh          *shState          // v1.6.0 PR V: adopted self-hosted nodes
+	seeds       map[string]string // v1.6.0: airport id -> source provider name
 }
 
 func srcHash(s string) string {
@@ -274,9 +294,24 @@ func (a *adoptCtx) drop(id, kind, sev, code string, n int) {
 	a.rep.Drops = append(a.rep.Drops, adDrop{ID: id, Kind: kind, Severity: sev, Code: code, Count: n})
 }
 
-// Adopt maps an OpenClash configuration to a v4 intent plan.
+// Keep only the names of injected providers across the two parses.
+func runningSetNames(data []byte) []string {
+	if len(data) != 0 {
+		root, _ := policy.ParseBoundedYAML(data, policy.MaxRuntimePolicyBytes, 0)
+		if p := get(root, "rule-providers"); p != nil {
+			return p.Keys
+		}
+	}
+	return nil
+}
+
+// Adopt maps an OpenClash configuration to a v5 intent plan.
 func Adopt(in AdoptInput) Adoption {
 	a := &adoptCtx{in: in, groups: map[string]*policy.BoundedNode{}, selfPPs: map[string]bool{}, used: map[string]bool{}}
+	if !bytes.Equal(in.Config, in.Running) {
+		a.runningSets = runningSetNames(in.Running)
+	}
+	a.direct, a.routes, a.builtin = map[string]bool{}, map[string]string{}, map[string]string{}
 	root, err := policy.ParseBoundedYAML(in.Config, policy.MaxRuntimePolicyBytes, 0)
 	if err != nil || root == nil || root.Kind != policy.YMap {
 		return Adoption{Errors: vault.ValidationErrors{{Path: "config", Code: vault.CodeType}}}
@@ -285,8 +320,11 @@ func Adopt(in AdoptInput) Adoption {
 	gs, _ := seqOrEmpty(get(root, "proxy-groups"))
 	for _, g := range gs {
 		if n := scalar(get(g, "name")); n != "" {
+			if a.groups[n] != nil {
+				a.drop("groups", "group", DropBlocker, "ambiguous_group", 1)
+			}
 			a.groups[n] = g
-			appendMember(&a.order, n)
+			a.order = append(a.order, n)
 		}
 	}
 	d := adDoc{Schema: intent.SchemaVersion}
@@ -300,9 +338,21 @@ func Adopt(in AdoptInput) Adoption {
 	for _, node := range px {
 		if scalar(get(node, "dialer-proxy")) != "" {
 			relays++
+		} else {
+			name := scalar(get(node, "name"))
+			if _, dup := a.direct[name]; dup || a.groups[name] != nil {
+				a.drop("proxies", "group", DropBlocker, "ambiguous_group", 1)
+			}
+			a.direct[name] = scalar(get(node, "type")) == "direct"
 		}
 	}
 	var findProc bool
+	if relays > 0 {
+		a.inlineAliases()
+		a.inlineExits(&d)
+	} else if a.sh == nil && !a.validEdges() {
+		a.drop("groups", "group", DropBlocker, "invalid_graph", 1)
+	}
 	d.Custom, findProc = a.rules(ids, relays > 0)
 	a.groupMap()
 	a.listeners()
@@ -311,11 +361,11 @@ func Adopt(in AdoptInput) Adoption {
 	if findProc {
 		d.General.FindProc, a.rep.General.FindProc = "strict", "strict"
 	}
-	airports, ruleSets, custom := d.Airports, d.RuleSets, d.Custom
-	// AI / HQ: pinned to the self-hosted landing pool when one was adopted
-	// (airport fallback after it, as before); else they follow Proxies.
+	airports := d.Airports
+	// Missing dedicated pools are blocked. Import never grants an airport
+	// fallback for AI or high-quality traffic.
 	sens := func(pools []string) map[string]any {
-		return map[string]any{"pools": pools, "fail_closed": false, "fallback": "PROXY"}
+		return map[string]any{"pools": pools, "fail_closed": true, "fallback": "REJECT"}
 	}
 	d.Nodes, d.Pools = []adSelfNode{}, []adPool{}
 	sig := []string{}
@@ -323,7 +373,7 @@ func Adopt(in AdoptInput) Adoption {
 		d.Sensitive = map[string]any{"ai": sens([]string{a.sh.sensPool}), "hq_ip": sens([]string{a.sh.sensPool})}
 	} else {
 		d.Sensitive = map[string]any{"ai": sens([]string{}), "hq_ip": sens([]string{})}
-		appendMember(&sig, "sensitive_not_isolated")
+		appendMember(&sig, "sensitive_blocked")
 	}
 	if relays > 0 {
 		ad, reason := a.inlineRelays(d, px)
@@ -336,11 +386,15 @@ func Adopt(in AdoptInput) Adoption {
 			hint := "内联中转无法自动保留前置、分流和拒绝策略。请保留原配置并备份，在独立配置中重建并核对后再切换"
 			if reason == "inline_relay_endpoint" {
 				hint = "节点参数或前置引用无法完整复现。请备份并核对传输方式、证书、地区与共享前置"
+			} else if reason == "inline_smart_unsupported" {
+				hint = "Smart 组的筛选、成员或回退策略无法等价还原，请手动配置"
 			}
 			a.rep.Drops = append(a.rep.Drops, adDrop{
 				ID: "proxies", Kind: "relay", Severity: DropBlocker, Code: reason, Count: relays, Hint: hint,
 			})
 		}
+	} else if a.hasSmart() {
+		a.drop("groups", "group", DropBlocker, "inline_smart_unsupported", 1)
 	}
 	if len(airports) == 0 {
 		code := "no_upstream"
@@ -349,9 +403,7 @@ func Adopt(in AdoptInput) Adoption {
 		}
 		a.drop("airports", "subscription", DropBlocker, code, 0)
 	}
-	if len(custom) > intent.MaxRules {
-		a.drop("custom_rules", "rule", DropBlocker, "too_many_rules", len(custom))
-	}
+	a.finalizeRules(&d, &sig, relays)
 	r := &a.rep
 	if r.Drops == nil {
 		r.Drops = []adDrop{}
@@ -382,8 +434,8 @@ func Adopt(in AdoptInput) Adoption {
 			r.UCIDiff = append(r.UCIDiff, adUCI{kv[0], u[kv[0]], want})
 		}
 	}
-	r.OK, r.General.IPv6, r.General.SmartCore = true, ipv6, "keep"
-	r.Counts.RuleSets, r.Counts.CustomRules, r.Counts.Airports = len(ruleSets), len(custom), len(airports)
+	r.OK, r.General.IPv6, r.General.SmartCore = true, ipv6, orDefault(d.General.Smart, "keep")
+	r.Counts.RuleSets, r.Counts.CustomRules, r.Counts.Airports = len(d.RuleSets), len(d.Custom), len(airports)
 	sort.Strings(sig)
 	r.Signoff = sig
 	for _, d := range r.Drops {
@@ -391,23 +443,52 @@ func Adopt(in AdoptInput) Adoption {
 			r.Blockers++
 		}
 	}
-	b, _ := json.Marshal(r)
-	// The public report omits credentials and members. Bind its confirmation
-	// to the complete local input without adding a second public fingerprint.
-	if relays > 0 {
-		digest := sha256.Sum256(in.Config)
-		b = append(b, digest[:]...)
-	}
-	sum := sha256.Sum256(b)
-	r.Confirm = hex.EncodeToString(sum[:6])
-	b, _ = json.Marshal(r)
-	var rep map[string]any
-	_ = json.Unmarshal(b, &rep)
 	db, _ := json.Marshal(d)
 	doc := decodeObj(db)
+	if doc == nil {
+		return Adoption{Errors: vault.ValidationErrors{{Path: "config", Code: vault.CodeType}}}
+	}
 	for k, v := range decodeObj([]byte(adoptFixed)) {
 		doc[k] = v
 	}
+	doc["business"] = map[string]any{"preset": "balanced", "rules": []any{}}
+	routes := map[string]any{}
+	for id, target := range a.routes {
+		routes[id] = target
+	}
+	doc["service_routes"] = routes
+	a.reviewBill(doc)
+	r.redact()
+	// Bind hidden inputs and the selected disposition as well as the
+	// bounded report. Two identically masked sources are not interchangeable.
+	digestState := sha256.New()
+	for _, raw := range [][]byte{in.Config, in.Running, db} {
+		digest := sha256.Sum256(raw)
+		digestState.Write(digest[:])
+	}
+	if pp := get(root, "proxy-providers"); pp != nil {
+		for _, p := range pp.Keys {
+			if data, ok := in.ProviderFiles[p]; ok {
+				digestState.Write([]byte(p))
+				digest := sha256.Sum256(data)
+				digestState.Write(digest[:])
+			}
+		}
+	}
+	enc := json.NewEncoder(digestState)
+	_ = enc.Encode(a.creds)
+	_ = enc.Encode(in.UCI)
+	_ = enc.Encode(r)
+	r.Confirm = hex.EncodeToString(digestState.Sum(nil)[:6])
+	b, _ := json.Marshal(r)
+	if len(b) > 47<<10 {
+		// Keep every disposition, risk and sign-off even when the
+		// optional sample would overflow the RPC response budget.
+		r.Rules, r.Groups, r.RuleSets = nil, nil, nil
+		b, _ = json.Marshal(r)
+	}
+	var rep map[string]any
+	_ = json.Unmarshal(b, &rep)
 	return Adoption{Doc: doc, Creds: a.creds, Report: rep, Seeds: a.seeds}
 }
 
@@ -451,13 +532,13 @@ func (a *adoptCtx) subscriptions() []adAirport {
 			a.drop("provider:"+name, "subscription", DropSignoff, row.Reason, 1)
 		default:
 			prio := len(airports) + 1
-			id := uniqueAdoptID(name, "sub", a.used, 16)
+			id, label := a.subscriptionName(name, prio)
 			role := "fallback"
 			if prio == 1 {
 				role = "standard"
 			}
 			a.addURL(id+"_url", url)
-			airports = append(airports, adAirport{id, role, prio, id + "_url", truncLabel(name)})
+			airports = append(airports, adAirport{id, role, prio, id + "_url", label})
 			if a.seeds == nil {
 				a.seeds = map[string]string{}
 			}
@@ -481,14 +562,21 @@ func (a *adoptCtx) subscriptionEntry(airports []adAirport) []adAirport {
 	if name == "" || name == "." || !strings.HasPrefix(url, "https://") || strings.ContainsAny(url, " \t\r\n|") {
 		return airports
 	}
-	id := uniqueAdoptID(name, "sub", a.used, 16)
+	id, label := a.subscriptionName(name, 1)
 	a.addURL(id+"_url", url)
 	a.rep.Subscriptions = append(a.rep.Subscriptions, adSub{Name: name, Src: srcHash(url), Status: "carry", Reason: "subscription_entry", ID: id, Role: "standard", Priority: 1})
-	return append(airports, adAirport{id, "standard", 1, id + "_url", truncLabel(name)})
+	return append(airports, adAirport{id, "standard", 1, id + "_url", label})
 }
 
-// firstProvider is the provider behind the first provider-scoped group.
+// Prefer the primary upstream edge over declaration or regional group order.
 func (a *adoptCtx) firstProvider() string {
+	if root := a.members(a.inlineRoot()); len(root) == 2 {
+		if upstream := a.members(root[1]); len(upstream) == 2 {
+			if use, _ := strList(get(a.groups[upstream[0]], "use")); len(use) == 1 {
+				return use[0]
+			}
+		}
+	}
 	for _, n := range a.order {
 		g := a.groups[n]
 		if use, _ := strList(get(g, "use")); len(use) == 1 && scalar(get(g, "filter")) != "" {
@@ -503,21 +591,23 @@ func (a *adoptCtx) firstProvider() string {
 // runtime-injected ones are not adopted.
 func (a *adoptCtx) ruleSets() ([]adRuleSet, map[string]string) {
 	refd := map[string]bool{}
-	rules, _ := strList(get(a.root, "rules"))
-	for _, r := range rules {
-		if name, _, ok := ruleSetRef(r); ok {
-			refd[strings.TrimSpace(name)] = true
+	if get(a.root, "rule-providers") != nil {
+		rules, _ := strList(get(a.root, "rules"))
+		for _, r := range rules {
+			if name, _, ok := ruleSetRef(r); ok {
+				refd[strings.TrimSpace(name)] = true
+			}
 		}
 	}
 	ids := map[string]string{}
 	var sets []adRuleSet
-	used := map[string]bool{}
+	shared := map[adRuleSet]string{}
 	if rp := get(a.root, "rule-providers"); rp != nil && rp.Kind == policy.YMap {
 		for _, name := range rp.Keys {
 			p := get(rp, name)
 			url := scalar(get(p, "url"))
 			row := adSet{Name: name, Behavior: scalar(get(p, "behavior")), Format: scalar(get(p, "format")), Type: scalar(get(p, "type")),
-				Interval: atoiOr(scalar(get(p, "interval")), 0), Src: srcHash(url), Builtin: builtinEquivalent(name)}
+				Interval: atoiOr(scalar(get(p, "interval")), 0), Src: srcHash(url)}
 			if row.Format == "" {
 				row.Format = "yaml"
 			}
@@ -528,14 +618,25 @@ func (a *adoptCtx) ruleSets() ([]adRuleSet, map[string]string) {
 				row.Status = "drop"
 				a.drop("rule_set:"+name, "rule_set", DropSignoff, "unsupported_provider", 1)
 			default:
-				id := uniqueAdoptID(name, "rs", used, 29)
-				s := adRuleSet{ID: id, Behavior: row.Behavior, Format: row.Format, URL: url}
+				a.builtin[name] = adoptProvider(row, url)
+				if id := a.builtin[name]; id == "cn" || id == "private" || id == "category-ads-all" || id != "" && intent.KnownService(id) {
+					row.Builtin = id
+				}
+				s := adRuleSet{Behavior: row.Behavior, Format: row.Format, URL: url, Interval: row.Interval}
+				if id := shared[s]; id != "" {
+					row.Status, row.ID, ids[name] = "duplicate", id, id
+					a.rep.Rebuild.Removed++
+					break
+				}
+				id := a.ruleSetID(name)
+				shared[s] = id
+				s.ID = id
 				if !intent.PublicRuleSetURL(url) { // v2.1.0: only private / tokenized sets go to the vault
 					s.URL, s.Ref = "", "rs_"+id
 					a.addURL(s.Ref, url)
 				}
-				if row.Interval >= 3600 && row.Interval <= 604800 {
-					s.Interval = row.Interval
+				if row.Interval < 3600 || row.Interval > 604800 {
+					s.Interval = 0
 				}
 				sets = append(sets, s)
 				ids[name] = id
@@ -544,73 +645,135 @@ func (a *adoptCtx) ruleSets() ([]adRuleSet, map[string]string) {
 			a.rep.RuleSets = append(a.rep.RuleSets, row)
 		}
 	}
-	if run, err := policy.ParseBoundedYAML(a.in.Running, policy.MaxRuntimePolicyBytes, 0); err == nil && len(a.in.Running) > 0 {
-		have := get(a.root, "rule-providers")
-		if rp := get(run, "rule-providers"); rp != nil && rp.Kind == policy.YMap {
-			for _, n := range rp.Keys {
-				if get(have, n) == nil {
-					a.rep.RuleSets = append(a.rep.RuleSets, adSet{Name: n, Status: "injected"})
-				}
-			}
+	have := get(a.root, "rule-providers")
+	for _, n := range a.runningSets {
+		if get(have, n) == nil {
+			a.rep.RuleSets = append(a.rep.RuleSets, adSet{Name: n, Status: "injected"})
 		}
 	}
 	return sets, ids
 }
 
-// rules walks the rule list in source order.
+// Walk every source rule, but never build a second unbounded intent or a
+// row-by-row JSON copy of a ten-thousand-entry expanded subscription.
 func (a *adoptCtx) rules(ids map[string]string, inline bool) ([]adCustom, bool) {
-	rules, _ := strList(get(a.root, "rules"))
+	rules, ok := strList(get(a.root, "rules"))
+	if !ok && get(a.root, "rules") != nil {
+		a.drop("rules", "rule", DropBlocker, "malformed", 1)
+	}
+	bill := &a.rep.Rebuild
+	bill.Source = len(rules)
 	custom := []adCustom{}
+	seen := map[string]bool{}
+	type resolved struct {
+		target      string
+		approximate bool
+	}
+	targets := map[string]resolved{}
 	findProc := false
+	limit, overflow := 64, -1
+	if inline {
+		limit = intent.MaxRules
+	}
 	for i, r := range rules {
-		f := strings.Split(r, ",")
-		for k := range f {
-			f[k] = strings.TrimSpace(f[k])
+		kind, tail, _ := strings.Cut(r, ",")
+		val, tail, has := strings.Cut(tail, ",")
+		name, flags, _ := strings.Cut(tail, ",")
+		kind, val, name = strings.TrimSpace(kind), strings.TrimSpace(val), strings.TrimSpace(name)
+		var tmp adRule
+		row := &tmp
+		if i < limit {
+			a.rep.Rules = append(a.rep.Rules, adRule{})
+			row = &a.rep.Rules[len(a.rep.Rules)-1]
 		}
-		a.rep.Rules = append(a.rep.Rules, adRule{Pos: i + 1, Type: f[0], Status: "drop"})
-		row := &a.rep.Rules[len(a.rep.Rules)-1]
-		pos := "rule:" + strconv.Itoa(i+1)
+		row.Pos, row.Type, row.Status = i+1, kind, "drop"
 		if inline && (i == 0 && r == quicReject || i == 1 && r == innerDownload) {
-			row.Target, row.Status = f[len(f)-1], "builtin"
-			row.V4 = row.Target
+			row.Target = r[strings.LastIndexByte(r, ',')+1:]
+			row.V4, row.Status = row.Target, "builtin"
+			bill.Absorbed++
 			continue
 		}
-		if f[0] == "MATCH" && len(f) > 1 {
-			row.Target, row.Status = f[1], "builtin"
+		if kind == "MATCH" && val != "" && !has && i == len(rules)-1 {
+			row.Target, row.Status = val, "builtin"
+			if !inline {
+				row.V4, _ = a.mapTarget(val)
+				// A default guarded exit cannot be represented by the
+				// standard catch-all. Never downgrade it to a public exit.
+				switch row.V4 {
+				case "REJECT", "AI", "HQ_IP":
+					a.drop("rules", "rule", DropBlocker, "unmapped_target", 1)
+					continue
+				case "PROXY":
+				default:
+					bill.Changed++
+				}
+			}
+			bill.Absorbed++
 			continue
 		}
-		if len(f) < 3 {
-			row.Reason = "malformed"
-			a.drop(pos, "rule", DropSignoff, row.Reason, 1)
+		if !inline && seen[r] {
+			bill.Duplicates++
+			row.Status = "duplicate"
 			continue
 		}
-		typ, val := f[0], f[1]
-		row.Match, row.Target = valueClass(typ, val), f[2]
-		row.NoResolve = len(f) > 3 && f[3] == "no-resolve"
-		tgt, approx := a.mapTarget(f[2])
-		if typ == "RULE-SET" {
-			val = ids[f[1]]
+		seen[r] = true
+		if i < limit {
+			row.Match = valueClass(kind, val)
 		}
+		row.Target = name
+		row.NoResolve = strings.TrimSpace(flags) == "no-resolve"
+		route, found := targets[name]
+		if !found {
+			route.target, route.approximate = a.mapTarget(name)
+			targets[name] = route
+		}
+		tgt := route.target
 		switch {
-		case typ == "RULE-SET" && val == "":
+		case !has || val == "" || flags != "" && !row.NoResolve:
+			row.Reason = "malformed"
+		case kind == "RULE-SET" && ids[val] == "":
 			row.Reason = "rule_set_dropped"
-		case strings.Contains(adoptBuiltin, "|"+typ+","+f[1]+","+tgt+"|") || tgt == "DIRECT" && strings.Contains(adoptBuiltinDirect, "|"+typ+","+strings.ToLower(f[1])+"|"):
-			row.V4, row.Status = tgt, "builtin"
 		case tgt == "":
 			row.Reason = "unmapped_target"
-		case !slices.Contains(intent.RuleTypes, typ):
+		case !slices.Contains(intent.RuleTypes, kind):
 			row.Reason = "unsupported_type"
+		case !strings.Contains(val, "|") && (strings.Contains(adoptBuiltin, "|"+kind+","+val+","+tgt+"|") || tgt == "DIRECT" && strings.Contains(adoptBuiltinDirect, "|"+kind+","+strings.ToLower(val)+"|")):
+			row.Status, row.V4 = "builtin", tgt
+			// Only the literal private ranges with no-resolve have
+			// identical DNS semantics. Category sources, exit aliases
+			// and resolving variants need an explicit review.
+			if kind != "IP-CIDR" || !row.NoResolve || route.approximate {
+				bill.Changed++
+			}
+			bill.Absorbed++
 		default:
-			cr := adCustom{typ, val, tgt, row.NoResolve && (typ == "RULE-SET" || typ == "IP-CIDR" || typ == "IP-CIDR6" || typ == "GEOIP")}
-			findProc = findProc || typ == "PROCESS-NAME"
-			custom = append(custom, cr)
 			row.V4, row.Status = tgt, "carry"
-			if approx {
+			if route.approximate {
 				row.Status = "approx"
+			}
+			if a.serviceRule(kind, val, row, inline) {
+				continue
+			}
+			if kind == "RULE-SET" {
+				val = ids[val]
+			}
+			findProc = findProc || kind == "PROCESS-NAME"
+			bill.Expanded++
+			if bill.Expanded <= intent.MaxRules {
+				bill.positions = append(bill.positions, i+1)
+				custom = append(custom, adCustom{kind, val, row.V4, row.NoResolve && (kind == "RULE-SET" || kind == "IP-CIDR" || kind == "IP-CIDR6" || kind == "GEOIP")})
 			}
 		}
 		if row.Reason != "" {
-			a.drop(pos, "rule", DropSignoff, row.Reason, 1)
+			bill.Dropped++
+			if bill.Dropped <= 12 {
+				a.drop("rule:"+strconv.Itoa(i+1), "rule", DropSignoff, row.Reason, 1)
+			} else if bill.Dropped == 13 {
+				overflow = len(a.rep.Drops)
+				a.drop("rules", "rule", DropSignoff, "more_rules", 1)
+			} else {
+				a.rep.Drops[overflow].Count++
+			}
 		}
 	}
 	return custom, findProc
@@ -618,8 +781,23 @@ func (a *adoptCtx) rules(ids map[string]string, inline bool) ([]adCustom, bool) 
 
 // mapTarget maps a source policy name to a v4 custom rule target.
 func (a *adoptCtx) mapTarget(name string) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+	if id := a.exits[name]; id != "" {
+		return "exit:" + id, false
+	}
+	if a.direct[name] && a.groups[name] == nil {
+		return "DIRECT", false
+	}
+	if scalar(get(a.groups[name], "fail_closed")) == "true" && businessTarget(name) == "" {
+		return "REJECT", true
+	}
 	if t := businessTarget(name); t != "" {
 		return t, name == "REJECT-DROP"
+	}
+	if t := a.defaultMember(name, 0); t != "" {
+		return t, true
 	}
 	if strings.HasPrefix(name, "流媒体-") {
 		return "STREAM", true
@@ -645,9 +823,6 @@ func (a *adoptCtx) groupMeaning(name string) string {
 	case strings.Contains(low, "openai") || strings.Contains(low, "chatgpt") || strings.Contains(low, "人工智能"):
 		return "AI"
 	}
-	if t := a.defaultMember(name, 0); t != "" {
-		return t
-	}
 	switch {
 	case strings.Contains(name, "直连") || strings.Contains(low, "direct"):
 		return "DIRECT"
@@ -661,12 +836,18 @@ func (a *adoptCtx) groupMeaning(name string) string {
 // returns DIRECT / REJECT when that is where it lands.
 func (a *adoptCtx) defaultMember(name string, depth int) string {
 	g := a.groups[name]
-	if g == nil || depth > 4 || scalar(get(g, "type")) != "select" {
+	if g == nil || depth > 16 || scalar(get(g, "type")) != "select" && scalar(get(g, "type")) != "fallback" {
 		return ""
 	}
 	px, _ := strList(get(g, "proxies"))
 	if len(px) == 0 {
 		return ""
+	}
+	if scalar(get(g, "type")) == "fallback" && px[0] != "REJECT" && px[0] != "REJECT-DROP" {
+		return ""
+	}
+	if a.direct[px[0]] {
+		return "DIRECT"
 	}
 	switch px[0] {
 	case "DIRECT":
@@ -680,7 +861,7 @@ func (a *adoptCtx) defaultMember(name string, depth int) string {
 // reachesSelf reports a group that (transitively) uses a self-hosted provider.
 func (a *adoptCtx) reachesSelf(name string, seen map[string]bool) bool {
 	g := a.groups[name]
-	if g == nil || seen[name] {
+	if g == nil || len(a.selfPPs) == 0 || seen[name] {
 		return false
 	}
 	seen[name] = true
@@ -715,7 +896,7 @@ func (a *adoptCtx) groupMap() {
 		case n == gNoMatch:
 			row.V4, row.Status = gNoMatch, "carry"
 		case a.reachesSelf(n, map[string]bool{}) && a.sh != nil && len(a.sh.nodes) > 0 && !a.selfBlocked():
-			row.V4 = poolGroupPrefix + "land"
+			row.V4 = poolGroupPrefix + a.sh.daily
 		case a.reachesSelf(n, map[string]bool{}):
 			row.Status, row.Reason = "drop", "self_hosted_nodes"
 			nd++
@@ -804,25 +985,11 @@ func valueClass(typ, v string) string {
 			return "private cidr/" + strconv.Itoa(p.Bits())
 		}
 		return "cidr/" + strconv.Itoa(p.Bits())
-	case "DST-PORT", "GEOSITE", "GEOIP", "PROCESS-NAME", "RULE-SET":
-		return v
 	}
 	return "value(len " + strconv.Itoa(len(v)) + ")"
 }
 
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
-
-// builtinEquivalent names the v4 built-in rule set that covers a source
-// provider (informational: the source set is still carried).
-func builtinEquivalent(name string) string {
-	for _, m := range [...][2]string{{"apple", "apple_domain"}, {"microsoft", "microsoft_domain"}, {"lan", "private_domain"},
-		{"reject", "ads_domain"}, {"ai", "openai_domain+anthropic_domain"}, {"cn", "cn_domain"}} {
-		if strings.HasPrefix(name, m[0]) {
-			return m[1]
-		}
-	}
-	return ""
-}
 
 func uniqueAdoptID(name, fallback string, used map[string]bool, max int) string {
 	var b strings.Builder

@@ -52,7 +52,135 @@ type health struct {
 	Failures int   `json:"failures,omitempty"`
 }
 
+// ControllerTable discards irrelevant controller data in the stdout copier.
+// Only compact, ordinary JSON fields are reduced. Escaped keys and unusual
+// formatting pass through unchanged. The normal status and JSON decoders
+// must still validate the result, and limits always apply to the wire size.
+type ControllerTable struct {
+	Index                                *compiler.ReviewIndex
+	Limit                                int
+	data                                 []byte
+	total, depth, start, row, key, entry int
+	quoted, escape, proxies, bad         bool
+}
+
+func (s *ControllerTable) Write(p []byte) (int, error) {
+	s.total += len(p)
+	if s.total > s.Limit || s.bad {
+		s.bad = true
+		return len(p), nil // drain the child without retaining a partial table
+	}
+	if s.Index == nil && len(s.data)+len(p) > cap(s.data) {
+		s.data = slices.Grow(s.data, max(len(p), min(cap(s.data), s.Limit-len(s.data))))
+	}
+	for _, c := range p {
+		s.data = append(s.data, c)
+		n := len(s.data)
+		if s.quoted {
+			if s.escape {
+				s.escape = false
+			} else if c == '\\' {
+				s.escape = true
+			} else if c == '"' {
+				s.quoted = false
+				if s.Index == nil && s.depth == 4 && s.start >= 3 && s.key < s.start && s.data[s.start-1] == ':' {
+					switch string(s.data[s.key : s.start-1]) {
+					case `"processPath"`, `"process"`, `"remoteDestination"`, `"specialRules"`, `"sniffHost"`, `"host"`, `"sourcePort"`:
+						if !json.Valid(s.data[s.start:]) {
+							s.bad = true
+							return len(p), nil
+						}
+						s.data = append(s.data[:s.start+1], '"')
+					}
+				}
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			s.quoted, s.start = true, n-1
+		case ':':
+			s.key = s.start
+		case '{', '[':
+			s.depth++
+			if s.Index != nil && s.depth == 2 {
+				s.proxies = bytes.Equal(bytes.TrimSpace(s.data), []byte(`{"proxies":{`))
+			}
+			if s.proxies && s.depth == 3 && c == '{' && n >= s.key+5 && s.data[n-2] == ':' && s.data[n-3] == '"' {
+				key := s.data[s.key+1 : n-3]
+				if !bytes.ContainsAny(key, "\\\"") && json.Valid(s.data[s.key:n-2]) && !s.keep(string(key)) {
+					s.row, s.entry = n, s.key
+				}
+			}
+		case '}', ']':
+			if s.row > 0 && s.depth == 3 {
+				value := s.data[s.row-1:]
+				if !json.Valid(value) {
+					s.bad = true
+					return len(p), nil
+				}
+				// Keep selector links. An
+				// ordinary unrelated leaf must not allocate history or stats.
+				if !bytes.Contains(value, []byte(`"now"`)) && !bytes.Contains(value, []byte(`"all"`)) {
+					s.data = s.data[:s.entry]
+					if bytes.HasSuffix(s.data, []byte(`"":{},`)) {
+						s.data = s.data[:s.entry-1]
+					} else {
+						s.data = append(s.data, `"":{}`...)
+					}
+				}
+				s.row = 0
+			}
+			s.depth--
+		}
+	}
+	return len(p), nil
+}
+
+func (s *ControllerTable) keep(name string) bool {
+	x := s.Index
+	if x.Nodes[name] != "" || x.Pools[name] != "" || x.Targets[name] != "" || x.Subscriptions[name] != "" || x.Paths[name] != nil {
+		return true
+	}
+	for _, front := range x.Fronts {
+		if name == front {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *ControllerTable) Bytes() []byte {
+	if s.bad {
+		return nil
+	}
+	// A filtered connection table must not qualify for a smaller
+	// sampler's read budget. Preserve its size class including status.
+	if s.Index == nil {
+		for _, n := range []int{32<<10 + 4, 1024 + 4} {
+			if s.total > n && len(s.data) <= n {
+				pad := n + 1 - len(s.data)
+				s.data = slices.Grow(s.data, pad)[:n+1]
+				copy(s.data[pad:], s.data)
+				for i := range pad {
+					s.data[i] = ' '
+				}
+			}
+		}
+	}
+	return s.data
+}
+
 func ReviewHealth(idx compiler.ReviewIndex, b []byte) map[string]any {
+	if len(b) > 4096 {
+		f := ControllerTable{Index: &idx, Limit: 2 << 20}
+		f.Write(b)
+		b = f.Bytes()
+	}
+	return FilteredHealth(idx, b)
+}
+
+func FilteredHealth(idx compiler.ReviewIndex, b []byte) map[string]any {
 	var body struct{ Proxies map[string]proxyStats }
 	if len(b) > 2<<20 || json.Unmarshal(b, &body) != nil || len(body.Proxies) == 0 {
 		return nil

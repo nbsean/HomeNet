@@ -59,6 +59,10 @@ func controllerEndpoints(cfg string) (policy.Endpoints, bool) {
 // Only the fixed connections/rules pair shares a curl process and one local
 // connection. Keep credentials on stdin and request status per response.
 func controllerRequest(ctx context.Context, ep *policy.Endpoints, path string, pair, unpin bool) []byte {
+	return requestTable(ctx, ep, path, pair, unpin, nil)
+}
+
+func requestTable(ctx context.Context, ep *policy.Endpoints, path string, pair, unpin bool, index *compiler.ReviewIndex) []byte {
 	head := ep.ControllerHeader()
 	host := ep.CtrlConnectHost
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
@@ -67,6 +71,7 @@ func controllerRequest(ctx context.Context, ep *policy.Endpoints, path string, p
 	args := []string{"-q", "-s", "--connect-timeout", "2", "--max-time", "5",
 		"--noproxy", "*", "--header", "@-", "--write-out", "\n%{http_code}"}
 	serviceSample := path == "service-sample"
+	stream := index != nil && path == "/proxies" || path == "/connections" || strings.HasPrefix(path, "front-")
 	var limit string
 	switch path {
 	case "front-burst":
@@ -117,6 +122,15 @@ func controllerRequest(ctx context.Context, ep *policy.Endpoints, path string, p
 		args = append(args, "--write-out", "\n%{http_code}\x1e", "--", base+"/connections", base+"/rules")
 	} else {
 		args = append(args, "--", base+path)
+	}
+	if stream && limit != "" && !pair {
+		n, _ := strconv.Atoi(limit)
+		f := runtime.ControllerTable{Limit: n + 4, Index: index}
+		rc, err := (platform.ExecRunner{}).RunTo(ctx, "curl", args, []byte(head), &f)
+		if rc != 0 || err != nil || ctx.Err() != nil {
+			return nil
+		}
+		return f.Bytes()
 	}
 	out, _, rc, e := platform.ExecRunner{}.Run(ctx, "curl", args, []byte(head))
 	if serviceSample && rc == 63 { // curl file size exceeded, never retain a partial body

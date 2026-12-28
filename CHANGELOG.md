@@ -1,5 +1,25 @@
 # HomeNet · 更新记录 / Changelog
 
+## 1.0.0-rc.3
+
+- 通用接管根据规则和代理组关系还原业务分流与服务出口，支持可等价重建的直出、中转混合拓扑和 Smart 策略。预览列出已吸收的规则、保留的专属规则、优先级冲突与手动补配项。展开表超限默认阻断，适用时可二次确认按默认分流纯净接管。
+- 新接管采用短语义 ID 与简洁的机场风显示名，保留地区和运营商等辨识信息，清除倍率、叠加图标与重复前缀。已有配置和手动固定保持原名。
+- 断网检测将短时波动与已确认故障分开，按路径和切换代复核，避免旧连接干扰新判断。诊断按原因汇总，双栈状态仅供观察，不自动换族或解除手动固定。
+- 减少接管、控制器响应和预检的内存开销。同稿仅在生效配置、内核和依赖摘要一致且验证未过期时复用，缺少缓存会说明原因并完整重检。预检每 100 毫秒检查内存压力，取消时回收 Linux 预检进程组。
+- UPX 与标准内核共用准入条件。部分 ARM64 压缩内核单次启动即占约 60 MiB，运行期间难以回收。等待或触发内存保护时会提示低内存设备在 OpenClash 中换用功能匹配的标准未压缩内核。详见[排障指南](docs/troubleshooting.md)。
+- 修复 OpenWrt 和 LuCI 模式下启动时探测 REST 接口产生的 404。独立部署请同步升级 `homenet-serve` 和 Web 文件。
+- 安装后的 Web 文件硬限调整为 472 KiB。主程序和压缩核心包上限分别调整为 7 MiB 和 3 MiB，保留余量告警。
+
+### English
+
+- Import previews show business and service routes, absorbed and retained rules, priority conflicts and manual steps. Compatible mixed relay and Smart groups are supported. Discarding oversized rule tables requires a second confirmation.
+- New imports use short IDs and cleaner labels that retain region and provider details. Existing names and manual pins stay intact.
+- Outage detection separates transient stalls from confirmed failures by path and switch generation. Diagnostics group failures by cause. Dual-stack observations never trigger automatic address-family changes.
+- Import and controller processing use less memory. A recent static check can be reused only while the active configuration, core and dependencies still match. Missing caches trigger a full check. Pressure checks run every 100 ms and cancellation cleans up the Linux precheck process group.
+- UPX no longer adds a separate admission threshold. Some packed ARM64 cores use about 60 MiB at startup. On low-memory devices, use a compatible uncompressed core in OpenClash if checks repeatedly wait or stop.
+- Fixed the startup 404 in OpenWrt and LuCI RPC mode. Standalone users should update `homenet-serve` and the Web files together.
+- The installed Web limit is 472 KiB. Core binaries and compressed core packages are capped at 7 MiB and 3 MiB respectively. Headroom warnings remain enabled.
+
 ## 1.0.0-rc.2
 
 - 首次公开预发布，支持 OpenWrt 23.05 和 24.10 的 `opkg`。请按[安装指南](docs/getting-started.md)指定 `--version v1.0.0-rc.2`。rc.1 仅保留源码标签，未发布附件。

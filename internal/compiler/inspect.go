@@ -16,6 +16,7 @@ import (
 type CacheReader func(file string) []byte
 
 type RuleOverlap struct {
+	Layer     uint8  `json:"layer,omitempty"`
 	Reordered bool   `json:"reordered,omitempty"`
 	DNS       bool   `json:"dns_conflict,omitempty"`
 	Peer      int    `json:"peer"` // one based, zero for a built-in
@@ -36,6 +37,7 @@ type RuleFinding struct {
 	Misses  uint64        `json:"misses,omitempty"`
 }
 type inspectionRow struct {
+	layer                 uint8
 	business              *business.Plan
 	prefix                bool
 	provider              *business.Plan
@@ -66,7 +68,7 @@ func inspectRows(doc map[string]any) ([]inspectionRow, map[string]bool) {
 	var rows []inspectionRow
 	defaults := serviceBindings(doc)
 	for _, t := range tagged[2:] {
-		row := inspectionRow{text: t.text, target: ruleTarget(t.text), ordered: p.orderedRules()}
+		row := inspectionRow{layer: layerRank[t.seg], text: t.text, target: ruleTarget(t.text), ordered: p.orderedRules()}
 		if row.ordered {
 			row.dns = p.dnsVia[t.text]
 		}
@@ -395,7 +397,7 @@ func inspect(ctx context.Context, doc map[string]any, low bool, read CacheReader
 					first.Limited, partial = true, true
 				}
 			}
-			o.Matches = []RuleOverlap{{Peer: prev.id, Earlier: true, Full: true, Target: inspectTarget(r.target), DNS: diff}}
+			o.Matches = []RuleOverlap{{Layer: prev.layer, Peer: prev.id, Earlier: true, Full: true, Target: inspectTarget(r.target), DNS: diff}}
 			continue
 		}
 		seen[r.text] = j + 1
@@ -477,7 +479,7 @@ func inspect(ctx context.Context, doc map[string]any, low bool, read CacheReader
 				continue
 			}
 			diff := a.dns != "" && r.dns != "" && a.dns != r.dns
-			o.Matches = append(o.Matches, RuleOverlap{Peer: r.id, Service: r.service, Target: inspectTarget(r.target), Count: count, Full: full, Earlier: j < i, DNS: diff})
+			o.Matches = append(o.Matches, RuleOverlap{Layer: r.layer, Peer: r.id, Service: r.service, Target: inspectTarget(r.target), Count: count, Full: full, Earlier: j < i, DNS: diff})
 			if a.target != r.target || diff {
 				o.Kind = "conflict"
 			} else if o.Kind != "conflict" {
@@ -598,7 +600,7 @@ func inspectPrefixes(rows []inspectionRow, out []RuleFinding) {
 				o.Limited = true
 				continue
 			}
-			o.Matches = append(o.Matches, RuleOverlap{Peer: x.id, Target: inspectTarget(x.target), Earlier: b.i < a.i, Count: 1})
+			o.Matches = append(o.Matches, RuleOverlap{Layer: x.layer, Peer: x.id, Target: inspectTarget(x.target), Earlier: b.i < a.i, Count: 1})
 		}
 	}
 }

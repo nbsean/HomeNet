@@ -565,9 +565,20 @@ function homenet(method, p) {
     }
     case 'adopt_preview': /* redacted preview (synthetic) */
       if (!scn.caps) return null;
+      if(scn.expanded) {
+        const clean=p.clean===true, report=adoptReport();
+        report.rebuild={source:301,expanded:300,duplicates:0,dropped:0,absorbed:1,removed_sets:0,clean_available:true,clean,discarded:clean?300:0};
+        report.counts.custom_rules=0;
+        report.drops=clean?[]:[{severity:'blocker',code:'too_many_rules',count:300,id:'rules'}];
+        report.blockers=clean?0:1;
+        report.signoff=clean?['discard_expanded']:[];
+        if(clean)report.confirm='f6e5d4c3b2a1';
+        return env(method,{report});
+      }
       return env(method, { report: adoptReport() });
     case 'task_start_adopt':
       if (!scn.caps) return null;
+      if(scn.expanded && (p.clean!=='1'||p.confirm!=='f6e5d4c3b2a1'))return biz(method,'E_INVALID_PARAM');
       counts.adopt = (counts.adopt || 0) + 1;
       if (!/^[0-9a-f]{12}$/.test(String(p.confirm))) return biz(method, 'E_INVALID_PARAM');
       if (scn.expectWindow && p.confirm_window !== '1') return biz(method,'E_INVALID_PARAM');
@@ -724,7 +735,9 @@ const server = http.createServer(async (req, res) => {
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
   if ((rel !== 'static.bin' && !/^[a-z][a-z-]*\.(html|js|css)$/.test(rel)) || !fs.existsSync(path.join(WWW, rel))) { res.writeHead(404); return res.end('not found'); }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(rel)], 'Cache-Control': 'no-store' });
-  res.end(fs.readFileSync(path.join(WWW, rel)));
+  const data = fs.readFileSync(path.join(WWW, rel));
+  res.end(scn.routeB && rel === 'index.html'
+    ? data.toString().replace('<html ', '<html data-homenet-route="b" ') : data);
 });
 
 // The standalone entry point is also used for docs and contract tests.

@@ -26,6 +26,18 @@ read_attempts() {
 	return 1
 }
 
+# Early wakes only save time when the optional sampler can actually run.
+# Always leave regular and due checks to the worker's own memory guard.
+sample_ready() {
+	while read -r field kb unit _rest; do
+		if [ "$field" = MemAvailable: ]; then
+			[ "$unit" = kB ] && [ "$kb" -ge 32768 ] 2>/dev/null
+			return
+		fi
+	done 2>/dev/null < /proc/meminfo
+	return 1
+}
+
 wait_front() {
 	early=0
 	remaining=$1
@@ -50,6 +62,7 @@ wait_front() {
 			# Allow the core time to update health before that extra read.
 			if [ "$attempts" -gt "$baseline" ] 2>/dev/null ||
 				{ [ "$remaining" -le 7 ] && [ "$1" -eq 15 ] && [ "$reset" -ge "$((resets + 2))" ] 2>/dev/null; }; then
+				sample_ready || break
 				early=1
 				return
 			fi
@@ -60,6 +73,7 @@ wait_front() {
 				[ "$opened" -ge "$((starts + 6))" ] 2>/dev/null &&
 				read -r uptime _idle 2>/dev/null < /proc/uptime &&
 				[ "${uptime%%.*}" -ge "$burst_after" ] 2>/dev/null; then
+				sample_ready || break
 				burst_after=$((${uptime%%.*} + 45))
 				/usr/bin/homenet __media-burst
 				signal_rc=$?
@@ -75,6 +89,7 @@ wait_front() {
 				{ [ "$remaining" -le 7 ] && [ "$remaining" -ge 5 ] &&
 					{ [ "$hint" -gt 0 ] || [ "$opened" -ge "$((starts + 6))" ] 2>/dev/null; }; }
 			}; then
+				sample_ready || break
 				if [ "$hint" = 0 ]; then hint=3; fi
 				hint=$((hint - 1))
 				/usr/bin/homenet __media-hint
@@ -85,6 +100,7 @@ wait_front() {
 			# Short requests may close before a connection sample. Only a
 			# local read is due. No new probe follows from the counter.
 			if [ "$2" = 22 ] && [ "$remaining" -le 7 ] && [ "$opened" -ge "$((starts + 6))" ] 2>/dev/null; then
+				sample_ready || break
 				early=5
 				return
 			fi
@@ -230,8 +246,13 @@ if [ "$1" = monitor ]; then
 					case "$early" in
 						2|3|4|5)
 							if [ "$rc" = 22 ]; then
-								early=$((early - 1))
-								sleep 8
+								if sample_ready; then
+									early=$((early - 1))
+									sleep 8
+								else
+									early=0
+									sleep "$interval"
+								fi
 							elif [ "$rc" = 23 ]; then
 								# On a memory drop, carry the activity signal,
 								# never the full-check schedule.

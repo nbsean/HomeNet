@@ -174,6 +174,10 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// Mark only the served document. The shared files on disk stay on /ubus.
+	if name == "index.html" {
+		b = bytes.Replace(b, []byte("<html "), []byte(`<html data-homenet-route="b" `), 1)
+	}
 	w.Header().Set("Content-Type", ct)
 	w.Write(b)
 }

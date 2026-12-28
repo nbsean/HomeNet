@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"runtime/debug"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
@@ -20,7 +19,7 @@ import (
 // (ruling C.6). The business closures that call txn are assembled here, in
 // the runner process only.
 func taskRunMain(args []string) int {
-	debug.SetMemoryLimit(64 << 20)
+	processMemory(64 << 20)
 	platform.SetUmask077()
 	// T-C V2-5: `__task-run <id> --pat-fd=4` carries a one-time secret on
 	// fd 4 (fd 3 stays task.lock, checked by AdoptLockFD in task.Run). The
@@ -237,7 +236,7 @@ func adoptAction(params map[string]string) task.Action {
 			retry := params["retry"]
 			e.Retry = &retry
 		}
-		rc := runAdopt(ctx, e, params["confirm"])
+		rc := runAdopt(ctx, e, params["confirm"], params["clean"] == "1")
 		res := task.Result{ExitCode: rc, ResultCode: resultCode(rc), Reason: e.AdoptReason(), GenerationID: e.GenerationOut}
 		if e.Stale {
 			res.ResultCode = "E_STALE"

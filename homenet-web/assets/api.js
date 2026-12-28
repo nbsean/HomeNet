@@ -229,18 +229,9 @@
     };
   }
 
-  /* Route detection: homenet-serve answers api/v1/health with route "b";
-     uhttpd (Route A) has no such path. */
-  async function detectRoute(fetchImpl) {
-    const f = fetchImpl || ((u, i) => g.fetch(u, i));
-    try {
-      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-      const tm = ctl ? setTimeout(() => ctl.abort(), 1500) : null;
-      const res = await f('api/v1/health', { cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined });
-      if (tm) clearTimeout(tm);
-      const j = res.ok ? await res.json() : null;
-      return j && j.ok === true && j.route === 'b' ? 'b' : 'a';
-    } catch (_) { return 'a'; }
+  // Only homenet-serve marks its HTML response. Keep the endpoint fixed.
+  function detectRoute() {
+    return g.document?.documentElement?.getAttribute('data-homenet-route') === 'b' ? 'b' : 'a';
   }
 
   /* ------------------------------------------------------------------

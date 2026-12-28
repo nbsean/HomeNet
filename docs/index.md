@@ -36,7 +36,7 @@ features:
 
 <!-- release:version -->
 
-**文档版本 v1.0.0-rc.2** · [功能版本](./homenet-web.md#feature-versions)
+**文档版本 v1.0.0-rc.3** · [功能版本](./homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 

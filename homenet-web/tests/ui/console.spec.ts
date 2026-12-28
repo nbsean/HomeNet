@@ -2010,12 +2010,12 @@ test('B3 maintenance: nezha + credentials cards and modal fit at 1440x900 / 390x
 /* homenet-serve REST and SSE */
 const ROUTE_B_TOKEN = 'qa' + '0'.repeat(62);
 
-test('B4 route B: detected via api/v1/health; token login; REST calls; task streamed over SSE; never /ubus; no storage', async ({ page }) => {
+test('B4 route B: marked document; token login; REST calls; task streamed over SSE; never /ubus; no storage', async ({ page }) => {
   await reset(page, { routeB: true });
   const ubus: string[] = [];
   const rest: string[] = [];
   page.on('request', (r: Request) => {
-    if (r.url().endsWith('/ubus')) ubus.push(r.url());
+    if (r.url().endsWith('/ubus') || r.url().includes('/api/v1/health')) ubus.push(r.url());
     if (r.url().includes('/api/v1/call/')) {
       rest.push(r.url().split('/api/v1/call/')[1] + ' ' + (r.headers()['authorization'] || '').slice(0, 9) + (r.headers()['authorization'] === 'Bearer ' + ROUTE_B_TOKEN ? 'OK' : 'BAD'));
       expect(r.url()).not.toContain(ROUTE_B_TOKEN);
@@ -2046,9 +2046,12 @@ test('B4 route B: detected via api/v1/health; token login; REST calls; task stre
   expect(await page.content()).not.toContain(ROUTE_B_TOKEN);
 });
 
-test('B4 route A unchanged: no api/v1 health -> /ubus login with user + password', async ({ page }) => {
+test('B4 route A: /ubus login with user + password without probing REST', async ({ page }) => {
+  const rest: string[] = [];
+  page.on('request', r => { if (r.url().includes('/api/v1/')) rest.push(r.url()); });
   await login(page);
   await expect(page.locator('#viewHost .stack')).toBeVisible();
+  expect(rest).toEqual([]);
   expect(((await state(page)).counts as any).rest).toBeUndefined();
 });
 /* Language switching */
@@ -2337,7 +2340,10 @@ test('a failed recovery shows the settled-health reason, not a generic toast', a
 /* Embedded LuCI 2 and console entry */
 const HOST_SID = '0123456789abcdef0123456789abcdef';
 test('embedded in LuCI 2 it uses the host session and ubus path, no login, no logout', async ({ page }) => {
-  await reset(page, { hostSession: HOST_SID });
+  // Even a marked frame must defer to its LuCI host.
+  await reset(page, { hostSession: HOST_SID, routeB: true });
+  const rest: string[] = [];
+  page.on('request', r => { if (r.url().includes('/api/v1/')) rest.push(r.url()); });
   await page.goto('/__luci2-host.html');
   const f = page.frameLocator('#hn');
   await expect(f.locator('#viewHost .stack')).toBeVisible();
@@ -2347,6 +2353,7 @@ test('embedded in LuCI 2 it uses the host session and ubus path, no login, no lo
   const st = await state(page);
   expect(st.counts.login || 0).toBe(0);
   expect(st.counts.ubusSlash || 0).toBeGreaterThan(0);
+  expect(rest).toEqual([]);
   const html = await page.frame({ url: /index\.html/ })!.content();
   expect(html).not.toContain(HOST_SID);
 });
@@ -2743,6 +2750,27 @@ test('onboarding: self-hosted only keeps the preset and confirms a fresh pair af
     expect(p.initial.self_pools[0].members).toEqual([p.initial.self_nodes[0].id]);
   }
   expect(sent.filter(x=>['secret_set','intent_set','task_start_apply'].includes(x.m))).toHaveLength(0);
+});
+
+for (const lang of ['zh','en']) test('onboarding: clean import requires a fresh signature in '+lang, async ({page})=>{
+  await page.setViewportSize({width:lang==='en'?320:1440,height:820});
+  await reset(page,{caps:true,unmanaged:true,expanded:true,expectWindow:true});
+  await login(page);
+  if(lang==='en')await preference(page,'#selLang',lang);
+  await page.click('#btnOnbAdopt');
+  await expect(page.locator('#adoptClean')).not.toBeChecked();
+  await page.check('#adoptWin');
+  await expect(page.locator('#adoptGo')).toBeDisabled();
+  await page.check('#adoptClean');
+  const loss=page.locator('.adopt-sign');
+  await expect(loss).toContainText(lang==='en'?'discard':'舍弃');
+  await expect(page.locator('#adoptClean')).toBeChecked();
+  await expect(page.locator('#adoptWin')).not.toBeChecked();
+  await page.check('#adoptWin');
+  await expect(page.locator('#adoptGo')).toBeDisabled();
+  await loss.locator('input').check();
+  await page.click('#adoptGo');
+  await expect.poll(async()=> (await (await page.request.get('/__ctl/state')).json()).adoptConfirm).toBe('f6e5d4c3b2a1');
 });
 
 test('onboarding: adoption preview shows hashes only; every sign-off + window gates the start', async ({ page }) => {

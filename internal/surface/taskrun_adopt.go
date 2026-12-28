@@ -24,7 +24,7 @@ func adoptRequest() (txn.AdoptReq, string) {
 }
 
 // runAdopt runs the adoption (confirm set) or the restore (confirm "").
-func runAdopt(ctx context.Context, e *txn.Engine, confirm string) int {
+func runAdopt(ctx context.Context, e *txn.Engine, confirm string, clean bool) int {
 	if confirm == "" {
 		return e.AdoptRestore(ctx)
 	}
@@ -33,7 +33,7 @@ func runAdopt(ctx context.Context, e *txn.Engine, confirm string) int {
 		e.Err("无法读取当前 OpenClash 配置（" + code + "），未做任何修改")
 		return 1
 	}
-	req.Confirm = confirm
+	req.Confirm, req.Input.Clean = confirm, clean
 	return e.Adopt(ctx, req)
 }
 
@@ -42,7 +42,7 @@ func cliAdoptRun(c *cli, confirm string, window bool) int {
 	e := c.newEngine()
 	defer e.Close()
 	e.WindowConfirmed = window
-	rc := runAdopt(context.Background(), e, confirm)
+	rc := runAdopt(context.Background(), e, confirm, false)
 	if r := e.AdoptReason(); r != "" {
 		c.log("adopt_reason: " + r)
 	}

@@ -61,6 +61,9 @@ class TestInstalledSize(unittest.TestCase):
     def test_access_package_size(self) -> None:
         self.check_package(ACCESS, "x86_64")
 
+    def test_core_package_size(self) -> None:
+        self.check_package(SCRIPTS[0], "x86_64", str(Path(ROOT, "LICENSE")))
+
     def check_package(self, rel: str, *args: str) -> None:
         if not shutil.which("sh") or not shutil.which("tar") or not shutil.which("gzip"):
             self.skipTest("sh, tar and gzip are required")
@@ -74,6 +77,10 @@ class TestInstalledSize(unittest.TestCase):
             self.assertEqual(len(ipk), 1)
             with tarfile.open(os.path.join(out, ipk[0]), "r:gz") as outer:
                 control_gz, data_gz = _member(outer, "control.tar.gz"), _member(outer, "data.tar.gz")
+            if rel == SCRIPTS[0]:
+                self.assertEqual(data_gz[:8], b"\x1f\x8b\x08\x00" + bytes(4))
+                with tarfile.open(fileobj=io.BytesIO(data_gz), mode="r:gz") as data:
+                    self.assertEqual(_member(data, "usr/bin/homenet"), Path(args[1]).read_bytes())
             with tarfile.open(fileobj=io.BytesIO(control_gz), mode="r:gz") as ctl:
                 control = _member(ctl, "control").decode("utf-8")
             size = len(gzip.decompress(data_gz))

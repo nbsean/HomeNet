@@ -186,7 +186,7 @@ func (h *accessWorker) execute(revision string) string {
 func accessInstallAction(revision string) task.Action {
 	return func(ctx context.Context, log io.Writer) task.Result {
 		// Keep the original rpcd installer memory target in the detached runner.
-		debug.SetMemoryLimit(24 << 20)
+		debug.SetMemoryLimit(min(24<<20, debug.SetMemoryLimit(-1)))
 		h := accessWorker{accessHost: newAccessHost(), proxy: accessProxy, log: log}
 		h.ctx = ctx
 		if reason := h.execute(revision); reason != "" {

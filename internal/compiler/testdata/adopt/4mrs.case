@@ -1,0 +1,252 @@
+mixed-port: 7890
+mode: rule
+proxy-providers:
+  provider1:
+    type: http
+    url: https://source1.invalid/sub
+    path: ./proxy_provider/provider1.yaml
+    interval: 86400
+    health-check: {enable: true, url: "https://probe.invalid/check", interval: 300}
+    override:
+      additional-prefix: "[provider1]"
+  provider2:
+    type: http
+    url: https://source2.invalid/sub
+    path: ./proxy_provider/provider2.yaml
+    interval: 86400
+    health-check: {enable: true, url: "https://probe.invalid/check", interval: 300}
+    override:
+      additional-prefix: "[provider2]"
+proxies:
+  - name: 直连
+    type: direct
+    udp: true
+proxy-groups:
+  - name: 默认
+    type: select
+    proxies: [自动选择,直连,香港,台湾,日本,新加坡,美国,其它地区,全部节点]
+  - name: Google
+    type: select
+    proxies: [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: Telegram
+    type: select
+    proxies: [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: Twitter
+    type: select
+    proxies: [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: 哔哩哔哩
+    type: select
+    proxies: [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: 巴哈姆特
+    type: select
+    proxies: [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: YouTube
+    type: select
+    proxies: [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: NETFLIX
+    type: select
+    proxies: [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: Spotify
+    type: select
+    proxies:  [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: Github
+    type: select
+    proxies:  [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: 国内
+    type: select
+    proxies:  [直连,默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择]
+  - name: 其他
+    type: select
+    proxies:  [默认,香港,台湾,日本,新加坡,美国,其它地区,全部节点,自动选择,直连]
+  - name: 香港
+    type: select
+    include-all: true
+    exclude-type: direct
+    filter: "(?i)港|hk|hongkong|hong kong"
+  - name: 台湾
+    type: select
+    include-all: true
+    exclude-type: direct
+    filter: "(?i)台|tw|taiwan"
+  - name: 日本
+    type: select
+    include-all: true
+    exclude-type: direct
+    filter: "(?i)日|jp|japan"
+  - name: 美国
+    type: select
+    include-all: true
+    exclude-type: direct
+    filter: "(?i)美|us|unitedstates|united states"
+  - name: 新加坡
+    type: select
+    include-all: true
+    exclude-type: direct
+    filter: "(?i)(新|sg|singapore)"
+  - name: 其它地区
+    type: select
+    include-all: true
+    exclude-type: direct
+    filter: "(?i)^(?!.*(?:🇭🇰|🇯🇵|🇺🇸|🇸🇬|🇨🇳|港|hk|hongkong|台|tw|taiwan|日|jp|japan|新|sg|singapore|美|us|unitedstates)).*"
+  - name: 全部节点
+    type: select
+    include-all: true
+    exclude-type: direct
+  - name: 自动选择
+    type: url-test
+    include-all: true
+    exclude-type: direct
+    tolerance: 10
+rules:
+  - RULE-SET,AdvertisingLite,REJECT
+  - RULE-SET,private_ip,直连,no-resolve
+  - RULE-SET,github_domain,Github
+  - RULE-SET,twitter_domain,Twitter
+  - RULE-SET,youtube_domain,YouTube
+  - RULE-SET,google_domain,Google
+  - RULE-SET,telegram_domain,Telegram
+  - RULE-SET,netflix_domain,NETFLIX
+  - RULE-SET,bilibili_domain,哔哩哔哩
+  - RULE-SET,bahamut_domain,巴哈姆特
+  - RULE-SET,spotify_domain,Spotify
+  - RULE-SET,cn_domain,国内
+  - RULE-SET,geolocation-!cn,其他
+  - RULE-SET,google_ip,Google
+  - RULE-SET,netflix_ip,NETFLIX
+  - RULE-SET,telegram_ip,Telegram
+  - RULE-SET,twitter_ip,Twitter
+  - RULE-SET,cn_ip,国内
+  - MATCH,其他
+rule-providers:
+  AdvertisingLite:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://rules.invalid/AdvertisingLite.yaml
+    interval: 86400
+  private_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/private_domain.mrs
+    interval: 86400
+  cn_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/cn_domain.mrs
+    interval: 86400
+  biliintl_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/biliintl_domain.mrs
+    interval: 86400
+  ehentai_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/ehentai_domain.mrs
+    interval: 86400
+  github_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/github_domain.mrs
+    interval: 86400
+  twitter_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/twitter_domain.mrs
+    interval: 86400
+  youtube_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/youtube_domain.mrs
+    interval: 86400
+  google_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/google_domain.mrs
+    interval: 86400
+  telegram_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/telegram_domain.mrs
+    interval: 86400
+  netflix_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/netflix_domain.mrs
+    interval: 86400
+  bilibili_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/bilibili_domain.mrs
+    interval: 86400
+  bahamut_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/bahamut_domain.mrs
+    interval: 86400
+  spotify_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/spotify_domain.mrs
+    interval: 86400
+  pixiv_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/pixiv_domain.mrs
+    interval: 86400
+  geolocation-!cn:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.invalid/geolocation-!cn.mrs
+    interval: 86400
+  private_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/private_ip.mrs
+    interval: 86400
+  cn_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/cn_ip.mrs
+    interval: 86400
+  google_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/google_ip.mrs
+    interval: 86400
+  netflix_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/netflix_ip.mrs
+    interval: 86400
+  twitter_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/twitter_ip.mrs
+    interval: 86400
+  telegram_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.invalid/telegram_ip.mrs
+    interval: 86400

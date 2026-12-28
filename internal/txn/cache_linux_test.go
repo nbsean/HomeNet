@@ -22,11 +22,18 @@ func TestPrecheckReleaseBeforeWaiting(t *testing.T) {
 		lowReads, releases, seconds int
 		ok                          bool
 	}{
-		{0, 0, 0, true}, {1, 1, 0, true}, {3, 1, 6, true}, {100, 1, 135, false},
+		{0, 0, 0, true}, {1, 1, 0, true}, {3, 1, 2, true}, {7, 1, 6, true}, {150, 1, 135, false},
 	} {
 		reads, releases, seconds := 0, 0, 0
 		e := Engine{Log: func(string) {}, Warn: func(string) {}, Sleep: func(_ context.Context, n int) { seconds += n }}
-		ok := e.waitForHeadroom(context.Background(), func() bool { reads++; return reads <= tc.lowReads }, func() { releases++ })
+		budget := 135
+		ok := e.waitForHeadroom(context.Background(), func() (memorySample, bool) {
+			reads++
+			if reads <= tc.lowReads {
+				return memorySample{}, true
+			}
+			return memorySample{available: 40 << 10}, true
+		}, func() { releases++ }, &budget)
 		if ok != tc.ok || seconds != tc.seconds || releases != tc.releases {
 			t.Fatalf("%+v: got %t %d %d", tc, ok, seconds, releases)
 		}
@@ -34,7 +41,7 @@ func TestPrecheckReleaseBeforeWaiting(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	e := Engine{}
-	if e.waitForHeadroom(ctx, func() bool { return false }, func() { t.Fatal("released after cancellation") }) {
+	if e.waitForHeadroom(ctx, sampleMemory, func() { t.Fatal("released after cancellation") }, nil) {
 		t.Fatal("ignored cancellation")
 	}
 }
@@ -302,6 +309,16 @@ func TestColdProbeUsesHeavySlot(t *testing.T) {
 }
 
 func TestPressureDetailsAndBoundaries(t *testing.T) {
+	for _, counters := range []string{
+		"SwapFree: 0 kB\nSwapTotal: 0 kB",
+		"MemAvailable: 10000 kB\nSwapFree: 0 kB",
+		"MemAvailable: 10000 kB\nSwapTotal: 0 kB",
+		"MemAvailable: 10000 kB\nSwapFree: 1 kB\nSwapTotal: 0 kB",
+	} {
+		if _, ok := memoryCounters([]byte(counters)); ok {
+			t.Fatal("accepted incomplete or inconsistent counters")
+		}
+	}
 	for _, tc := range []struct {
 		info      string
 		low, stop bool

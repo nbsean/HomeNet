@@ -7,6 +7,7 @@ package txn
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,6 +82,38 @@ func TestSubUpdateOK(t *testing.T) {
 	}
 	if puts != 1 {
 		t.Fatalf("PUT calls %d: %v", puts, c.calls)
+	}
+}
+
+func TestSubUpdateDistinguishesControllerAndDisk(t *testing.T) {
+	for _, mode := range []string{"missing", "empty", "present"} {
+		t.Run(mode, func(t *testing.T) {
+			c := &subCtl{put: "204", nodes: 1}
+			e, log := subEngine(t, c, nil)
+			defer e.Close()
+			cache := filepath.Join(e.providerDir(), providerFile("s1"))
+			e.Ctl = func(method, path, data string) string {
+				if method == "PUT" && mode != "missing" {
+					var payload []byte
+					if mode == "present" {
+						payload = []byte("CANARY")
+					}
+					if os.MkdirAll(e.providerDir(), 0700) != nil || os.WriteFile(cache, payload, 0600) != nil {
+						t.Fatal("mock provider write failed")
+					}
+				}
+				return c.call(method, path, data)
+			}
+			code, st := e.SubUpdate(context.Background(), "s1")
+			if code != ExitOK || st.Result != RefreshOK || strings.Contains(log.text(), "未确认订阅缓存") != (mode != "present") ||
+				strings.Contains(log.text(), "s1") || strings.Contains(log.text(), "CANARY") {
+				t.Fatal("incorrect or unsanitized subscription cache diagnostic")
+			}
+			b, err := os.ReadFile(cache)
+			if mode == "missing" && !os.IsNotExist(err) || mode == "empty" && (err != nil || len(b) != 0) || mode == "present" && string(b) != "CANARY" {
+				t.Fatal("controller-owned bytes altered")
+			}
+		})
 	}
 }
 

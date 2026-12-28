@@ -30,11 +30,16 @@ func (e *Engine) publicEnv(ctx context.Context, md compiler.Mode) ([]byte, compi
 	if err != nil {
 		return nil, compiler.Env{}, false
 	}
-	probeCtx, stop := watchPrecheck(ctx, readPressure)
+	registered, finish := e.registerCheck(ctx)
+	defer finish()
+	probeCtx, stop := watchPrecheck(registered, readPressure)
 	env, err := runtime.CompileEnvProbe(probeCtx, e.runner(), runtime.SyncFeatureProbe(e.Env.CoreBin, true), md, e.Env.CoreBin, true, nil)
 	failed := err != nil || probeCtx.Err() != nil
 	stop()
 	if failed {
+		if detail := e.pressureMessage(probeCtx); detail != "" {
+			e.Warn("内存余量不足，取消本次内核探测" + detail)
+		}
 		return nil, compiler.Env{}, false
 	}
 	return skel, env, true

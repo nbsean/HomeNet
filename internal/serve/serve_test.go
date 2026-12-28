@@ -187,6 +187,24 @@ func TestStaticAllowlistAndHeaders(t *testing.T) {
 	}
 }
 
+func TestConsoleRoute(t *testing.T) {
+	const marker = `data-homenet-route="b"`
+	index, err := os.ReadFile("../../homenet-web/www/index.html")
+	if err != nil || bytes.Contains(index, []byte(marker)) {
+		t.Fatal("expected an unmarked shared console", err)
+	}
+	_, ts := newTest(t, func(cfg *Config) {
+		cfg.WWW = "../../homenet-web/www"
+	})
+	for _, path := range []string{"/", "/index.html?route=a"} {
+		resp, body := req(t, "GET", ts.URL+path, "", "")
+		if resp.StatusCode != 200 || !strings.Contains(body, "<html "+marker+" ") ||
+			strings.Replace(body, marker+" ", "", 1) != string(index) {
+			t.Fatalf("expected only the route marker added to %s", path)
+		}
+	}
+}
+
 func TestStaticConsoleData(t *testing.T) {
 	const payload = "\x00\xff\r\n\x81\x00"
 	_, ts := newTest(t, func(cfg *Config) {

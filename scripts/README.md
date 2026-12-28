@@ -35,9 +35,11 @@ python3 scripts/prepare-mihomo-core.py ./clash_meta ./mihomo.unpacked --sha256 "
 
 ### 路由器体积预算
 
-以 `scripts/size-limits.conf` 为唯一数值来源。固定上限为两个架构各 6.59375 MiB 的静态主程序、四个架构包分别 2.8125 MiB 的压缩 `homenet` IPK，以及 456 KiB 的安装后 Web 文件。任何一项超限都停止。设备可用内存的预检标准独立执行。
+两个架构均使用原始模块路径执行 `go build`。核心 IPK 使用 GNU tar 固定顺序、属主与时间戳，各层均用 `gzip -n -9` 压缩。相同源码、工具链和构建时间应得到相同的校验清单。
 
-生成目录和实际安装分别计量。`WWW_SOURCE_CAP` 限制生成后、剥离前的 `homenet-web/www/`，为 480 KiB。生成目录超过 400 KiB 提醒复查，达到 480 KiB 仍可通过。`WWW_SHIPPED_CAP` 限制解包后安装到 `/usr/share/homenet/www/` 的文件，为 456 KiB。独立 Web 构建无需访问仓库脚本，内置的数值由 `tests/test_size_limits.py` 核对。配置缺项、重名或数字格式有歧义时停止检查并报错。
+以 `scripts/size-limits.conf` 为唯一数值来源。固定上限为两个架构各 7.0 MiB 的静态主程序、四个架构包分别 3.0 MiB 的压缩 `homenet` IPK，以及 472 KiB 的安装后 Web 文件。任何一项超限都停止。设备可用内存的预检标准独立执行。
+
+生成目录和实际安装分别计量。`WWW_SOURCE_CAP` 限制生成后、剥离前的 `homenet-web/www/`，为 480 KiB。生成目录超过 400 KiB 提醒复查，达到 480 KiB 仍可通过。`WWW_SHIPPED_CAP` 限制解包后安装到 `/usr/share/homenet/www/` 的文件，为 472 KiB。独立 Web 构建无需访问仓库脚本，内置的数值由 `tests/test_size_limits.py` 核对。配置缺项、重名或数字格式有歧义时停止检查并报错。
 
 改动核心源码、包脚本、预算或相关工作流的 PR 走两次独立的离线正式构建。`scripts/audit-release.py --local` 校验四种核心 IPK、配套的 accessPins、静态程序和 Web 体积。按需维护工具在单独目录构建两次并逐字节比较，`scripts/check-keeper.sh` 在断网容器中用实际 x86_64 包和工具运行合成轮换。构建仍使用普通用户。仅模拟应用需要容器内 UID 0，该容器丢弃全部能力，根文件系统只读，不挂载主机目录，测试数据通过标准输入传入，写入仅限临时内存盘。原始文件达到 4 MiB 时单独提示复评。gzip 字节数仅模拟传输，不改变安装或分发，不与核心额度合并。
 

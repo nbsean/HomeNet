@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	goruntime "runtime"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/intent"
@@ -22,24 +25,67 @@ import (
 // /usr/libexec/rpcd/homenet symlink.
 const rpcdPath = "/usr/libexec/rpcd/homenet"
 
+// A small cgroup can have a much larger /proc/meminfo than its own limit.
+// Ignore absent, unlimited or malformed values. Never raise a mode ceiling
+// or a stricter process limit, and don't export these settings to children.
+func processMemory(ceiling int64) {
+	if goruntime.GOOS == "linux" {
+		cfg := platform.Config{MeminfoPath: "/proc/meminfo"}
+		total, _, _ := cfg.Meminfo()
+		kib, _ := strconv.ParseInt(total, 10, 64)
+		if smallHost(kib, os.ReadFile) {
+			if os.Getenv("GOMAXPROCS") == "" {
+				goruntime.GOMAXPROCS(1)
+			}
+			if os.Getenv("GOGC") == "" {
+				debug.SetGCPercent(75)
+			}
+			if os.Getenv("GOMEMLIMIT") == "" {
+				ceiling = min(ceiling, 32<<20)
+			}
+		}
+	}
+	debug.SetMemoryLimit(min(ceiling, debug.SetMemoryLimit(-1)))
+}
+
+func smallHost(kib int64, read func(string) ([]byte, error)) bool {
+	if kib > 0 && kib <= 512<<10 {
+		return true
+	}
+	for _, path := range []string{"/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"} {
+		if b, err := read(path); err == nil {
+			n, _ := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+			return n > 0 && n <= 512<<20
+		}
+	}
+	return false
+}
+
+// Listing static method signatures has no workload to tune.
+func dispatchRPC(args []string) int {
+	if len(args) == 1 && args[0] == "list" {
+		debug.SetMemoryLimit(min(24<<20, debug.SetMemoryLimit(-1)))
+	} else {
+		processMemory(24 << 20)
+	}
+	return rpcdMain(args)
+}
+
 // Main dispatches on argv (blueprint §1.1, first match wins). It returns the
-// process exit code. Each mode sets its own memory limit exactly once
-// (ruling C.6): rpcd 24 MiB here; __task-run and the CLI 64 MiB in
-// their entry functions.
+// process exit code. Mode ceilings are 24 MiB for rpcd and 64 MiB for
+// __task-run and the CLI, with lower limits on small Linux hosts.
 func Main(args []string) int {
 	switch {
 	case len(args) > 0 && args[0] == rpcdPath:
-		debug.SetMemoryLimit(24 << 20)
-		return rpcdMain(args[1:])
+		return dispatchRPC(args[1:])
 	case len(args) > 1 && args[1] == "__rpcd":
-		debug.SetMemoryLimit(24 << 20)
-		return rpcdMain(args[2:])
+		return dispatchRPC(args[2:])
 	case len(args) == 2 && (args[1] == "__media-check" || args[1] == "__media-hint" || args[1] == "__media-burst"):
-		debug.SetMemoryLimit(24 << 20)
+		processMemory(24 << 20)
 		platform.SetUmask077()
 		return checkMedia(args[1])
 	case len(args) == 2 && args[1] == "__boot-relay":
-		debug.SetMemoryLimit(24 << 20)
+		processMemory(24 << 20)
 		platform.SetUmask077()
 		return bootRelay()
 	case len(args) == 2 && args[1] == "__cfg-recover":

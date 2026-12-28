@@ -15,7 +15,7 @@
 
 <!-- release:version -->
 
-**v1.0.0-rc.2** · [Feature availability](docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.3** · [Feature availability](docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -103,9 +103,9 @@ Download the prebuilt IPKs (with `sha256sums`) for your architecture from [GitHu
 ```sh
 # Check your router architecture first
 opkg print-architecture
-opkg install ./homenet_1.0.0-rc.2-1_aarch64_cortex-a53.ipk \
-  ./homenet-web_1.0.0-rc.2-1_all.ipk \
-  ./luci-app-homenet_1.0.0-rc.2-1_all.ipk
+opkg install ./homenet_1.0.0-rc.3-1_aarch64_cortex-a53.ipk \
+  ./homenet-web_1.0.0-rc.3-1_all.ipk \
+  ./luci-app-homenet_1.0.0-rc.3-1_all.ipk
 ```
 
 <!-- /release:install -->
@@ -113,7 +113,7 @@ opkg install ./homenet_1.0.0-rc.2-1_aarch64_cortex-a53.ipk \
 > [!TIP]
 > **Automatic selection.** Copy [install-openwrt.sh](scripts/install-openwrt.sh) from the matching source. It checks the architecture and `sha256sums`. Append `--dry-run` to preview package selection without verifying checksums or dependencies.
 > ```sh
-> sh install-openwrt.sh --version v1.0.0-rc.2
+> sh install-openwrt.sh --version v1.0.0-rc.3
 > ```
 
 The installer takes a release tag. For `v1.0.0-rc.2`, keep the `1.0.0-rc.2-1` filenames intact for `sha256sums` verification. The package metadata, `opkg` and the `homenet_version` status field all use `1.0.0~rc2-1`, which sorts before `1.0.0-1`. Intent schema v5 and the RPC contract have independent version numbers. If assets are unavailable, build from source and follow the [offline installation guide](docs/getting-started.md#独立备份和离线续装).

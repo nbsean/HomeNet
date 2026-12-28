@@ -14,8 +14,9 @@ HOOK = Path(__file__).resolve().parents[1] / "packaging/homenet/media.init"
 
 @unittest.skipUnless(shutil.which("sh"), "POSIX shell required")
 class MediaTimer(unittest.TestCase):
-    def ticks(self, statuses, header="AttemptFails", sequence="3 3 4", configured=True, slow=False, bursts=""):
+    def ticks(self, statuses, header="AttemptFails", sequence="3 3 4", configured=True, slow=False, bursts="", kb=40960):
         source = HOOK.read_text(encoding="utf8").replace("/proc/net/snmp", "snmp")
+        source = source.replace("/proc/meminfo", "meminfo")
         source = source.replace("/usr/bin/homenet __media-check", "worker")
         source = source.replace("/usr/bin/homenet __media-hint", "worker")
         source = source.replace("/etc/homenet/intent.json", "intent")
@@ -65,6 +66,7 @@ worker() {
 sample
 """
         with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "meminfo").write_text(f"MemAvailable: {kb} kB\n", encoding="utf8")
             data = '{"fast_recovery":true}' if configured else '{}'
             (Path(tmp) / "intent").write_text(data, encoding="utf8")
             result = subprocess.run(
@@ -73,6 +75,18 @@ sample
                 env=dict(bursts=bursts, slow=str(int(slow)), header=header, values=sequence, codes=statuses, PATH="/usr/bin:/bin"),
             )
             return list(map(int, result.stdout.split()))
+
+    def test_memory_before_optional_wake(self):
+        # 90 seconds of reset noise. Compare the same trace on either
+        # side of the exact 32 MiB gate. No lost regular or due work.
+        noise = " ".join(map(str, range(100)))
+        low = self.ticks("20 " * 6, sequence=noise, kb=32767)
+        self.assertEqual(low, list(range(0, 91, 15)))
+        normal = self.ticks("20 " * 11, sequence=noise, kb=32768)
+        self.assertEqual(normal, [0, 2, 17, 19, 34, 36, 51, 53, 68, 70, 85, 87])
+        for kb in (0, 24576, 32767, "bad"):
+            self.assertEqual(self.ticks("23", sequence="1@2 1@10", bursts="10", kb=kb), [0, 15])
+            self.assertEqual(self.ticks("30 30 10 12", kb=kb), [0, 0, 1, 4, 6])
 
     def test_overlapping_first_failures(self):
         # Only the second completed slow worker can cover the one-second

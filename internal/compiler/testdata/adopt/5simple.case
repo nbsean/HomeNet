@@ -1,0 +1,17 @@
+mixed-port: 7890
+mode: rule
+proxy-providers:
+  provider1:
+    type: http
+    url: https://source1.invalid/sub
+    path: ./proxy_provider/provider1.yaml
+    interval: 86400
+    health-check: {enable: true, url: "https://probe.invalid/check", interval: 300}
+proxy-groups:
+  - name: PROXY
+    type: select
+    use: [provider1]
+    proxies: [DIRECT]
+rules:
+  - DOMAIN-SUFFIX,local.invalid,DIRECT
+  - MATCH,PROXY

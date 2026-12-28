@@ -150,11 +150,12 @@ func compileModel(md Mode, skeleton []byte, env Env, audit *auditParse, files *p
 	if err != nil {
 		return Validated{}, &CompileError{[]Finding{{"render", sevFail, "config"}}}
 	}
-	if rf := recheckDNS(text, exp, m.rules, m.subRules, &m.dns, audit); hasFail(rf) {
+	stats, want, subs, dns := statsOf(m, rules), m.rules, m.subRules, m.dns
+	if rf := recheckDNS(text, exp, want, subs, &dns, audit); hasFail(rf) {
 		return Validated{}, &CompileError{rf}
 	}
 	return Validated{text: text, intentSHA256: md.IntentSHA256, secretsSHA256: md.SecretsSHA256,
-		findings: fs, stats: statsOf(m, rules), ok: files == nil}, nil
+		findings: fs, stats: stats, ok: files == nil}, nil
 }
 
 func personalList(doc map[string]any, st *vault.Store) string {

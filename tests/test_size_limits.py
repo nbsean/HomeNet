@@ -107,9 +107,9 @@ class TestSizeLimits(unittest.TestCase):
 
     def test_growth_and_hard_limits(self) -> None:
         caps = limits()
-        self.assertEqual(caps["GO_BIN_HARD"], 6914048)
-        self.assertEqual(caps["HOMENET_IPK_MAX"], 2949120)
-        self.assertEqual(caps["WWW_SHIPPED_CAP"], 466944)
+        self.assertEqual(caps["GO_BIN_HARD"], 7340032)
+        self.assertEqual(caps["HOMENET_IPK_MAX"], 3145728)
+        self.assertEqual(caps["WWW_SHIPPED_CAP"], 483328)
         self.assertEqual(caps["WWW_SOURCE_CAP"], 491520)
         self.assertEqual(caps["GO_BIN_WARN_AMD64"], 6291456)
         self.assertEqual(caps["WARN_FREE_BYTES"], 32768)

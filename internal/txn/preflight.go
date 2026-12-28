@@ -12,6 +12,7 @@ import (
 
 	"github.com/nbsean/HomeNet/internal/compiler"
 	"github.com/nbsean/HomeNet/internal/platform"
+	"github.com/nbsean/HomeNet/internal/policy"
 )
 
 func (e *Engine) nonRootRefused() bool {
@@ -53,108 +54,145 @@ func (e *Engine) corePrecheck(ctx context.Context, cfg string) bool {
 	if !isExecutable(e.Env.CoreBin) {
 		return true
 	}
-	var key string
-	var raw []byte
-	dir := e.Env.OpenClashDir
-	if strings.HasPrefix(cfg, compiler.PendingDir(e.v4Staging())+"/") {
-		var err error
-		raw, err = platform.ReadRegularFile(cfg, maxSeedBytes)
-		if err != nil {
-			return false
-		}
-		if e.adoptSeeds == nil {
-			key = e.inputKey(ctx, raw)
-		}
-		if e.reusePrecheck(raw, key) {
-			e.Log("已核对生效配置、内核、订阅和规则摘要，复用近期成功的静态预检")
-			return ctx.Err() == nil
-		}
-		cache := platform.JoinPath(compiler.PendingDir(e.v4Staging()), "precheck.sha256")
-		if err := os.Remove(cache); err != nil && !os.IsNotExist(err) {
-			return false
-		}
-		slot, lockErr := e.coreSlot(ctx)
-		if lockErr != nil {
-			e.Warn("规则检查占用资源，预检已暂停，请稍后重试")
-			return false
-		}
-		defer slot.Close()
-		if !e.waitPrecheckMemory(ctx) {
-			return false
-		}
-		tmp, err := e.precheckDir()
-		if err != nil {
-			return false
-		}
-		defer e.releaseTemp(tmp)
-		// A candidate using the same provider ID with a different URL
-		// must not validate against, or write through to, the old cache.
-		current := e.activeSources()
-		for name, key := range subscriptionSources(raw) {
-			if e.adoptSeeds != nil || current[name] != key {
-				if err := os.Remove(filepath.Join(tmp, "proxy_provider", name+".yaml")); err != nil && !os.IsNotExist(err) {
-					return false
-				}
-			}
-		}
-		if e.adoptSeeds != nil {
-			e.seedAdoptedCaches(e.adoptSeeds, platform.JoinPath(tmp, "proxy_provider"))
-		}
-		if !copyRuleCaches(e.Env.RuleDir, tmp, raw) {
-			e.Warn("无法安全复制候选配置的规则缓存，请检查文件类型和大小（合计不超过 16 MiB）")
-			return false
-		}
-		// Retire parsing and digest buffers before the packed core starts.
-		debug.FreeOSMemory()
-		dir = tmp
+	pending := compiler.PendingDir(e.v4Staging())
+	if !strings.HasPrefix(cfg, pending+"/") {
+		// Restore validates the installed file, without a private staging tree.
+		return e.executeCheck(ctx, cfg, e.Env.OpenClashDir, false, false)
 	}
-	if !e.executeCheck(ctx, cfg, dir, raw != nil, false) {
+	return e.checkCandidate(ctx, cfg, pending, sampleMemory)
+}
+
+func (e *Engine) checkCandidate(ctx context.Context, cfg, pending string, read func() (memorySample, bool)) bool {
+	raw, err := platform.ReadRegularFile(cfg, maxSeedBytes)
+	if err != nil {
 		return false
 	}
-	if key != "" && key == e.precheckKey(raw) {
-		_ = platform.WritePrivateFile(platform.JoinPath(compiler.PendingDir(e.v4Staging()), "precheck.sha256"), []byte(key))
+	var proof precheckProof
+	miss := e.inputKey(ctx, raw, &proof)
+	if miss != "" {
+		e.Log("precheck_miss=" + miss)
+	} else if e.reusePrecheck(raw, proof.key) {
+		e.Log("已核对生效配置、内核、订阅和规则摘要，复用近期成功的静态预检")
+		return ctx.Err() == nil
+	}
+	cache := platform.JoinPath(pending, "precheck.sha256")
+	if err := os.Remove(cache); err != nil && !os.IsNotExist(err) {
+		return false
+	}
+	slot, lockErr := e.coreSlot(ctx)
+	if lockErr != nil {
+		e.Warn("规则检查占用资源，预检已暂停，请稍后重试")
+		return false
+	}
+	defer slot.Close()
+	admit, cancel := context.WithTimeout(ctx, 135*time.Second)
+	defer cancel()
+	budget := 135
+	if !e.waitForHeadroom(admit, read, debug.FreeOSMemory, &budget) ||
+		!e.runCandidate(ctx, admit, cfg, raw, read, &budget, &proof) {
+		return false
+	}
+	if miss == "" {
+		digest, err := platform.RegularSHA256(cfg, maxSeedBytes)
+		switch {
+		case proof.key == "":
+			e.Log("precheck_skip=private_inputs")
+		case err != nil || digest != policy.SHA256Bytes(raw) || proof.key != e.precheckKey(raw):
+			e.Log("precheck_skip=inputs_changed")
+		case platform.WritePrivateFile(cache, []byte(proof.key)) != nil:
+			e.Log("precheck_skip=write_failed")
+		}
 	}
 	return true
 }
 
+// Release the private copies before rehashing the live inputs.
+func (e *Engine) runCandidate(ctx, admit context.Context, cfg string, raw []byte, read func() (memorySample, bool), budget *int, proof *precheckProof) bool {
+	tmp, err := e.precheckDir()
+	if err != nil {
+		return false
+	}
+	defer e.releaseTemp(tmp)
+	// A candidate using the same provider ID with a different URL
+	// must not validate against, or write through to, the old cache.
+	current := e.activeSources()
+	for name, key := range subscriptionSources(raw) {
+		if e.adoptSeeds != nil || current[name] != key {
+			if err := os.Remove(filepath.Join(tmp, "proxy_provider", name+".yaml")); err != nil && !os.IsNotExist(err) {
+				return false
+			}
+		}
+	}
+	if e.adoptSeeds != nil {
+		e.seedAdoptedCaches(e.adoptSeeds, platform.JoinPath(tmp, "proxy_provider"))
+	}
+	if !copyRuleCaches(e.Env.RuleDir, tmp, raw) {
+		e.Warn("无法安全复制候选配置的规则缓存，请检查文件类型和大小（合计不超过 16 MiB）")
+		return false
+	}
+	proof.verifyPrivate(tmp)
+	// Retire parsing and digest buffers before the packed core starts.
+	debug.FreeOSMemory()
+	if !e.waitForHeadroom(admit, read, nil, budget) || !e.executeCheck(ctx, cfg, tmp, true, false) {
+		return false
+	}
+	proof.verifyPrivate(tmp)
+	return true
+}
+
 func (e *Engine) executeCheck(ctx context.Context, cfg, dir string, guard, quiet bool) bool {
+	ctx, finish := e.registerCheck(ctx)
+	defer finish()
+	if ctx.Err() != nil {
+		return false
+	}
 	env := append(os.Environ(),
 		"GOGC="+platform.EnvOr("CORE_PRECHECK_GOGC", "10"),
 		"GOMEMLIMIT="+platform.EnvOr("CORE_PRECHECK_GOMEMLIMIT", "24MiB"),
 		"GOMAXPROCS="+platform.EnvOr("CORE_PRECHECK_GOMAXPROCS", "1"))
-	child := ctx
+	var child context.Context
 	if guard {
 		var stop context.CancelFunc
 		child, stop = watchPrecheck(ctx, readPressure)
 		defer stop()
 		if child.Err() != nil {
-			e.Warn("内存余量不足，停止预检" + pressureDetail(child))
+			if ctx.Err() == nil {
+				e.Warn("内存余量不足，停止预检" + e.pressureMessage(child))
+			}
 			return false
 		}
-	}
-	if guard {
 		e.Log("[precheck:core] 正在校验候选配置")
+	} else {
+		child = platform.WithPrecheckGroup(ctx)
 	}
 	start := time.Now()
 	runner := platform.ExecRunner{Env: env}
 	args := []string{"-d", dir, "-t", "-f", cfg}
+	var out, errb []byte
+	var ok bool
 	if quiet {
 		runner.Dir = dir
-		return runner.CheckQuiet(child, e.Env.CoreBin, args)
-	}
-	out, errb, code, err := runner.Run(child, e.Env.CoreBin, args, nil)
-	if guard {
-		e.Log("precheck_core_ms=" + strconv.FormatInt(time.Since(start).Milliseconds(), 10))
+		ok = runner.CheckQuiet(child, e.Env.CoreBin, args)
+	} else {
+		var code int
+		var err error
+		out, errb, code, err = runner.Run(child, e.Env.CoreBin, args, nil)
+		ok = err == nil && code == 0
+		if guard {
+			e.Log("precheck_core_ms=" + strconv.FormatInt(time.Since(start).Milliseconds(), 10))
+		}
 	}
 	if child.Err() != nil && ctx.Err() == nil {
-		e.Warn("内存余量下降，已停止候选预检，现有配置未变" + pressureDetail(child))
+		e.Warn("内存余量下降，已停止候选预检，现有配置未变" + e.pressureMessage(child))
 		return false
 	}
-	e.passthrough(out, errb)
-	if err != nil || code != 0 {
+	if ctx.Err() != nil {
 		return false
 	}
-	return true
+	if !quiet {
+		e.passthrough(out, errb)
+	}
+	return ok
 }
 
 // precheckDir creates the homenet-precheck.* dir through the engine temp
@@ -189,68 +227,72 @@ func (e *Engine) fillPrecheckDir(tmp string) {
 	}
 }
 
-// Leave headroom for the live core and precheck on swap-backed routers.
-// Never assume missing counters mean zero memory.
+// Public previews have their own, shorter context deadline.
 func (e *Engine) waitPrecheckMemory(ctx context.Context) bool {
-	return e.waitForHeadroom(ctx, func() bool {
-		info, err := os.ReadFile("/proc/meminfo")
-		return err == nil && lowPrecheckMemory(info)
-	}, debug.FreeOSMemory)
+	budget := 135
+	return e.waitForHeadroom(ctx, sampleMemory, debug.FreeOSMemory, &budget)
 }
 
-func (e *Engine) waitForHeadroom(ctx context.Context, low func() bool, release func()) bool {
-	if ctx.Err() != nil {
-		return false
-	}
-	if !low() {
-		return true
-	}
-	// Return the compiler's temporary heap once. Never purge system caches
-	// or signal the running core. Recheck the same threshold before spawning.
-	start := time.Now()
-	release()
-	defer func() { e.Log("precheck_wait_ms=" + strconv.FormatInt(time.Since(start).Milliseconds(), 10)) }()
-	// Permit one idle GC cycle in the running core. Leave 45 seconds
-	// of the 180 second sync deadline for compilation and the actual check.
-	const attempts = 45
-	for i := 0; i <= attempts; i++ {
-		if ctx.Err() != nil {
+// Both sides of the private copy spend the same 135-second allowance.
+// A reading within 4 MiB of either admission boundary needs a second
+// passing sample one second later. A low reading resets that evidence.
+func (e *Engine) waitForHeadroom(ctx context.Context, read func() (memorySample, bool), release func(), budget *int) bool {
+	var start time.Time
+	stable := false
+	for ctx.Err() == nil {
+		m, ok := read()
+		if !ok {
+			e.Warn("无法读取预检内存余量")
 			return false
 		}
-		if !low() {
-			return true
+		margin := m.margin()
+		if margin >= 0 && (stable || margin >= 4096) {
+			return ctx.Err() == nil
 		}
-		if i == 0 {
-			e.Warn("[precheck:wait] 可用内存与交换空间不足，等待内核回收（最多 135 秒）")
+		if start.IsZero() {
+			start = time.Now()
+			defer func() { e.Log("precheck_wait_ms=" + strconv.FormatInt(time.Since(start).Milliseconds(), 10)) }()
+			if margin < 0 && release != nil {
+				release()
+				continue
+			}
 		}
-		if i < attempts {
-			e.sleep(ctx, 3)
+		if *budget <= 0 {
+			e.Warn("内存余量仍不足，取消本次预检，保留现有配置。待运行内核释放内存后再重试" + m.Error())
+			return false
 		}
+		if *budget == 135 {
+			e.Warn("[precheck:wait] 等待内存余量稳定（合计最多 135 秒）" + e.packedHint())
+		}
+		stable = margin >= 0
+		*budget--
+		e.sleep(ctx, 1)
 	}
-	e.Warn("内存余量仍不足，取消本次预检，保留现有配置")
+	if !start.IsZero() && ctx.Err() == context.DeadlineExceeded {
+		e.Warn("等待内存余量恢复已到期，取消本次预检。请等运行内核释放内存后重试")
+	}
 	return false
 }
 
 type memorySample struct{ available, free, total int }
 
 func memoryCounters(info []byte) (memorySample, bool) {
-	var m memorySample
-	haveAvail, haveFree := false, false
+	m := memorySample{-1, -1, -1}
 	for len(info) > 0 {
 		var line []byte
 		line, info, _ = bytes.Cut(info, []byte("\n"))
 		var dst *int
-		switch {
-		case bytes.HasPrefix(line, []byte("MemAvailable:")):
+		name, v, _ := bytes.Cut(line, []byte(":"))
+		switch string(name) {
+		case "MemAvailable":
 			dst = &m.available
-		case bytes.HasPrefix(line, []byte("SwapFree:")):
+		case "SwapFree":
 			dst = &m.free
-		case bytes.HasPrefix(line, []byte("SwapTotal:")):
+		case "SwapTotal":
 			dst = &m.total
 		default:
 			continue
 		}
-		_, v, _ := bytes.Cut(line, []byte(":"))
 		v, ok := bytes.CutSuffix(bytes.TrimSpace(v), []byte("kB"))
 		if !ok {
 			continue
@@ -260,10 +302,8 @@ func memoryCounters(info []byte) (memorySample, bool) {
 			continue
 		}
 		*dst = x
-		haveAvail = haveAvail || dst == &m.available
-		haveFree = haveFree || dst == &m.free
 	}
-	return m, haveAvail && haveFree
+	return m, m.available >= 0 && m.free >= 0 && m.total >= m.free
 }
 
 func precheckPressure(info []byte) (bool, bool) {
@@ -274,6 +314,13 @@ func precheckPressure(info []byte) (bool, bool) {
 	return m.pressure()
 }
 
+func (m memorySample) margin() int {
+	if m.total <= 0 {
+		return m.available - 32*1024
+	}
+	return max(m.available-80*1024, m.available+m.free-min(148*1024, 56*1024+m.total/2))
+}
+
 func (m memorySample) pressure() (bool, bool) {
 	a, s, total := m.available, m.free, m.total
 	if total <= 0 {
@@ -281,9 +328,8 @@ func (m memorySample) pressure() (bool, bool) {
 	}
 	// Swap isn't equivalent to RAM on compressed devices. Reserve headroom
 	// before unpacking, then abort while a live core can still reclaim pages.
-	low := a < 80*1024 && a+s < min(148*1024, 56*1024+total/2)
 	critical := a < 32*1024 && s < min(48*1024, total/4) || a+s < min(64*1024, 16*1024+total/4)
-	return low, critical
+	return m.margin() < 0, critical
 }
 
 func lowPrecheckMemory(info []byte) bool {
@@ -302,21 +348,33 @@ func pressureDetail(ctx context.Context) string {
 	}
 	return ""
 }
-func readPressure() error {
+func (e *Engine) pressureMessage(ctx context.Context) string {
+	if detail := pressureDetail(ctx); detail != "" {
+		return detail + e.packedHint()
+	}
+	return ""
+}
+func sampleMemory() (memorySample, bool) {
 	info, err := os.ReadFile("/proc/meminfo")
 	if err != nil {
-		return nil
+		return memorySample{}, false
 	}
-	if m, ok := memoryCounters(info); ok {
-		if _, critical := m.pressure(); critical {
-			return m
-		}
+	return memoryCounters(info)
+}
+
+func readPressure() error {
+	m, ok := sampleMemory()
+	if !ok {
+		return os.ErrInvalid
+	}
+	if _, critical := m.pressure(); critical {
+		return m
 	}
 	return nil
 }
 
 func watchPrecheck(parent context.Context, critical func() error) (context.Context, context.CancelFunc) {
-	child, cancel := context.WithCancelCause(parent)
+	child, cancel := context.WithCancelCause(platform.WithPrecheckGroup(parent))
 	stop := func() { cancel(nil) }
 	if cause := critical(); cause != nil {
 		cancel(cause)
