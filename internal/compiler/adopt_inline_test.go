@@ -12,7 +12,7 @@ func inlineExample() string {
   b: {type: http, url: https://secondary.example/sub, proxy: DIRECT, exclude-filter: "(?i)Self-(Direct|Relay)-"}
   a: {type: http, url: https://primary.example/sub, proxy: DIRECT, exclude-filter: "(?i)Self-(Direct|Relay)-"}
 proxies:
-VMESS  - {name: US-5, type: vless, network: xhttp, server: 192.0.2.5, port: 443, uuid: 11111111-2222-4333-8444-555555555555, tls: true, udp: true, servername: private.example, client-fingerprint: chrome, fingerprint: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", xhttp-opts: {host: private.example, path: /demo}, dialer-proxy: common}
+VMESS  - {name: US-5, type: vless, network: xhttp, server: 192.0.2.5, port: 443, uuid: @UUID@, tls: true, udp: true, servername: private.example, client-fingerprint: chrome, fingerprint: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", xhttp-opts: {host: private.example, path: /demo}, dialer-proxy: common}
 proxy-groups:
   - {name: front-a, type: url-test, use: [a], tolerance: 100, uselightgbm: true}
   - {name: front-b, type: url-test, use: [b], tolerance: 100, uselightgbm: true}
@@ -34,9 +34,10 @@ rules:
 `
 	var nodes strings.Builder
 	for _, i := range []string{"1", "2", "3", "4"} {
-		nodes.WriteString(strings.ReplaceAll("  - {name: HK-#, type: vmess, network: http, server: 192.0.2.#, port: 80, uuid: 11111111-2222-4333-8444-555555555555, alterId: 0, cipher: auto, udp: true, http-opts: {method: GET, path: [/one]}, dialer-proxy: common}\n", "#", i))
+		nodes.WriteString(strings.ReplaceAll("  - {name: HK-#, type: vmess, network: http, server: 192.0.2.#, port: 80, uuid: @UUID@, alterId: 0, cipher: auto, udp: true, http-opts: {method: GET, path: [/one]}, dialer-proxy: common}\n", "#", i))
 	}
-	return strings.Replace(template, "VMESS", nodes.String(), 1)
+	cfg := strings.Replace(template, "VMESS", nodes.String(), 1)
+	return strings.ReplaceAll(cfg, "@UUID@", synthUUID("5"))
 }
 
 func TestInlineRelayTemplate(t *testing.T) {

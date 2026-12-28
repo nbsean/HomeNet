@@ -86,6 +86,8 @@ jobs:
         run: |
           set -eux
           sudo mkdir -p /tmp/rootfs/root/HomeNet/tests
+          sudo mkdir -p /tmp/rootfs/root/HomeNet/packaging/homenet
+          sudo cp packaging/homenet/Makefile packaging/homenet/build-ipk.sh /tmp/rootfs/root/HomeNet/packaging/homenet/
           sudo cp -r luci-app-homenet /tmp/rootfs/root/HomeNet/
           sudo cp tests/test_luci_app_homenet.py /tmp/rootfs/root/HomeNet/tests/
           sudo cp tests/_impl.py /tmp/rootfs/root/HomeNet/tests/

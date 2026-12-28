@@ -94,7 +94,8 @@ GEOSUMS=$(geosums)
 # "Can't find <db>, start download", "<db> invalid, remove and download",
 # "can't download <db>", "Download <db> finish") fails the gate, whatever the
 # -t verdict; the synthetic databases must be byte-identical after each run.
-DLRE='download'
+# Match the action as a word. Provider names can include sk_download_extra.
+DLRE='(^|[^[:alnum:]_])download(s|ed|ing)?([^[:alnum:]_]|$)'
 dlguard() { # dlguard <log> <what>
   if grep -Eiq "$DLRE" "$1"; then tail -n 15 "$1"; echo "FAIL: $2 attempted a download"; exit 1; fi
 }
