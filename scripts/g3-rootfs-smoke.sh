@@ -33,4 +33,12 @@ printf '%s' '{"base_revision":0,"intent":{"schema_version":5,"airports":[{"id":"
 homenet sync --dry-run > /tmp/g3-sync.txt 2>&1 || { cat /tmp/g3-sync.txt; exit 1; }
 cat /tmp/g3-sync.txt
 grep -q 'I-5 复验通过' /tmp/g3-sync.txt
+# Without procfs, compilation above can run but a real core probe must
+# still fail closed before invoking even a harmless executable.
+if [ ! -r /proc/meminfo ]; then
+  if CORE_BIN=/bin/busybox homenet sync --dry-run > /tmp/g3-guard.txt 2>&1; then
+    echo "FAIL: core probe bypassed missing memory counters"; exit 1
+  fi
+  grep -q '内存余量不足，取消本次内核探测' /tmp/g3-guard.txt
+fi
 echo "G3 ROOTFS IPK SMOKE PASSED"

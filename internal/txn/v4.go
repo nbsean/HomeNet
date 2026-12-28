@@ -94,9 +94,15 @@ func (e *Engine) syncV4(ctx context.Context, md compiler.Mode) int {
 			return e.fail("内核探测无法取得资源锁，现有配置未变")
 		}
 	}
-	probe := runtime.SyncFeatureProbe(e.Env.CoreBin, e.DryRun)
-	registered, finish := e.registerCheck(ctx)
-	probeCtx, stopProbe := watchPrecheck(registered, readPressure)
+	probeCtx, finish := e.registerCheck(ctx)
+	var probe runtime.CoreProbe
+	stopProbe := func() {}
+	// A compiler-only rootfs may have neither a core nor procfs. Guard
+	// every actual core probe, including version checks during dry runs.
+	if coreOK {
+		probe = runtime.SyncFeatureProbe(e.Env.CoreBin, e.DryRun)
+		probeCtx, stopProbe = watchPrecheck(probeCtx, readPressure)
+	}
 	if probeCtx.Err() != nil {
 		finish()
 		if slot != nil {
