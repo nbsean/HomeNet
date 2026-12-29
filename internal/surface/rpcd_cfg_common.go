@@ -65,68 +65,13 @@ type cfgMethod struct {
 	run    func(p map[string]any) map[string]any
 }
 
-var secretParams = []paramSpec{
-	{"ref", kindString, true}, {"type", kindString, true}, {"value", kindString, false}, {"fields", kindObject, false},
-}
-
-// Keep the small method and parameter tables in static data. Empty parameter
-// lists still advertise an empty object and reject any supplied parameter.
-var cfgMethods = []cfgMethod{
-	{name: "intent_get", run: runIntentGet},
-	{name: "secret_list", run: runSecretList},
-	{name: "intent_set", write: true, run: runIntentSet, params: []paramSpec{
-		{"base_revision", kindInt, true}, {"base_sha256_prefix", kindString, false}, {"intent", kindObject, true}, {"business_review", kindObject, false}}},
-	{name: "secret_set", write: true, run: runSecretSet, params: secretParams},
-	{name: "secret_batch", write: true, run: runSecretBatch, params: []paramSpec{
-		{"items", kindArray, true}, {"rotate", kindObject, false}, {"initial", kindObject, false}, {"business_review", kindObject, false}}},
-	{name: "secret_delete", write: true, run: runSecretDelete, params: []paramSpec{{"ref", kindString, true}}},
-}
-
-// Use one registry for both dispatch and the advertised rpcd interface.
-// Parameter validation still uses the original typed, closed whitelists.
-var cfgTables = [][]cfgMethod{
-	cfgMethods, cfgReportMethods, cfgNezhaMethods, cfgWebMethods,
-	cfgAdoptMethods, cfgSubMethods, cfgInboundMethods,
-}
-
 func lookupCfg(m string) (*cfgMethod, bool) {
-	for _, table := range cfgTables {
-		for i := range table {
-			if table[i].name == m {
-				return &table[i], true
-			}
+	for i := range cfgMethods {
+		if cfgMethods[i].name == m {
+			return &cfgMethods[i], true
 		}
 	}
 	return nil, false
-}
-
-// rpcd uses example JSON values to advertise blobmsg types. Required and
-// optional fields have the same type and remain distinct in readCfgParams.
-func paramSignature(params []paramSpec) map[string]any {
-	out := make(map[string]any, len(params))
-	for _, p := range params {
-		switch p.kind {
-		case kindString:
-			out[p.name] = "string"
-		case kindInt:
-			out[p.name] = 0
-		case kindObject:
-			out[p.name] = map[string]any{}
-		case kindArray:
-			out[p.name] = []any{}
-		case kindBool:
-			out[p.name] = true
-		default:
-			panic("unknown rpcd parameter type")
-		}
-	}
-	return out
-}
-
-func addCfgSignatures(sig map[string]any, table []cfgMethod) {
-	for _, spec := range table {
-		sig[spec.name] = paramSignature(spec.params)
-	}
 }
 
 // callCfg is the single entry of every v4 method (exit 0 on every result).
@@ -180,16 +125,18 @@ func stripParamSession(m map[string]any) bool {
 	return true
 }
 
+func paramType(spec []paramSpec, key string) paramKind {
+	for _, p := range spec {
+		if p.name == key {
+			return p.kind
+		}
+	}
+	return 0 // Zero is invalid, so unknown names always fail.
+}
+
 func validParams(m map[string]any, spec []paramSpec) bool {
 	for k, v := range m {
-		var kind paramKind // Zero is invalid, so unknown names always fail.
-		for _, p := range spec {
-			if p.name == k {
-				kind = p.kind
-				break
-			}
-		}
-		if !kindOK(kind, v) {
+		if !kindOK(paramType(spec, k), v) {
 			return false
 		}
 	}

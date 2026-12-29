@@ -17,44 +17,8 @@ import (
 	"github.com/nbsean/HomeNet/internal/vault"
 )
 
-// Each supported VPS action validates its own parameters before opening the task.
-
-const (
-	vpsRenewMethod    = "task_start_acme_renew"
-	vpsDiscoverMethod = "task_start_vps_discover" // v2.2.0
-	vpsNodesMethod    = "task_start_vps_nodes"    // v2.3.0
-)
-
-// vpsRenewParams (v1.3 B3b, task_start_acme_renew, admin): vps_id
-// (whitelisted, else E_NOT_FOUND), host (optional: the issued host by
-// default; hy2_name rule and a vless-ws-tls host of that VPS's cached
-// export, else E_VALIDATION host), force (renew --force, operator-only:
-// CA rate limit), deploy_pat. No confirm: a renewal is non-destructive
-// (the VPS keeps the old pair unless the new one is complete).
-// vpsDiscoverParams (v2.2.0, task_start_vps_discover, admin): vps_id
-// (whitelisted, else E_NOT_FOUND), region (every discovered node's region),
-// deploy_pat (one-time: the discovery needs fs.write + server.exec).
-var vpsDiscoverParams = []paramSpec{
-	{"vps_id", kindInt, true}, {"region", kindString, true}, {"deploy_pat", kindString, true},
-}
-
-// vpsNodesParams (v2.3.0, task_start_vps_nodes, admin): vps_id (whitelisted),
-// action (node-manager action), options (object of string values, the closed
-// per-action set of nezha.nodeActions), deploy_pat.
-var vpsNodesParams = []paramSpec{
-	{"vps_id", kindInt, true}, {"action", kindString, true}, {"options", kindObject, false}, {"deploy_pat", kindString, true},
-}
-
-var vpsRenewParams = []paramSpec{
-	{"vps_id", kindInt, true}, {"host", kindString, false}, {"force", kindBool, false}, {"deploy_pat", kindString, true},
-}
-
-func addVPSSignatures(sig map[string]any) {
-	sig[vpsRenewMethod] = paramSignature(vpsRenewParams)
-	sig[vpsDiscoverMethod] = paramSignature(vpsDiscoverParams)
-	sig[vpsNodesMethod] = paramSignature(vpsNodesParams)
-}
-
+// Each task validates its own fields after the generated shape check.
+// The one-time deploy_pat travels separately from task parameters.
 // callVPSTask is the shared rpcd entry of the VPS task methods.
 func callVPSTask(method string) int {
 	raw, _ := io.ReadAll(io.LimitReader(os.Stdin, maxCfgInput+1))

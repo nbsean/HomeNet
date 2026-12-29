@@ -7,6 +7,8 @@ to add a routable-looking address to lo for the real production proxy ACL.
 The Docker control interface is a local shim. Signals, TLS, H2/H3, hard
 links and the long-lived and one-shot Mihomo CONNECT streams are real.
 """
+from __future__ import annotations
+
 import fcntl
 import hashlib
 import json

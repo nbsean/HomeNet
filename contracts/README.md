@@ -28,8 +28,40 @@ This directory defines the data shared by the clients (`luci-app-homenet`, `home
 | `access_status` (read) | No parameters. See the read-only Tailscale status contract below. |
 | `access_manage` (admin) | Optional Tailscale control. Actions are status, inspect, install, diagnose, enable_exit, disable_exit and finish_exit. When absent, a matching official build returns an install revision. Install accepts only action, confirmation and revision. It installs the pinned companion without advertising an exit. Writes require confirm=true and the current revision. Approval is separate from advertisement. Diagnostics use an opaque device selection and return redacted results. |
 | `secret_batch` (admin) | Validate 1–64 items in one request. Optional `initial` and `rotate` are mutually exclusive. Enforce the 64 KiB request limit. On recovery failure, stop with `E_RECOVERY_REQUIRED`. |
-| `acl-groups.json` | the allowed `homenet` methods in the read / diag / admin groups, per-package group names and package extras (homenet-web: `session` `access` / `destroy` in read; luci: `uci get` on `homenet_web` and `session.access`) |
+| `acl-groups.json` | read, diag and admin membership, group names, descriptions and extra grants for each package |
+| `rpc-methods.json` | dispatch, closed parameter types and required fields, including nested objects and public request variants |
 | `uci-homenet_web.json` | `/etc/config/homenet_web` `main`: `port` (default 8090, 1024–65535, reserved 80 / 443 / 9090) and `enabled` (default 1). The file is not called `config.json` because the repository's sensitive-filename guard refuses that name. |
+
+## Regenerating the RPC contract
+
+Run these commands at the repository root with Python 3.9 or later. The generator uses only the standard library.
+
+```sh
+python3 scripts/generate-rpc.py --write
+python3 scripts/generate-rpc.py --check
+python3 -B -m unittest discover -s tests -p test_rpc_codegen.py
+```
+
+Declare each method once in `rpc-methods.json` and assign it to one group in `acl-groups.json`.
+Each parameter has a type (`string`, `int`, `bool`, `array` or `object`) and a boolean `required`.
+The `cfg` handler's `write` flag describes its side effects. An admin grant may protect a read.
+A `binding` names a Go table shared with another validator. The `objects` section covers nested
+inputs and `public_request` groups actions that accept the same fields. Keep value checks,
+task admission order, session stripping and secret handling in Go. In particular, probe
+`groups` advertises a string and also accepts a string array. The two legacy reads
+`status` and `snapshots` continue to drain stdin.
+
+The `contract` and `contract_max` constants come from `status.schema.json`. Boolean properties of
+`capabilities.schema.json` are advertised as true in declaration order. The two protocol arrays
+come from `vault.CAPinProtocols()` and `nezha.DeployProtocols()`. The intent payload remains
+owned by `intent.Capabilities()`.
+
+Commit the generated `internal/surface/rpcd_contract_gen.go`, both packages' `root/usr/share/rpcd/acl.d/*.json`
+and `cmd/homenet-serve/acl-groups.json`. The package ACLs contain only grants because rpcd interprets
+every top-level key as a group. The embedded copy must be byte-identical to the source. CI checks
+all four files without writing them. Separate regression tests pin the reviewed permission split,
+the list response and the ordered capability bytes. Review compatibility before updating those checks.
+No contract documents are added to the Web payload.
 
 ## Layered routing
 

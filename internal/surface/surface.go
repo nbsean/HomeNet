@@ -118,12 +118,9 @@ func rpcdMain(args []string) int {
 	}
 	switch args[0] {
 	case "list":
-		sig := rpcdSignatures()
-		for _, table := range cfgTables {
-			addCfgSignatures(sig, table)
-		}
-		addVPSSignatures(sig)
-		return writeJSON(sig)
+		// The envelope-free signature object is encoded once at generation time.
+		writeJSONBytes([]byte(rpcdList))
+		return 0
 	case "call":
 		if len(args) < 2 {
 			return emitError("", "E_USAGE", "usage")
@@ -159,7 +156,7 @@ func rpcdMain(args []string) int {
 		for i := range taskStartActions {
 			t := &taskStartActions[i]
 			if t.method == method {
-				return callTaskStart(method, t.action)
+				return callTaskStart(t)
 			}
 		}
 		return callCfg(method)

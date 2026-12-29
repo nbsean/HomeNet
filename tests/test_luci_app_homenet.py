@@ -13,6 +13,7 @@ presence.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -297,15 +298,22 @@ class TestLuciAppHomenet(unittest.TestCase):
     # ------------------------------------------------------------------- tests
     def test_json_manifests_acl_and_menu_contract(self) -> None:
         acl = json.loads(_read(ACL_JSON))
-        self.assertEqual(set(acl.keys()), set(({"luci-app-homenet": ("read", ("status", "snapshots", "task_status", "intent_get", "secret_list", "audit_v4", "render_report", "nezha_status", "web_config", "adopt_preview", "sub_status", "service_rules", "access_status")), "luci-app-homenet-diag": ("write", ("task_start_probe", "task_start_nezha_pull", "task_start_data_refresh", "task_start_sub_update")), "luci-app-homenet-admin": ("write", ("task_start_sync", "task_start_apply", "task_start_public", "public_result", "task_start_rollback", "intent_set", "secret_set", "secret_batch", "secret_delete", "inbound_rotate", "inbound_export", "inbound_network", "access_manage", "network_review", "dns_reconnect", "media_unpin", "nezha_import", "task_start_acme_renew", "web_config_set", "task_start_adopt", "task_start_adopt_restore", "task_start_vps_discover", "task_start_vps_nodes"))})))
+        spec = json.loads(_read(os.path.join(REPO_ROOT, "contracts", "acl-groups.json")))
+        names = spec["packages"]["luci-app-homenet"]["group_names"]
+        self.assertEqual(set(acl), set(names.values()))
         group = acl["luci-app-homenet"]
         self.assertEqual(set(group.keys()), {"description", "read"})
         self.assertEqual(set(group["read"].keys()), {"ubus", "uci"})  # homenet_web UCI read (launcher port)
         self.assertEqual(group["read"]["uci"], ["homenet_web"])
         self.assertEqual(group["read"]["ubus"]["uci"], ["get"])
-        self.assertEqual({name: (set(acl[name][spec[0]]["ubus"].keys()) - ({"uci", "session"} if name == "luci-app-homenet" else set()), sorted(acl[name][spec[0]]["ubus"]["homenet"])) for name, spec in ({"luci-app-homenet": ("read", ("status", "snapshots", "task_status", "intent_get", "secret_list", "audit_v4", "render_report", "nezha_status", "web_config", "adopt_preview", "sub_status", "service_rules", "access_status")), "luci-app-homenet-diag": ("write", ("task_start_probe", "task_start_nezha_pull", "task_start_data_refresh", "task_start_sub_update")), "luci-app-homenet-admin": ("write", ("task_start_sync", "task_start_apply", "task_start_public", "public_result", "task_start_rollback", "intent_set", "secret_set", "secret_batch", "secret_delete", "inbound_rotate", "inbound_export", "inbound_network", "access_manage", "network_review", "dns_reconnect", "media_unpin", "nezha_import", "task_start_acme_renew", "web_config_set", "task_start_adopt", "task_start_adopt_restore", "task_start_vps_discover", "task_start_vps_nodes"))}).items()}, {name: ({"homenet"}, sorted(spec[1])) for name, spec in ({"luci-app-homenet": ("read", ("status", "snapshots", "task_status", "intent_get", "secret_list", "audit_v4", "render_report", "nezha_status", "web_config", "adopt_preview", "sub_status", "service_rules", "access_status")), "luci-app-homenet-diag": ("write", ("task_start_probe", "task_start_nezha_pull", "task_start_data_refresh", "task_start_sub_update")), "luci-app-homenet-admin": ("write", ("task_start_sync", "task_start_apply", "task_start_public", "public_result", "task_start_rollback", "intent_set", "secret_set", "secret_batch", "secret_delete", "inbound_rotate", "inbound_export", "inbound_network", "access_manage", "network_review", "dns_reconnect", "media_unpin", "nezha_import", "task_start_acme_renew", "web_config_set", "task_start_adopt", "task_start_adopt_restore", "task_start_vps_discover", "task_start_vps_nodes"))}).items()})
+        for key, name in names.items():
+            mode = "read" if key == "read" else "write"
+            self.assertEqual(set(acl[name]), {"description", mode})
+            ubus = acl[name][mode]["ubus"]
+            self.assertEqual(set(ubus), {"homenet", "uci", "session"} if key == "read" else {"homenet"})
+            self.assertEqual(ubus["homenet"], spec["groups"][key]["methods"])
+        self.assertFalse(any(m.startswith("task_start_") for m in group["read"]["ubus"]["homenet"]))
         raw_acl = _read(ACL_JSON).lower()
-        self.assertTrue(not any(m.startswith("task_start_") for m in group["read"]["ubus"]["homenet"]) and "write" not in group and all(set(acl[n].keys()) == {"description", "write"} for n in ({"luci-app-homenet": ("read", ("status", "snapshots", "task_status", "intent_get", "secret_list", "audit_v4", "render_report", "nezha_status", "web_config", "adopt_preview", "sub_status", "service_rules", "access_status")), "luci-app-homenet-diag": ("write", ("task_start_probe", "task_start_nezha_pull", "task_start_data_refresh", "task_start_sub_update")), "luci-app-homenet-admin": ("write", ("task_start_sync", "task_start_apply", "task_start_public", "public_result", "task_start_rollback", "intent_set", "secret_set", "secret_batch", "secret_delete", "inbound_rotate", "inbound_export", "inbound_network", "access_manage", "network_review", "dns_reconnect", "media_unpin", "nezha_import", "task_start_acme_renew", "web_config_set", "task_start_adopt", "task_start_adopt_restore", "task_start_vps_discover", "task_start_vps_nodes"))}) if n != "luci-app-homenet"))
         self.assertNotIn('"file"', raw_acl)
 
         menu = json.loads(_read(MENU_JSON))
@@ -325,9 +333,16 @@ class TestLuciAppHomenet(unittest.TestCase):
             listed = self._call(env, "", "list")
             self.assertEqual(listed.returncode, 0, listed.stderr)
             payload = json.loads(listed.stdout)
-            self.assertEqual(payload, {"status": {}, "snapshots": {}, "task_start_probe": {"scope": "string", "groups": "string"}, "task_start_sync": {}, "task_start_public": {"request": {}}, "public_result": {"task_id": "string"}, "task_start_apply": {"generation_id": "string", "confirm_window": "string"}, "task_start_rollback": {"snapshot": "string", "retry": "string"}, "task_status": {"task_id": "string"}, "intent_get": {}, "secret_list": {}, "intent_set": {"base_revision": 0, "base_sha256_prefix": "string", "intent": {}, "business_review": {}}, "secret_set": {"ref": "string", "type": "string", "value": "string", "fields": {}}, "secret_batch": {"items": [], "rotate": {}, "initial": {}, "business_review": {}}, "secret_delete": {"ref": "string"}, "audit_v4": {}, "render_report": {"task_id": "string"}, "inbound_rotate": {"ref": "string", "protocol": "string", "ss_cipher": "string"}, "access_status": {}, "access_manage": {"request": {}}, "network_review": {"query":"string","draft":{},"dns_probe":True,"dns_proof":"string"}, "dns_reconnect":{"group":"string","confirm":True}, "media_unpin":{"group":"string","confirm":True}, "inbound_network": {"listener_id": "string"}, "inbound_export": {"listener_id": "string", "endpoint_override": {}}, "nezha_status": {}, "task_start_nezha_pull": {}, "nezha_import": {"vps_id": 0, "nodes": [], "source": "string"}, "task_start_acme_renew": {"vps_id": 0, "host": "string", "force": True, "deploy_pat": "string"}, "task_start_vps_discover": {"vps_id": 0, "region": "string", "deploy_pat": "string"}, "task_start_vps_nodes": {"vps_id": 0, "action": "string", "options": {}, "deploy_pat": "string"}, "web_config": {}, "web_config_set": {"enabled": True, "port": 0}, "adopt_preview": {"clean": True}, "task_start_adopt": {"confirm": "string", "confirm_window": "string", "clean": "string"}, "task_start_adopt_restore": {"retry": "string"}, "task_start_data_refresh": {}, "task_start_sub_update": {"sub": "string"}, "service_rules": {"plan": {}}, "sub_status": {}})
-            for method in payload.values():
-                self.assertIn(method, ({}, {"items": [], "rotate": {}, "initial": {}, "business_review": {}}, {"request":{}},{"query":"string","draft":{},"dns_probe":True,"dns_proof":"string"},{"group":"string","confirm":True},{"pins":{},"label":"string","device": "string", "peer": "string", "revision": "string", "lan": []}, {"listener_id": "string"}, {"plan": {}}, {"sub": "string"}, {"vps_id": 0, "nodes": [], "source": "string"}, {"vps_id": 0, "region": "string", "deploy_pat": "string"}, {"vps_id": 0, "action": "string", "options": {}, "deploy_pat": "string"}, {"snapshot": "string", "retry": "string"}, {"retry": "string"}, {"task_id": "string"}, {"base_revision": 0, "base_sha256_prefix": "string", "intent": {}, "business_review": {}}, {"ref": "string", "type": "string", "value": "string", "fields": {}}, {"ref": "string"}, {"generation_id": "string", "confirm_window": "string"}, {"ref": "string", "protocol": "string", "ss_cipher": "string"}, {"listener_id": "string", "endpoint_override": {}}, {"vps_id": 0, "nodes": []}, {"vps_id": 0, "mode": "string", "protocol": "string", "confirm": "string", "deploy_pat": "string"}, {"vps_id": 0, "host": "string", "force": True, "deploy_pat": "string"}, {"scope": "string", "groups": "string"}, {"enabled": True, "port": 0}, {"clean": True}, {"confirm": "string", "confirm_window": "string", "clean": "string"}))
+            methods = json.loads(_read(os.path.join(REPO_ROOT, "contracts", "rpc-methods.json")))["methods"]
+            examples = {"string": "string", "int": 0, "bool": True, "object": {}, "array": []}
+            expected = {
+                name: {k: examples[p["type"]] for k, p in row["params"].items()}
+                for name, row in methods.items()
+            }
+            self.assertEqual(payload, expected)
+            # Freeze the original wire bytes independently of both the generator and its inputs.
+            self.assertEqual(hashlib.sha256(listed.stdout.encode()).hexdigest(),
+                             "4c896c0f13b1496e340f89136a21228c755a13995b6aa9ef37ee14e6051159cc")
 
             status, raw = self._json_call(env, "status")
             self.assertTrue(status["ok"])

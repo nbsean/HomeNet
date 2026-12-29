@@ -131,10 +131,9 @@ func TestCfgGuardRejectsCredentialLikeOutput(t *testing.T) {
 }
 
 func TestCfgSignaturesCoverTheMethodTable(t *testing.T) {
-	sig := map[string]any{}
-	addCfgSignatures(sig, cfgMethods)
-	if len(sig) != 6 || len(cfgMethods) != 6 {
-		t.Fatalf("6 methods expected")
+	var sig map[string]any
+	if err := json.Unmarshal([]byte(rpcdList), &sig); err != nil || len(cfgMethods) != 23 {
+		t.Fatalf("invalid list or missing configuration methods: %v", err)
 	}
 	for _, m := range cfgMethods {
 		s, ok := sig[m.name].(map[string]any)
@@ -211,35 +210,73 @@ func TestCfgIntentGetReportsCorruptIntentWithoutContent(t *testing.T) {
 	}
 }
 
-func TestRPCRegistryHasNoCollisions(t *testing.T) {
-	list := rpcdSignatures()
-	addVPSSignatures(list)
-	// The three read methods and three VPS methods plus the two public-plan methods have separate handlers.
-	if len(list) != len(taskStartActions)+8 {
-		t.Fatal("task method names overlap or a signature is missing")
+func mustTaskMethod(t *testing.T, action string) *taskMethod {
+	t.Helper()
+	for i := range taskStartActions {
+		if taskStartActions[i].action == action {
+			return &taskStartActions[i]
+		}
 	}
+	t.Fatalf("missing task %q", action)
+	return nil
+}
+
+// Rebuild list independently from the actual handler tables. No signature
+// construction, map allocation or JSON sorting is needed in the router.
+func paramSignature(spec []paramSpec) map[string]any {
+	examples := map[paramKind]any{kindString: "string", kindInt: 0, kindObject: map[string]any{}, kindArray: []any{}, kindBool: true}
+	fields := make(map[string]any, len(spec))
+	for _, p := range spec {
+		fields[p.name] = examples[p.kind]
+	}
+	return fields
+}
+
+func registeredSignatures(t *testing.T) []byte {
+	t.Helper()
+	list := map[string]any{}
+	add := func(name string, spec []paramSpec) {
+		if _, exists := list[name]; exists || name == "" {
+			t.Fatalf("duplicate or empty rpcd method %q", name)
+		}
+		list[name] = paramSignature(spec)
+	}
+	add("status", nil)
+	add("snapshots", nil)
+	add("public_result", publicResultParams)
+	add("task_start_public", taskStartPublicParams)
+	add("task_status", taskStatusParams)
+	add(vpsRenewMethod, vpsRenewParams)
+	add(vpsDiscoverMethod, vpsDiscoverParams)
+	add(vpsNodesMethod, vpsNodesParams)
 	for _, task := range taskStartActions {
-		fields, ok := list[task.method].(map[string]any)
-		if task.action == "" || task.method != "task_start_"+task.action || !ok || len(fields) != len(task.params) {
+		if task.action == "" || task.method != "task_start_"+task.action {
 			t.Fatalf("inconsistent task declaration %s", task.method)
 		}
-		for _, name := range task.params {
-			if fields[name] != "string" {
-				t.Fatalf("%s.%s not advertised as a string", task.method, name)
+		for _, field := range task.params {
+			if field.kind != kindString {
+				t.Fatalf("%s.%s not advertised as a string", task.method, field.name)
 			}
 		}
+		add(task.method, task.params)
 	}
-	for _, table := range cfgTables {
-		for i := range table {
-			spec := &table[i]
-			if _, exists := list[spec.name]; exists || spec.name == "" {
-				t.Fatalf("duplicate or empty rpcd method %q", spec.name)
-			}
-			list[spec.name] = true
-			if found, ok := lookupCfg(spec.name); !ok || found != spec || found.run == nil {
-				t.Fatalf("method not dispatchable: %s", spec.name)
-			}
+	for i := range cfgMethods {
+		spec := &cfgMethods[i]
+		if found, ok := lookupCfg(spec.name); !ok || found != spec || found.run == nil {
+			t.Fatalf("method not dispatchable: %s", spec.name)
 		}
+		add(spec.name, spec.params)
+	}
+	data, err := json.Marshal(list)
+	if err != nil || len(list) != 40 {
+		t.Fatalf("registry has %d methods: %v", len(list), err)
+	}
+	return data
+}
+
+func TestRPCRegistryHasNoCollisions(t *testing.T) {
+	if got := registeredSignatures(t); string(got) != rpcdList {
+		t.Fatalf("generated list differs from handler tables: %s", got)
 	}
 }
 
@@ -295,11 +332,15 @@ func TestRPCParameterTables(t *testing.T) {
 			t.Fatalf("%s accepted an unknown parameter", method)
 		}
 	}
-	for _, table := range cfgTables {
-		for _, m := range table {
-			check(m.name, m.params)
-		}
+	for _, m := range cfgMethods {
+		check(m.name, m.params)
 	}
+	for _, m := range taskStartActions {
+		check(m.method, m.params)
+	}
+	check("task_status", taskStatusParams)
+	check("task_start_public", taskStartPublicParams)
+	check("public_result", publicResultParams)
 	check(vpsRenewMethod, vpsRenewParams)
 	check(vpsDiscoverMethod, vpsDiscoverParams)
 	check(vpsNodesMethod, vpsNodesParams)

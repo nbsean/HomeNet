@@ -1,0 +1,255 @@
+{
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later. Closed RPC inputs. See README.md for dispatch, nested objects and public actions.",
+  "x-contract-version": 4,
+  "methods": {
+    "intent_get": {"dispatch": "cfg", "run": "runIntentGet", "write": false, "params": {}},
+    "secret_list": {"dispatch": "cfg", "run": "runSecretList", "write": false, "params": {}},
+    "intent_set": {"dispatch": "cfg", "run": "runIntentSet", "write": true, "params": {
+      "base_revision": {"type": "int", "required": true},
+      "base_sha256_prefix": {"type": "string", "required": false},
+      "intent": {"type": "object", "required": true},
+      "business_review": {"type": "object", "required": false}
+    }},
+    "secret_set": {"dispatch": "cfg", "run": "runSecretSet", "binding": "secret", "write": true, "params": {
+      "ref": {"type": "string", "required": true},
+      "type": {"type": "string", "required": true},
+      "value": {"type": "string", "required": false},
+      "fields": {"type": "object", "required": false}
+    }},
+    "secret_batch": {"dispatch": "cfg", "run": "runSecretBatch", "write": true, "params": {
+      "items": {"type": "array", "required": true},
+      "rotate": {"type": "object", "required": false},
+      "initial": {"type": "object", "required": false},
+      "business_review": {"type": "object", "required": false}
+    }},
+    "secret_delete": {"dispatch": "cfg", "run": "runSecretDelete", "write": true, "params": {
+      "ref": {"type": "string", "required": true}
+    }},
+    "audit_v4": {"dispatch": "cfg", "run": "runAuditV4", "write": false, "params": {}},
+    "render_report": {"dispatch": "cfg", "run": "runRenderReport", "write": false, "params": {
+      "task_id": {"type": "string", "required": false}
+    }},
+    "nezha_status": {"dispatch": "cfg", "run": "runNezhaStatus", "write": false, "params": {}},
+    "nezha_import": {"dispatch": "cfg", "run": "runNezhaImport", "write": true, "params": {
+      "vps_id": {"type": "int", "required": true},
+      "nodes": {"type": "array", "required": false},
+      "source": {"type": "string", "required": false}
+    }},
+    "web_config": {"dispatch": "cfg", "run": "runWebConfig", "write": false, "params": {}},
+    "web_config_set": {"dispatch": "cfg", "run": "runWebConfigSet", "write": true, "params": {
+      "enabled": {"type": "bool", "required": true},
+      "port": {"type": "int", "required": true}
+    }},
+    "adopt_preview": {"dispatch": "cfg", "run": "runAdoptPreview", "write": false, "params": {
+      "clean": {"type": "bool", "required": false}
+    }},
+    "service_rules": {"dispatch": "cfg", "run": "runServiceRules", "write": false, "params": {
+      "plan": {"type": "object", "required": false}
+    }},
+    "sub_status": {"dispatch": "cfg", "run": "runSubStatus", "write": false, "params": {}},
+    "dns_reconnect": {"dispatch": "cfg", "run": "runDNSReconnect", "write": true, "params": {
+      "group": {"type": "string", "required": true},
+      "confirm": {"type": "bool", "required": true}
+    }},
+    "media_unpin": {"dispatch": "cfg", "run": "runUnpin", "write": true, "params": {
+      "group": {"type": "string", "required": true},
+      "confirm": {"type": "bool", "required": true}
+    }},
+    "network_review": {"dispatch": "cfg", "run": "runNetworkReview", "write": false, "params": {
+      "dns_probe": {"type": "bool", "required": false},
+      "dns_proof": {"type": "string", "required": false},
+      "query": {"type": "string", "required": true},
+      "draft": {"type": "object", "required": false}
+    }},
+    "access_status": {"dispatch": "cfg", "run": "runAccessStatus", "write": false, "params": {}},
+    "access_manage": {"dispatch": "cfg", "run": "runAccessManage", "write": true, "params": {
+      "request": {"type": "object", "required": true}
+    }},
+    "inbound_network": {"dispatch": "cfg", "run": "runInboundNetwork", "write": false, "params": {
+      "listener_id": {"type": "string", "required": false}
+    }},
+    "inbound_rotate": {"dispatch": "cfg", "run": "runInboundRotate", "binding": "rotate", "write": true, "params": {
+      "ref": {"type": "string", "required": true},
+      "protocol": {"type": "string", "required": true},
+      "ss_cipher": {"type": "string", "required": false}
+    }},
+    "inbound_export": {"dispatch": "cfg", "run": "runInboundExport", "write": false, "params": {
+      "listener_id": {"type": "string", "required": true},
+      "endpoint_override": {"type": "object", "required": false}
+    }},
+    "task_start_probe": {"dispatch": "task", "params": {
+      "scope": {"type": "string", "required": false},
+      "groups": {"type": "string", "required": false}
+    }},
+    "task_start_sync": {"dispatch": "task", "params": {}},
+    "task_start_apply": {"dispatch": "task", "params": {
+      "generation_id": {"type": "string", "required": true},
+      "confirm_window": {"type": "string", "required": false}
+    }},
+    "task_start_rollback": {"dispatch": "task", "params": {
+      "snapshot": {"type": "string", "required": false},
+      "retry": {"type": "string", "required": false}
+    }},
+    "task_start_nezha_pull": {"dispatch": "task", "params": {}},
+    "task_start_adopt": {"dispatch": "task", "params": {
+      "confirm": {"type": "string", "required": true},
+      "confirm_window": {"type": "string", "required": false},
+      "clean": {"type": "string", "required": false}
+    }},
+    "task_start_adopt_restore": {"dispatch": "task", "params": {
+      "retry": {"type": "string", "required": false}
+    }},
+    "task_start_data_refresh": {"dispatch": "task", "params": {}},
+    "task_start_sub_update": {"dispatch": "task", "params": {
+      "sub": {"type": "string", "required": true}
+    }},
+    "task_start_vps_discover": {"dispatch": "vps", "binding": "vpsDiscover", "params": {
+      "vps_id": {"type": "int", "required": true},
+      "region": {"type": "string", "required": true},
+      "deploy_pat": {"type": "string", "required": true}
+    }},
+    "task_start_vps_nodes": {"dispatch": "vps", "binding": "vpsNodes", "params": {
+      "vps_id": {"type": "int", "required": true},
+      "action": {"type": "string", "required": true},
+      "options": {"type": "object", "required": false},
+      "deploy_pat": {"type": "string", "required": true}
+    }},
+    "task_start_acme_renew": {"dispatch": "vps", "binding": "vpsRenew", "params": {
+      "vps_id": {"type": "int", "required": true},
+      "host": {"type": "string", "required": false},
+      "force": {"type": "bool", "required": false},
+      "deploy_pat": {"type": "string", "required": true}
+    }},
+    "status": {"dispatch": "direct", "params": {}},
+    "snapshots": {"dispatch": "direct", "params": {}},
+    "task_status": {"dispatch": "direct", "params": {
+      "task_id": {"type": "string", "required": true}
+    }},
+    "task_start_public": {"dispatch": "direct", "params": {
+      "request": {"type": "object", "required": true}
+    }},
+    "public_result": {"dispatch": "direct", "params": {
+      "task_id": {"type": "string", "required": true}
+    }}
+  },
+  "objects": {
+    "businessConfirm": {
+      "mode": {"type": "string", "required": true},
+      "fingerprint": {"type": "string", "required": true},
+      "changes": {"type": "bool", "required": true},
+      "permission": {"type": "bool", "required": false}
+    },
+    "businessPreview": {
+      "mode": {"type": "string", "required": true},
+      "offset": {"type": "int", "required": false},
+      "path_target": {"type": "string", "required": false},
+      "path_previous": {"type": "string", "required": false},
+      "path_failures": {"type": "array", "required": false},
+      "path_domain": {"type": "string", "required": false}
+    },
+    "publicReview": {
+      "retire_obsolete": {"type": "bool", "required": false},
+      "confirm_retirement": {"type": "bool", "required": false},
+      "lookup": {"type": "bool", "required": false},
+      "offset": {"type": "int", "required": false},
+      "fingerprint": {"type": "string", "required": false},
+      "confirm": {"type": "bool", "required": false},
+      "permission": {"type": "bool", "required": false},
+      "exceptions": {"type": "array", "required": false},
+      "exception": {"type": "object", "required": false},
+      "preserve": {"type": "object", "required": false},
+      "order_permission": {"type": "bool", "required": false}
+    },
+    "publicException": {
+      "domain": {"type": "string", "required": true},
+      "owner": {"type": "string", "required": true},
+      "source": {"type": "string", "required": true}
+    },
+    "publicProposal": {
+      "exception": {"type": "object", "required": false},
+      "exceptions": {"type": "array", "required": false},
+      "preserve": {"type": "object", "required": false},
+      "retire_obsolete": {"type": "bool", "required": false}
+    },
+    "publicRemove": {
+      "exceptions": {"type": "array", "required": false},
+      "preserve": {"type": "object", "required": false}
+    }
+  },
+  "public_request": {
+    "types": {
+      "action": "string",
+      "head": "string",
+      "proposal": "object",
+      "domain": "string",
+      "offset": "int",
+      "fingerprint": "string",
+      "personal_offset": "int",
+      "generation_id": "string",
+      "remove": "object",
+      "personal_permission": "bool",
+      "exception_permission": "bool",
+      "restore_ads": "bool",
+      "restore_download": "bool",
+      "permission": "bool",
+      "order_permission": "bool",
+      "accept_scope_change": "bool",
+      "challenge": "string",
+      "confirm": "bool",
+      "window_confirmed": "bool",
+      "accept_unverified_http": "bool",
+      "replace_draft": "bool",
+      "confirm_retirement": "bool",
+      "replace_grant": "bool",
+      "grant_sequence": "int",
+      "initialize": "bool"
+    },
+    "variants": [
+      {"actions": ["read", "history"],
+       "required": ["action"],
+       "optional": ["head"]},
+      {"actions": ["cancel", "revoke"],
+       "required": ["action", "head"],
+       "optional": []},
+      {"actions": ["preview"],
+       "required": ["action", "head", "proposal"],
+       "optional": ["domain", "offset", "fingerprint"]},
+      {"actions": ["preview_history"],
+       "required": ["action", "head", "generation_id"],
+       "optional": ["personal_offset", "domain", "offset", "fingerprint"]},
+      {"actions": ["preview_predecessor"],
+       "required": ["action", "head"],
+       "optional": ["personal_offset", "generation_id", "domain", "offset", "fingerprint"]},
+      {"actions": ["review_saved"],
+       "required": ["action", "head"],
+       "optional": ["domain", "offset", "fingerprint", "personal_offset"]},
+      {"actions": ["review_withdraw"],
+       "required": ["action", "head", "remove"],
+       "optional": ["domain", "offset", "fingerprint"]},
+      {"actions": ["apply_saved"],
+       "required": ["action", "head", "challenge", "fingerprint", "confirm", "window_confirmed"],
+       "optional": ["personal_permission", "permission", "order_permission", "accept_scope_change"]},
+      {"actions": ["restore_history", "rollback_predecessor"],
+       "required": ["action", "head", "challenge", "fingerprint", "confirm", "window_confirmed", "generation_id"],
+       "optional": ["personal_permission", "exception_permission", "permission", "order_permission", "accept_scope_change"]},
+      {"actions": ["withdraw"],
+       "required": ["action", "head", "challenge", "fingerprint", "confirm", "window_confirmed", "remove"],
+       "optional": ["restore_ads", "restore_download", "permission", "order_permission", "accept_scope_change"]},
+      {"actions": ["resume_http"],
+       "required": ["action", "head", "confirm", "accept_unverified_http"],
+       "optional": []},
+      {"actions": ["save"],
+       "required": ["action", "head", "proposal", "fingerprint"],
+       "optional": ["replace_draft"]},
+      {"actions": ["approve"],
+       "required": ["action", "head", "challenge", "confirm"],
+       "optional": ["confirm_retirement", "accept_scope_change", "permission", "order_permission", "replace_grant"]},
+      {"actions": ["review", "review_grant"],
+       "required": ["action", "head"],
+       "optional": ["offset", "domain"]},
+      {"actions": ["activate"],
+       "required": ["action", "head", "grant_sequence", "initialize", "window_confirmed", "confirm"],
+       "optional": ["accept_unverified_http"]}
+    ]
+  }
+}

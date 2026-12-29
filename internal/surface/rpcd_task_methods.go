@@ -23,42 +23,9 @@ import (
 // file and spawns `__task-run` via the task package. It must never import
 // txn (ruling C2-1); business closures are assembled in taskrun_*.go.
 
-// Ordinary task dispatch and the advertised string parameters share one
-// closed table. checkStartParams still applies the action-specific rules.
-// The frozen probe signature advertises groups as a string even though
-// readParams also accepts a string array from ubus.
-var taskStartActions = [...]struct {
+type taskMethod struct {
 	method, action string
-	params         []string
-}{
-	{"task_start_probe", "probe", []string{"scope", "groups"}},
-	{"task_start_sync", "sync", nil},
-	{"task_start_apply", "apply", []string{"generation_id", "confirm_window"}},
-	{"task_start_rollback", "rollback", []string{"snapshot", "retry"}},
-	{"task_start_nezha_pull", "nezha_pull", nil},
-	{"task_start_adopt", "adopt", []string{"confirm", "confirm_window", "clean"}},
-	{"task_start_adopt_restore", "adopt_restore", []string{"retry"}},
-	{"task_start_data_refresh", "data_refresh", nil},
-	{"task_start_sub_update", "sub_update", []string{"sub"}},
-}
-
-// Base signatures for list. Configuration and VPS methods add typed fields.
-func rpcdSignatures() map[string]any {
-	sig := map[string]any{
-		"status": map[string]any{}, "snapshots": map[string]any{},
-		"task_start_public": map[string]any{"request": map[string]any{}},
-		"public_result":     map[string]any{"task_id": "string"},
-		"task_status":       map[string]any{"task_id": "string"},
-	}
-	for i := range taskStartActions {
-		t := &taskStartActions[i]
-		params := make(map[string]any, len(t.params))
-		for _, key := range t.params {
-			params[key] = "string"
-		}
-		sig[t.method] = params
-	}
-	return sig
+	params         []paramSpec
 }
 
 // readParams reads the bounded stdin (64 KiB, rest drained up to 1 MiB) and
@@ -110,13 +77,14 @@ func readBoundedStdin() []byte {
 }
 
 // callTaskStart handles task_start_*. Business errors are ok:false, exit 0.
-func callTaskStart(method, action string) int {
+func callTaskStart(spec *taskMethod) int {
+	method, action := spec.method, spec.action
 	params, ok := readParams()
 	if !ok {
 		return emitBusiness(method, "E_INVALID_PARAM", "invalid_params")
 	}
 	stripRPCSession(params)
-	if msg := checkStartParams(action, params); msg != "" {
+	if msg := spec.checkStartParams(params); msg != "" {
 		return emitBusiness(method, "E_INVALID_PARAM", msg)
 	}
 	if _, has := params["groups"]; has && action == "probe" { // B1: names must exist
@@ -154,14 +122,17 @@ func callTaskStart(method, action string) int {
 	}
 	// A busy result takes precedence, but a missing argument must never
 	// reach Start, even if another task releases the lock in between.
-	missing := ""
-	if action == "adopt" && params["confirm"] == "" {
-		missing = "confirm_required"
-	}
-	if action == "sub_update" && params["sub"] == "" {
-		missing = "sub_required"
-	}
-	if missing != "" {
+	for _, field := range spec.params {
+		if !field.required || params[field.name] != "" {
+			continue
+		}
+		missing := "invalid_params"
+		switch field.name {
+		case "confirm":
+			missing = "confirm_required"
+		case "sub":
+			missing = "sub_required"
+		}
 		if taskBusy() {
 			return emitBusiness(method, "E_BUSY", "task_busy")
 		}
@@ -189,10 +160,14 @@ func submitTask(method string, spec task.StartSpec, envCache string) int {
 	})
 }
 
-// checkStartParams enforces the §2.2 parameter whitelist: only rollback
-// accepts {snapshot?}, validated by the same gate as the CLI entry.
-func checkStartParams(action string, p map[string]string) string {
+// The generated table closes the set of names. Keep action-specific value
+// checks here, including the earlier apply gate and the retry exclusion.
+func (spec *taskMethod) checkStartParams(p map[string]string) string {
+	action := spec.action
 	for k, v := range p {
+		if paramType(spec.params, k) != kindString {
+			return "unknown_param"
+		}
 		if k == "retry" && (action == "rollback" || action == "adopt_restore") && len(p) == 1 && strings.HasPrefix(v, action+":") {
 			continue // equality with the complete local token is mandatory before queuing
 		}
@@ -263,7 +238,7 @@ func callTaskStatus() int {
 	params, ok := readParams()
 	stripRPCSession(params) // nil-safe when !ok
 	id, has := params["task_id"]
-	if !ok || !has || len(params) != 1 || !task.ValidID(id) {
+	if !ok || !has || len(params) != len(taskStatusParams) || !task.ValidID(id) {
 		return emitBusiness(method, "E_INVALID_PARAM", "task_id_invalid")
 	}
 	st, err := task.Get(platform.TaskRunDir(), id)

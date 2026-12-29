@@ -1,5 +1,5 @@
 {
-  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later. Single source of truth for the rpcd ACL split of the homenet ubus object. Every registered method is in exactly one group. read grants ubus read access, diag and admin grant ubus write access. luci-app-homenet maps the groups to luci-app-homenet / -diag / -admin, homenet-web to homenet-web / -diag / -admin; package_extras lists the per-package additions on top of the method split.",
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later. Edit contracts/acl-groups.json only. Generated copies by scripts/generate-rpc.py. DO NOT EDIT copies.",
   "x-contract-version": 4,
   "object": "homenet",
   "groups": {
@@ -19,11 +19,21 @@
   "packages": {
     "luci-app-homenet": {
       "acl_file": "luci-app-homenet/root/usr/share/rpcd/acl.d/luci-app-homenet.json",
-      "group_names": { "read": "luci-app-homenet", "diag": "luci-app-homenet-diag", "admin": "luci-app-homenet-admin" }
+      "group_names": { "read": "luci-app-homenet", "diag": "luci-app-homenet-diag", "admin": "luci-app-homenet-admin" },
+      "descriptions": {
+        "read": "Read-only access to HomeNet runtime status, security audit findings, backup snapshots and task status, and the homenet-web console settings for the launcher",
+        "diag": "Start HomeNet connectivity probe tasks",
+        "admin": "Start HomeNet sync, apply and rollback tasks"
+      }
     },
     "homenet-web": {
       "acl_file": "homenet-web/root/usr/share/rpcd/acl.d/homenet-web.json",
-      "group_names": { "read": "homenet-web", "diag": "homenet-web-diag", "admin": "homenet-web-admin" }
+      "group_names": { "read": "homenet-web", "diag": "homenet-web-diag", "admin": "homenet-web-admin" },
+      "descriptions": {
+        "read": "HomeNet web console: read-only runtime status, audit, snapshots, intent, secret metadata and task status",
+        "diag": "HomeNet web console: start connectivity probe and node pull tasks",
+        "admin": "HomeNet web console: sync, apply, rollback, intent and secret changes, inbound, VPS deploy / cleanup / renew"
+      }
     }
   },
   "package_extras": {

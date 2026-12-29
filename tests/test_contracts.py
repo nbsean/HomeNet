@@ -15,7 +15,7 @@
   luci-app-homenet/ never reference internal/, cmd/ or the other client
   package. Build entry points may call their registered packaging helpers.
 - Every contracts/ file carries SPDX and x-contract-version ==
-  contract_max (contractMax in internal/surface/rpcd_ro_contract.go).
+  contract_max (contractMax in internal/surface/rpcd_contract_gen.go).
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ def package_files(root: str) -> list[str]:
 
 class TestContractFiles(unittest.TestCase):
     def test_spdx_and_version(self) -> None:
-        go = _read(os.path.join(REPO, "internal", "surface", "rpcd_ro_contract.go"))
+        go = _read(os.path.join(REPO, "internal", "surface", "rpcd_contract_gen.go"))
         cmax = int(re.search(r"contractMax\s*=\s*(\d+)", go).group(1))
         files = sorted(os.listdir(CONTRACTS))
         self.assertIn("README.md", files)
@@ -132,6 +132,7 @@ class TestLuciAgainstContract(unittest.TestCase):
             entry = acl[names[group]]
             mode = rule["acl_mode"]
             self.assertEqual(set(entry), {"description", mode}, group)
+            self.assertEqual(entry["description"], spec["packages"]["luci-app-homenet"]["descriptions"][group])
             ubus = entry[mode]["ubus"]
             self.assertEqual(ubus[spec["object"]], rule["methods"], group)
             extra = extras.get(group, {})

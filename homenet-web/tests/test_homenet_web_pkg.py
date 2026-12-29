@@ -13,6 +13,7 @@ harness plus the Node API client and diagnostic tests.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -240,27 +241,24 @@ class TestHomenetWebPackage(unittest.TestCase):
         extras = spec["package_extras"]["homenet-web"]
         self.assertEqual(spec["packages"]["homenet-web"]["acl_file"], "homenet-web/root/usr/share/rpcd/acl.d/homenet-web.json")
         self.assertEqual(set(acl), set(names.values()))
-        # Pin the full privilege split independently of both JSON copies.
-        expected = {
-            "read": "status snapshots task_status intent_get secret_list audit_v4 render_report "
-                    "nezha_status web_config adopt_preview sub_status service_rules access_status",
-            "diag": "task_start_probe task_start_nezha_pull task_start_data_refresh task_start_sub_update",
-            "admin": "task_start_sync task_start_apply task_start_public public_result task_start_rollback "
-                     "intent_set secret_set secret_batch secret_delete inbound_rotate inbound_export "
-                     "inbound_network access_manage network_review dns_reconnect media_unpin nezha_import "
-                     "task_start_acme_renew web_config_set task_start_adopt task_start_adopt_restore "
-                     "task_start_vps_discover task_start_vps_nodes",
-        }
+        declared = json.loads(_read(os.path.join(CONTRACTS, "rpc-methods.json")))["methods"]
+        expected = {"read", "diag", "admin"}
+        # Keep an independent security check even if contracts and both ACLs change together.
+        split = [[k, sorted(spec["groups"][k]["methods"])] for k in sorted(expected)]
+        digest = hashlib.sha256(json.dumps(split, separators=(",", ":")).encode()).hexdigest()
+        self.assertEqual(digest, "6b9d126bd82fabef8a071167638884f094905cdbee16741fac5996fb40ccf0cd",
+                         "Review changes to the RPC privilege split")
+        self.assertCountEqual((m for _, group in split for m in group), declared.keys())
         self.assertEqual(spec["object"], "homenet")
-        self.assertEqual(set(names), set(expected))
-        self.assertEqual(set(spec["groups"]), set(expected))
+        self.assertEqual(set(names), expected)
+        self.assertEqual(set(spec["groups"]), expected)
         for group, rule in spec["groups"].items():
             self.assertEqual(names[group], "homenet-web" + ("" if group == "read" else "-" + group))
             self.assertEqual(rule["acl_mode"], "read" if group == "read" else "write")
-            self.assertCountEqual(rule["methods"], expected[group].split(), group)
             entry = acl[names[group]]
             mode = rule["acl_mode"]
             self.assertEqual(set(entry), {"description", mode}, group)
+            self.assertEqual(entry["description"], spec["packages"]["homenet-web"]["descriptions"][group])
             self.assertEqual(entry[mode]["ubus"][spec["object"]], rule["methods"], group)
             want_ubus = {spec["object"]} | set(extras.get(group, {}).get("ubus", {}))
             self.assertEqual(set(entry[mode]["ubus"]), want_ubus, group)

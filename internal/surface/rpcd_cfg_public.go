@@ -70,9 +70,7 @@ type publicTrial struct {
 
 func publicReviewWithTrial(name string, opts map[string]any, check, inspect localPublicCheck, saved *retainedIndex, trial *publicTrial) cfgReply {
 	name = strings.ToLower(strings.TrimSuffix(name, "."))
-	if name != "" && !business.CanonicalDomain(name) || !validParams(opts, []paramSpec{
-		{"retire_obsolete", kindBool, false}, {"confirm_retirement", kindBool, false}, {"lookup", kindBool, false}, {"offset", kindInt, false}, {"fingerprint", kindString, false}, {"confirm", kindBool, false}, {"permission", kindBool, false}, {"exceptions", kindArray, false}, {"exception", kindObject, false}, {"preserve", kindObject, false}, {"order_permission", kindBool, false},
-	}) {
+	if name != "" && !business.CanonicalDomain(name) || !validParams(opts, publicReviewParams) {
 		return cfgErr(codeInvalidParam)
 	}
 	items, move, ok := publicChoices(opts)
@@ -385,7 +383,7 @@ func publicChoices(opts map[string]any) ([]compiler.PublicException, compiler.Pu
 	}
 	parse := func(v any) (compiler.PublicException, bool) {
 		raw, ok := v.(map[string]any)
-		if !ok || !validParams(raw, []paramSpec{{"domain", kindString, true}, {"owner", kindString, true}, {"source", kindString, true}}) {
+		if !ok || !validParams(raw, publicExceptionParams) {
 			return compiler.PublicException{}, false
 		}
 		item := compiler.PublicException{Domain: raw["domain"].(string), Source: raw["source"].(string), Owner: raw["owner"].(string)}

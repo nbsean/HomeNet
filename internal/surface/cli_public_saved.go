@@ -72,7 +72,7 @@ func savedPlan(e *txn.Engine, l txn.PublicLedger, head string, req map[string]an
 	}
 	remove, withdraw := req["remove"].(map[string]any)
 	if withdraw {
-		if projections == nil && !fix.Adjusted() || !validParams(remove, []paramSpec{{"exceptions", kindArray, false}, {"preserve", kindObject, false}}) {
+		if projections == nil && !fix.Adjusted() || !validParams(remove, publicRemoveParams) {
 			return cfgErr(codeInvalidParam)
 		}
 		list, move, ok := publicChoices(remove)

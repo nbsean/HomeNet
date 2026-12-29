@@ -426,6 +426,7 @@ var (
 // classifySurfaceFile is the naming convention:
 //
 //	surface.go         Main dispatch + shared rpcd envelope (rpcd process)
+//	rpcd_contract_gen.go  generated method tables        no imports
 //	rpcd_ro_*.go       read-only rpcd methods             no txn, no task
 //	rpcd_task_*.go     task_start_* / task_status entry   no txn
 //	taskrun_*.go       __task-run process (business closures may use txn)
@@ -440,7 +441,7 @@ func classifySurfaceFile(base string) (surfaceClass, bool) {
 		return classRpcdRO, true
 	case strings.HasPrefix(base, "rpcd_task_"):
 		return classRpcdTask, true
-	case strings.HasPrefix(base, "rpcd_cfg_"):
+	case base == "rpcd_contract_gen.go", strings.HasPrefix(base, "rpcd_cfg_"):
 		return classRpcdCfg, true
 	case strings.HasPrefix(base, "taskrun_nezha_"):
 		return classTaskRunNezha, true
@@ -465,6 +466,9 @@ func TestSurfaceFileBoundaries(t *testing.T) {
 		}
 		seen++
 		base := filepath.Base(sf.path)
+		if base == "rpcd_contract_gen.go" && len(sf.file.Imports) != 0 {
+			t.Errorf("%s: generated RPC tables must not import any package", sf.path)
+		}
 		cls, ok := classifySurfaceFile(base)
 		if !ok {
 			t.Errorf("%s: unclassified surface file; rename it to one of surface.go, engine.go, rpcd_ro_*, rpcd_task_*, taskrun_*, cli_*", sf.path)

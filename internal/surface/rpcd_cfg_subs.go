@@ -22,11 +22,6 @@ import (
 // update is the diag task task_start_sub_update. This file must not import
 // txn or task.
 
-var cfgSubMethods = []cfgMethod{
-	{name: "service_rules", run: runServiceRules, params: []paramSpec{{"plan", kindObject, false}}},
-	{name: "sub_status", run: runSubStatus},
-}
-
 // subCtlGet is the controller seam (tests): "<body>\n<status>".
 var subCtlGet = func(ctx context.Context, path string) string {
 	paths := platform.LoadPaths()

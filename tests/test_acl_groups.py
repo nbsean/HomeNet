@@ -6,7 +6,7 @@ read group grants no task_start_* method and no write access.
 
 The registered method set is the go backend's `list` output when
 HOMENET_GO_BINARY is available; it is always cross-checked against the
-static expectation so the test never silently passes on an empty set.
+declared RPC inputs so the test never silently passes on an empty set.
 """
 
 from __future__ import annotations
@@ -15,17 +15,18 @@ import json
 import os
 import subprocess
 import unittest
+from pathlib import Path
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ACL_JSON = os.path.join(REPO_ROOT, "luci-app-homenet", "root", "usr", "share", "rpcd", "acl.d", "luci-app-homenet.json")
-
-READ_GROUP = "luci-app-homenet"
+CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
+ACL = json.loads((CONTRACTS / "acl-groups.json").read_bytes())
+PACKAGE = ACL["packages"]["luci-app-homenet"]
+ACL_JSON = CONTRACTS.parent / PACKAGE["acl_file"]
+READ_GROUP = PACKAGE["group_names"]["read"]
 EXPECTED = {
-    READ_GROUP: ("read", {"status", "snapshots", "task_status", "intent_get", "secret_list", "audit_v4", "render_report", "nezha_status", "web_config", "adopt_preview", "sub_status", "service_rules", "access_status"}),  # T-C V2-1  # T-C V2-2  # T-C V2-4
-    "luci-app-homenet-diag": ("write", {"task_start_probe", "task_start_nezha_pull", "task_start_data_refresh", "task_start_sub_update"}),  # T-C V2-4
-    "luci-app-homenet-admin": ("write", {"task_start_sync", "task_start_apply", "task_start_public", "public_result", "task_start_rollback", "intent_set", "secret_set", "secret_batch", "secret_delete", "inbound_rotate", "inbound_export", "inbound_network", "access_manage", "network_review", "dns_reconnect", "media_unpin", "nezha_import", "task_start_acme_renew", "web_config_set", "task_start_adopt", "task_start_adopt_restore", "task_start_vps_discover", "task_start_vps_nodes"}),  # T-C V2-1  # T-C V2-3  # T-C V2-4  # T-C V2-5  # B4
+    PACKAGE["group_names"][name]: (group["acl_mode"], set(group["methods"]))
+    for name, group in ACL["groups"].items()
 }
-GO_METHODS = set().union(*(m for _, m in EXPECTED.values()))
+GO_METHODS = set(json.loads((CONTRACTS / "rpc-methods.json").read_bytes())["methods"])
 
 
 def _acl() -> dict:
@@ -56,7 +57,7 @@ def _group_methods(group: dict) -> list[str]:
 
 def _registered_methods() -> set[str]:
     binary = os.environ.get("HOMENET_GO_BINARY", "")
-    if binary and os.path.isfile(binary):
+    if binary:
         out = subprocess.run([binary, "__rpcd", "list"], capture_output=True, text=True, timeout=30, check=True).stdout
         return set(json.loads(out))
     return set(GO_METHODS)
@@ -66,6 +67,7 @@ class TestAclGroups(unittest.TestCase):
     def test_every_registered_method_in_exactly_one_group(self) -> None:
         acl = _acl()
         registered = _registered_methods()
+        self.assertEqual(len(GO_METHODS), 40)
         self.assertEqual(registered, GO_METHODS)
         owners: dict[str, list[str]] = {}
         for name, group in acl.items():
@@ -82,6 +84,7 @@ class TestAclGroups(unittest.TestCase):
         self.assertEqual(set(acl), set(EXPECTED))
         for name, (mode, methods) in EXPECTED.items():
             group = acl[name]
+            self.assertEqual(mode, "read" if name == READ_GROUP else "write")
             self.assertEqual(set(group), {"description", mode}, name)
             if name == READ_GROUP:  # T-C v1.3 S2-C
                 self.assertEqual(set(group[mode]), {"ubus", "uci"})

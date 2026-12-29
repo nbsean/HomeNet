@@ -15,59 +15,19 @@ import (
 // private files or invokes any transaction or command handler.
 func publicRequestOK(req map[string]any) bool {
 	op, _ := req["action"].(string)
-	spec := []paramSpec{{"action", kindString, true}, {"head", kindString, op != "read" && op != "history"}}
-	switch op {
-	case "preview":
-		spec = append(spec, paramSpec{"proposal", kindObject, true}, paramSpec{"domain", kindString, false}, paramSpec{"offset", kindInt, false}, paramSpec{"fingerprint", kindString, false})
-	case "history":
-	case "preview_history", "preview_predecessor":
-		spec = append(spec, paramSpec{"personal_offset", kindInt, false}, paramSpec{"generation_id", kindString, op == "preview_history"}, paramSpec{"domain", kindString, false}, paramSpec{"offset", kindInt, false}, paramSpec{"fingerprint", kindString, false})
-	case "review_saved", "review_withdraw":
-		spec = append(spec, paramSpec{"domain", kindString, false}, paramSpec{"offset", kindInt, false}, paramSpec{"fingerprint", kindString, false})
-		if op == "review_saved" {
-			spec = append(spec, paramSpec{"personal_offset", kindInt, false})
-		} else {
-			spec = append(spec, paramSpec{"remove", kindObject, true})
-		}
-	case "apply_saved", "withdraw", "restore_history", "rollback_predecessor":
-		if op != "withdraw" {
-			spec = append(spec, paramSpec{"personal_permission", kindBool, false})
-		}
-		if op == "restore_history" || op == "rollback_predecessor" {
-			spec = append(spec, paramSpec{"generation_id", kindString, true}, paramSpec{"exception_permission", kindBool, false})
-		}
-		if op == "withdraw" {
-			spec = append(spec, paramSpec{"remove", kindObject, true}, paramSpec{"restore_ads", kindBool, false}, paramSpec{"restore_download", kindBool, false})
-		}
-		spec = append(spec, paramSpec{"permission", kindBool, false}, paramSpec{"order_permission", kindBool, false}, paramSpec{"accept_scope_change", kindBool, false})
-		spec = append(spec, paramSpec{"challenge", kindString, true}, paramSpec{"fingerprint", kindString, true}, paramSpec{"confirm", kindBool, true}, paramSpec{"window_confirmed", kindBool, true})
-	case "resume_http":
-		spec = append(spec, paramSpec{"confirm", kindBool, true}, paramSpec{"accept_unverified_http", kindBool, true})
-	case "save":
-		spec = append(spec, paramSpec{"proposal", kindObject, true}, paramSpec{"fingerprint", kindString, true}, paramSpec{"replace_draft", kindBool, false})
-	case "approve":
-		spec = append(spec, paramSpec{"confirm_retirement", kindBool, false}, paramSpec{"accept_scope_change", kindBool, false}, paramSpec{"challenge", kindString, true}, paramSpec{"confirm", kindBool, true}, paramSpec{"permission", kindBool, false}, paramSpec{"order_permission", kindBool, false}, paramSpec{"replace_grant", kindBool, false})
-	case "review", "review_grant":
-		spec = append(spec, paramSpec{"offset", kindInt, false}, paramSpec{"domain", kindString, false})
-	case "activate":
-		spec = append(spec, paramSpec{"grant_sequence", kindInt, true}, paramSpec{"initialize", kindBool, true}, paramSpec{"accept_unverified_http", kindBool, false}, paramSpec{"window_confirmed", kindBool, true}, paramSpec{"confirm", kindBool, true})
-	case "read", "cancel", "revoke":
-	default:
-		return false
-	}
-
-	if !validParams(req, spec) {
+	spec := publicRequestParams(op)
+	if spec == nil || !validParams(req, spec) {
 		return false
 	}
 	if opts, ok := req["proposal"].(map[string]any); ok {
-		if !validParams(opts, []paramSpec{{"exception", kindObject, false}, {"exceptions", kindArray, false}, {"preserve", kindObject, false}, {"retire_obsolete", kindBool, false}}) {
+		if !validParams(opts, publicProposalParams) {
 			return false
 		}
 		_, _, valid := publicChoices(opts)
 		return valid
 	}
 	if remove, ok := req["remove"].(map[string]any); ok {
-		if !validParams(remove, []paramSpec{{"exceptions", kindArray, false}, {"preserve", kindObject, false}}) {
+		if !validParams(remove, publicRemoveParams) {
 			return false
 		}
 		xs, x, valid := publicChoices(remove)
@@ -78,7 +38,7 @@ func publicRequestOK(req map[string]any) bool {
 
 func startPublic() int {
 	const m = "task_start_public"
-	p, ok := readCfgParams(os.Stdin, []paramSpec{{"request", kindObject, true}})
+	p, ok := readCfgParams(os.Stdin, taskStartPublicParams)
 	req, _ := p["request"].(map[string]any)
 	if !ok || !publicRequestOK(req) || req["action"] == "resume_http" {
 		return emitCfg(m, cfgErr(codeInvalidParam))
@@ -96,7 +56,7 @@ func startPublic() int {
 
 func publicResult() int {
 	const m = "public_result"
-	p, ok := readCfgParams(os.Stdin, []paramSpec{{"task_id", kindString, true}})
+	p, ok := readCfgParams(os.Stdin, publicResultParams)
 	id, _ := p["task_id"].(string)
 	if !ok || !task.ValidID(id) {
 		return emitCfg(m, cfgErr(codeInvalidParam))

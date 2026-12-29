@@ -20,10 +20,6 @@ import (
 // and returns only the redacted report (never the plan, never a credential).
 // This file must not import txn or task.
 
-var cfgAdoptMethods = []cfgMethod{
-	{name: "adopt_preview", run: runAdoptPreview, params: []paramSpec{{"clean", kindBool, false}}},
-}
-
 // adoptUCIKeys are the openclash.config keys the preview reads (the managed
 // set plus the invariants and the custom DNS switch).
 func adoptUCIKeys() []string {

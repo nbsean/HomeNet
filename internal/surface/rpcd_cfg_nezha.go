@@ -19,12 +19,6 @@ import (
 // fails; it never compiles or applies. task_start_nezha_pull is a task
 // method (rpcd_task_methods.go) whose runner is taskrun_nezha_pull.go.
 
-var cfgNezhaMethods = []cfgMethod{
-	{name: "nezha_status", run: runNezhaStatus},
-	{name: "nezha_import", write: true, run: runNezhaImport, params: []paramSpec{
-		{"vps_id", kindInt, true}, {"nodes", kindArray, false}, {"source", kindString, false}}}, // v2.2.0: + source
-}
-
 // All imports (including automated imports) use the same durable pair.
 var saveNodePair = (*cfgTx).saveIntentPair
 

@@ -3,41 +3,53 @@
 package surface
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/nbsean/HomeNet/internal/intent"
+	"github.com/nbsean/HomeNet/internal/nezha"
+	"github.com/nbsean/HomeNet/internal/vault"
 )
 
-// v2.0.0: contract 3 / contract_max 3; the capabilities feature map (no
-// envelope_v3: the envelope is mandatory). The exact shape is pinned here.
 func TestContractScalarAndCapabilities(t *testing.T) {
-	want := map[string]any{"acme": true /* B3b: task_start_acme_renew */, "ca_fingerprint": true, "network_preset": true, "probe_scope": true, // B3: ca_fingerprint wired
-		"naive_outbound": true, "vps_protocols": []any{"hysteria2", "vless-reality", "vless-ws-tls", "naive"}} // B2: + vless-ws-tls
-	want["ca_fingerprint_protocols"] = []any{"anytls", "vless-ws-tls"} // B3: never hysteria2 / vless-reality
-	want["smart_toggle"] = true
-	want["web_config"] = true // v1.5.0 PR L: console entry
-	want["adopt"], want["rule_sets"] = true, true
-	want["data_refresh"], want["smart_lightgbm"] = true, true // v2.0.0
-	want["fast_recovery"], want["dns_evidence"] = true, true
-	want["dns_aaaa"] = true
-	want["recovery_traffic"], want["service_trace"] = true, true
-	want["media_exits"] = true
-	want["path_groups"] = true
-	want["exit_recovery"] = true
-	want["business_rules"] = true
-	want["rule_switches"] = true
-	want["layered_rules"] = true
-	want["network_review"] = true
-	want["service_routes"], want["rule_inspection"] = true, true
-	want["rule_sets_inline"], want["via_auto"] = true, true // v2.1.0
-	want["inbound_quick"], want["tailscale_exit"] = true, true
-	want["public_tasks"] = true
-	want["access_status"] = true
-	want["sub_update"] = true   // v2.1.3
-	want["vps_discover"] = true // v2.2.0
-	want["vps_nodes"] = true    // v2.3.0
+	raw, err := os.ReadFile(filepath.Join("..", "..", "contracts", "capabilities.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct{ Type string }
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{}
+	for name, field := range schema.Properties {
+		if field.Type == "boolean" {
+			want[name] = true
+		}
+	}
+	for name, protocols := range map[string][]string{
+		"ca_fingerprint_protocols": vault.CAPinProtocols(),
+		"vps_protocols":            nezha.DeployProtocols(),
+	} {
+		if schema.Properties[name].Type != "array" || len(protocols) == 0 {
+			t.Fatalf("invalid protocol capability %s", name)
+		}
+		values := make([]any, len(protocols))
+		for i, protocol := range protocols {
+			values[i] = protocol
+		}
+		want[name] = values
+	}
+	// Keep an independent wire check for removed features, protocol order and spelling.
+	if got := fmt.Sprintf("%x", sha256.Sum256(statusCapabilities())); got != "a55b36fd8ce010f758ce18cdea34778fc6328091b8313226c9a46260b019a6c1" {
+		t.Fatalf("review status capabilities change: %s", got)
+	}
 	var st map[string]any
 	if err := json.Unmarshal(statusCapabilities(), &st); err != nil || !reflect.DeepEqual(st, want) {
 		t.Fatalf("status.capabilities %s", statusCapabilities())

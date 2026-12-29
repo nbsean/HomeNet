@@ -139,78 +139,13 @@ func (b *rpcBox) waitFinal(id string) map[string]any {
 
 // TestListEightMethodsAndSignatures keeps its name for the tsv mapping.
 func TestListEightMethodsAndSignatures(t *testing.T) {
-	b := newRPCBox(t)
 	out, err := exec.Command(os.Args[0], "__rpcd", "list").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m map[string]map[string]any // T-C V2-1: values may be int / table
-	if err := json.Unmarshal(out, &m); err != nil || len(m) != 40 {
-		t.Fatalf("list: %s", out)
+	if len(out) != 1815 || string(out) != string(registeredSignatures(t))+"\n" {
+		t.Fatalf("unexpected rpcd list (%d bytes): %s", len(out), out)
 	}
-	if m["task_start_rollback"]["snapshot"] != "string" || m["task_status"]["task_id"] != "string" || m["task_start_rollback"]["retry"] != "string" || len(m["task_start_rollback"]) != 2 || len(m["task_status"]) != 1 {
-		t.Fatalf("signatures: %s", out)
-	}
-	if len(m["task_start_probe"]) != 2 || m["task_start_probe"]["scope"] != "string" || m["task_start_probe"]["groups"] != "string" { // B4
-		t.Fatalf("probe signature: %s", out)
-	}
-	if _, has := m["audit"]; has { // v2.0.0: the v3 audit RPC is removed
-		t.Fatalf("audit still registered: %s", out)
-	}
-	for _, k := range []string{"status", "snapshots", "task_start_sync"} { // T-C V2-2: task_start_apply requires a generation_id (asserted below)
-		if v, ok := m[k]; !ok || len(v) != 0 {
-			t.Fatalf("%s signature: %s", k, out)
-		}
-	}
-	// T-C V2-1: exact key sets and blobmsg types of the 5 v4 methods
-	// ("string" -> string, number -> int32, {} -> table).
-	isTable := func(v any) bool { x, ok := v.(map[string]any); return ok && len(x) == 0 }
-	isInt := func(v any) bool { _, ok := v.(float64); return ok }
-	isStr := func(v any) bool { return v == "string" }
-	isArr := func(v any) bool { x, ok := v.([]any); return ok && len(x) == 0 } // T-C V2-4
-	want := map[string]map[string]func(any) bool{
-		"intent_get":       {},
-		"secret_list":      {},
-		"intent_set":       {"base_revision": isInt, "base_sha256_prefix": isStr, "intent": isTable, "business_review": isTable},
-		"secret_set":       {"ref": isStr, "type": isStr, "value": isStr, "fields": isTable},
-		"secret_delete":    {"ref": isStr},
-		"secret_batch":     {"items": isArr, "rotate": isTable, "initial": isTable, "business_review": isTable},
-		"audit_v4":         {},                 // T-C V2-2
-		"render_report":    {"task_id": isStr}, // T-C V2-2
-		"task_start_adopt": {"confirm": isStr, "confirm_window": isStr, "clean": isStr},
-
-		"task_start_adopt_restore": {"retry": isStr},
-
-		"public_result": {"task_id": isStr}, "task_start_public": {"request": isTable},
-		"task_start_apply": {"generation_id": isStr, "confirm_window": isStr}, // T-C V2-2
-
-		"inbound_rotate":  {"ref": isStr, "protocol": isStr, "ss_cipher": isStr}, // T-C V2-3
-		"access_status":   {},
-		"access_manage":   {"request": isTable},
-		"network_review":  {"query": isStr, "draft": isTable, "dns_proof": isStr, "dns_probe": func(v any) bool { return v == true }},
-		"dns_reconnect":   {"group": isStr, "confirm": func(v any) bool { return v == true }},
-		"media_unpin":     {"group": isStr, "confirm": func(v any) bool { return v == true }},
-		"inbound_network": {"listener_id": isStr},
-		"inbound_export":  {"listener_id": isStr, "endpoint_override": isTable}, // T-C V2-3
-
-		"nezha_status":          {},                                                 // T-C V2-4
-		"task_start_nezha_pull": {},                                                 // T-C V2-4
-		"nezha_import":          {"vps_id": isInt, "nodes": isArr, "source": isStr}, // T-C V2-4; v2.2.0: + source
-
-		"task_start_acme_renew": {"vps_id": isInt, "host": isStr, "force": func(v any) bool { return v == true }, "deploy_pat": isStr}, // v1.3 B3b
-	}
-	for name, keys := range want {
-		got, ok := m[name]
-		if !ok || len(got) != len(keys) {
-			t.Fatalf("%s signature: %s", name, out)
-		}
-		for k, check := range keys {
-			if v, has := got[k]; !has || !check(v) {
-				t.Fatalf("%s.%s signature: %s", name, k, out)
-			}
-		}
-	}
-	_ = b
 }
 
 func TestTaskStartParamValidation(t *testing.T) {
@@ -408,7 +343,7 @@ func TestProbeGroupsValidatedAgainstGenerationRPC(t *testing.T) {
 
 func TestAdoptWindowArgument(t *testing.T) {
 	for value, want := range map[string]string{"1": "", "true": "invalid_confirm_window", "0": "invalid_confirm_window"} {
-		if got := checkStartParams("adopt", map[string]string{"confirm": "012345abcdef", "confirm_window": value}); got != want {
+		if got := mustTaskMethod(t, "adopt").checkStartParams(map[string]string{"confirm": "012345abcdef", "confirm_window": value}); got != want {
 			t.Fatalf("confirm_window %q: %q", value, got)
 		}
 	}

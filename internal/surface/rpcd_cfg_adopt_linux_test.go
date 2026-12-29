@@ -181,7 +181,7 @@ func TestCleanPreviewChoice(t *testing.T) {
 		t.Fatal("preview consent")
 	}
 	for _, v := range []string{"1", "true", "0", ""} {
-		code := checkStartParams("adopt", map[string]string{"confirm": next["confirm"].(string), "clean": v})
+		code := mustTaskMethod(t, "adopt").checkStartParams(map[string]string{"confirm": next["confirm"].(string), "clean": v})
 		if (code == "") != (v == "1") {
 			t.Fatal("invalid task consent")
 		}

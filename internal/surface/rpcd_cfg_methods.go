@@ -37,7 +37,7 @@ func runIntentGet(_ map[string]any) map[string]any {
 		out["config_recovery"] = n
 	}
 	out["enums"] = intent.Enums()
-	addContract(out, intentCapabilities()) // rpcd_ro_contract.go: contract 2, contract_max, capabilities
+	addContract(out, intentCapabilities())
 	return out
 }
 

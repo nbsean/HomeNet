@@ -21,8 +21,8 @@ import (
 	"github.com/nbsean/HomeNet/internal/serve"
 )
 
-// aclGroups is a copy of contracts/acl-groups.json (a test pins equality):
-// only the contract's methods are forwarded.
+// scripts/generate-rpc.py copies the canonical ACL into the embed directory.
+// Only the contract's methods are forwarded.
 //
 //go:embed acl-groups.json
 var aclGroups []byte

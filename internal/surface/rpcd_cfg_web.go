@@ -25,12 +25,6 @@ import (
 // network, firewall and the proxy plugin are never touched. This file must
 // not import txn or task.
 
-var cfgWebMethods = []cfgMethod{
-	{name: "web_config", run: runWebConfig},
-	{name: "web_config_set", write: true, run: runWebConfigSet, params: []paramSpec{
-		{"enabled", kindBool, true}, {"port", kindInt, true}}},
-}
-
 const webDefaultPort = 8090
 
 // webAlwaysReserved: the LuCI web server ports and the default proxy core

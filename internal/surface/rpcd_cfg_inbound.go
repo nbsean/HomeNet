@@ -19,22 +19,6 @@ import (
 // (exemptPaths in rpcd_cfg_common.go), which still refuses any PEM private
 // key marker and any server private key byte.
 
-var groupConfirmParams = []paramSpec{{"group", kindString, true}, {"confirm", kindBool, true}}
-var rotateParams = []paramSpec{{"ref", kindString, true}, {"protocol", kindString, true}, {"ss_cipher", kindString, false}}
-
-var cfgInboundMethods = []cfgMethod{
-	{name: "dns_reconnect", write: true, run: runDNSReconnect, params: groupConfirmParams},
-	{name: "media_unpin", write: true, run: runUnpin, params: groupConfirmParams},
-	{name: "network_review", run: runNetworkReview, params: []paramSpec{
-		{"dns_probe", kindBool, false}, {"dns_proof", kindString, false}, {"query", kindString, true}, {"draft", kindObject, false}}},
-	{name: "access_status", run: runAccessStatus},
-	{name: "access_manage", write: true, run: runAccessManage, params: []paramSpec{{"request", kindObject, true}}},
-	{name: "inbound_network", run: runInboundNetwork, params: []paramSpec{{"listener_id", kindString, false}}},
-	{name: "inbound_rotate", write: true, run: runInboundRotate, params: rotateParams},
-	{name: "inbound_export", run: runInboundExport, params: []paramSpec{
-		{"listener_id", kindString, true}, {"endpoint_override", kindObject, false}}},
-}
-
 const exportDirName = "export"
 
 // clientPath is $HOMENET_ETC/export/inbound-<ref>.client.json.

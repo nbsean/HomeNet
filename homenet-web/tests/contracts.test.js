@@ -22,6 +22,8 @@ const P = require('./paths.js');
 const { contracts } = require('./schema-lite.js');
 
 const C = contracts(P.CONTRACTS);
+const METHODS = C.set['rpc-methods.json'].methods;
+const CONTRACT = C.set['status.schema.json'].properties;
 const SHIPPED = fs.readFileSync(path.join(P.WWW, 'api.js'), 'utf8');
 // Static analysis depends on readable function names. Runtime tests use the built adapter.
 const SRC = fs.readFileSync(path.join(P.PKG, 'assets', 'api.js'), 'utf8');
@@ -45,8 +47,21 @@ function schemaFor(method, body) {
   return '';
 }
 
+test('contracts: the Web ACL covers the closed RPC inputs exactly once', () => {
+  const { object, groups, packages } = C.set['acl-groups.json'];
+  const acl = JSON.parse(fs.readFileSync(path.join(P.ROOTFS, 'usr/share/rpcd/acl.d/homenet-web.json'), 'utf8'));
+  const granted = [];
+  for (const [group, rule] of Object.entries(groups)) {
+    const name = packages['homenet-web'].group_names[group];
+    const methods = acl[name][rule.acl_mode].ubus[object];
+    assert.deepStrictEqual(methods, rule.methods, name);
+    granted.push(...methods);
+  }
+  assert.deepStrictEqual(granted.sort(), Object.keys(METHODS).sort());
+});
+
 test('contracts: dialect, version and the validator rejects bad bodies', () => {
-  for (const [f, doc] of Object.entries(C.set)) assert.strictEqual(doc['x-contract-version'], 4, f);
+  for (const [f, doc] of Object.entries(C.set)) assert.strictEqual(doc['x-contract-version'], CONTRACT.contract_max.const, f);
   assert.match(C.check('audit_v4.schema.json', { ok: true, method: 'audit_v4', mode: 'v4', pass: true, intent_drift: false,
     generation_id: null, findings: [{ code: 'x', severity: 'odd', path: '' }], summary: { fail: 0, warn: 0, info: 0 } }), /not in enum/);
   assert.match(C.check('error.schema.json', { ok: false, code: 'E_NEW_UNLISTED', envelope: { v: 1, ok: false, code: 'E_BUSY' } }), /not in enum/);
@@ -90,8 +105,16 @@ function checkEnvelope(method, body) {
   assert.strictEqual(e.code, body.ok === false ? body.code : 'ok', method + ' envelope.code');
   envChecked++;
 }
-async function checked(method, params) {
+async function checked(method, params = {}) {
+  assert.ok(Object.hasOwn(METHODS, method), method);
+  const fields = METHODS[method].params;
+  for (const key of Object.keys(params)) assert.ok(Object.hasOwn(fields, key), method + '.' + key);
   const body = await call(method, params);
+  if (body.ok) {
+    for (const [key, field] of Object.entries(fields)) {
+      if (field.required) assert.ok(Object.hasOwn(params, key), method + '.' + key);
+    }
+  }
   const sch = schemaFor(method, body);
   if (sch) {
     assert.strictEqual(C.check(sch, body), '', method + ' vs ' + sch);
@@ -124,7 +147,7 @@ test('stub: serves the offline console data byte-for-byte', async () => {
 test('stub: status / intent_get carry contract 4 and the capabilities', async () => {
   await reset();
   const st = await checked('status');
-  assert.strictEqual(st.contract, 4);
+  assert.strictEqual(st.contract, CONTRACT.contract.const);
   assert.strictEqual(C.check('capabilities.schema.json', st.capabilities), '');
   const ig = await checked('intent_get');
   assert.strictEqual(C.check('capabilities.schema.json', ig.capabilities), '');
@@ -143,9 +166,9 @@ test('stub: every audit scenario; the malformed one is outside the contract', as
 
 test('stub: render_report, task life cycle and error envelopes', async () => {
   await reset({ taskPolls: 2 });
-  await checked('render_report', { task_id: 't-20260101T000000Z-00000001' });
+  const report = await checked('render_report', { task_id: 't-20260101T000000Z-00000001' });
   for (const m of ['task_start_sync', 'task_start_apply', 'task_start_probe', 'task_start_nezha_pull']) {
-    const acc = await checked(m, {});
+    const acc = await checked(m, m === 'task_start_apply' ? { generation_id: report.generation_id } : {});
     let s;
     do { s = await checked('task_status', { task_id: acc.task_id }); } while (s.state === 'running' || s.state === 'queued');
     assert.strictEqual(s.state, 'succeeded');

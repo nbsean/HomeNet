@@ -30,6 +30,9 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
+      - name: Check generated RPC contracts and ACLs
+        run: python3 -B scripts/generate-rpc.py --check
+
       - name: Exercise the installer offline with BusyBox
         run: |
           if ! command -v busybox >/dev/null; then sudo apt-get update && sudo apt-get install -y busybox; fi

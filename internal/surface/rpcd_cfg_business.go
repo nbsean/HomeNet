@@ -54,16 +54,12 @@ func withBusinessRequest(p map[string]any, fn func(*cfgTx) map[string]any) map[s
 	}
 	switch r["mode"] {
 	case "confirm":
-		if !validParams(r, []paramSpec{{"mode", kindString, true}, {"fingerprint", kindString, true}, {"changes", kindBool, true}, {"permission", kindBool, false}}) {
+		if !validParams(r, businessConfirmParams) {
 			return cfgErr(codeInvalidParam)
 		}
 		return withCfgLock(run)
 	case "preview":
-		if !validParams(r, []paramSpec{
-			{"mode", kindString, true}, {"offset", kindInt, false},
-			{"path_target", kindString, false}, {"path_previous", kindString, false},
-			{"path_failures", kindArray, false}, {"path_domain", kindString, false},
-		}) {
+		if !validParams(r, businessPreviewParams) {
 			return cfgErr(codeInvalidParam)
 		}
 		if r["path_target"] == nil && (r["path_previous"] != nil || r["path_failures"] != nil) ||
