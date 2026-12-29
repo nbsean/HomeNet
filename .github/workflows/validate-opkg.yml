@@ -177,7 +177,7 @@ jobs:
           sudo cp -r luci-app-homenet /tmp/rootfs/root/HomeNet/
           sudo cp tests/test_luci_app_homenet.py /tmp/rootfs/root/HomeNet/tests/
           sudo cp tests/_impl.py /tmp/rootfs/root/HomeNet/tests/
-          sudo cp -r scripts packaging VERSION /tmp/rootfs/root/HomeNet/
+          sudo cp -r contracts scripts packaging VERSION /tmp/rootfs/root/HomeNet/
           sudo cp -r tests/helpers /tmp/rootfs/root/HomeNet/tests/
           sudo install -m 0755 ./homenet-amd64 /tmp/rootfs/usr/bin/homenet
           sudo chroot /tmp/rootfs /bin/sh -c '
