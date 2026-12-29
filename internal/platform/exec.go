@@ -166,11 +166,16 @@ func exitStatus(cmd *exec.Cmd, err error) (int, error) {
 // in `__task-run` mode the process stdio is already /dev/null (§2.3), so
 // nothing reaches a task file or log_tail through this path.
 //
+// Optional KEY=value overrides apply only to the child. os/exec uses the
+// last value for each key.
 // code is the exit status; err is set only when the process could not be
 // started or ctx expired (child killed).
-func RunInherit(ctx context.Context, name string, args []string) (int, error) {
+func RunInherit(ctx context.Context, name string, args []string, overrides ...string) (int, error) {
 	out, errw := inheritedStdio()
 	cmd := newCmd(name, args, nil, "", nil, out, errw)
+	if len(overrides) != 0 {
+		cmd.Env = append(os.Environ(), overrides...)
+	}
 	if err := cmd.Start(); err != nil {
 		return -1, err
 	}

@@ -18,7 +18,13 @@ import (
 // `"$OPENCLASH_INIT" start 9>&-`): a daemonized grandchild holding the
 // streams cannot turn a successful start into a failure. true when rc==0.
 func (e *Engine) runInit(ctx context.Context, path, verb string) bool {
-	code, err := platform.RunInherit(ctx, path, []string{verb})
+	var env []string
+	if path == e.Env.OpenClashInit {
+		// Ruby parses OpenClash's inline -e source using the locale even
+		// with -E UTF-8. C.UTF-8 works on musl without a locale archive.
+		env = []string{"LC_ALL=C.UTF-8", "LANG=C.UTF-8", "LC_CTYPE=C.UTF-8"}
+	}
+	code, err := platform.RunInherit(ctx, path, []string{verb}, env...)
 	return err == nil && code == 0
 }
 
@@ -171,6 +177,7 @@ func (e *Engine) restoreVerified(ctx context.Context, snap string) (ok bool) {
 			})
 		} else {
 			if _, statErr := os.Lstat(e.liveCfg()); os.IsNotExist(statErr) {
+				e.Warn("快照恢复后没有受管配置，OpenClash 可能使用备用配置。请核对实际配置和入站监听，确认原业务是否恢复")
 				leaving.retireCopy()
 			}
 			err = compiler.ForgetApplied(e.v4Staging())

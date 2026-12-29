@@ -57,7 +57,13 @@ func newBareBox(t *testing.T) *box {
 	}
 	os.WriteFile(b.uciCfg, []byte("config openclash 'config'\n\toption enable '1'\n"), 0o600)
 	b.setInit("exit 0")
-	writeExec(t, filepath.Join(b.bin, "uci"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+b.uciLog+"'\n[ \"$1\" = \"-q\" ] && { echo 0; exit 0; }\nexit 0\n")
+	writeExec(t, filepath.Join(b.bin, "uci"), `#!/bin/sh
+printf '%s\n' "$*" >> '`+b.uciLog+`'
+case "$*" in
+  "-q get openclash.config.enable") sed -n "s/.*option enable '\([01]\)'$/\1/p" '`+b.uciCfg+`';;
+  -q*) echo 0;;
+esac
+`)
 	t.Setenv("PATH", b.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	repo, _ := filepath.Abs(filepath.Join("..", ".."))
 	t.Setenv("HOMENET_SHARE_DIR", repo)

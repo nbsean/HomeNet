@@ -143,6 +143,71 @@ func TestConcurrentApplyLoserExit1ZeroChange(t *testing.T) {
 	}
 }
 
+func TestOpenClashInitLocale(t *testing.T) {
+	b := newBareBox(t)
+	e, _ := b.engine(true)
+	defer e.Close()
+	keys := []string{"LC_ALL", "LANG", "LC_CTYPE"}
+	for _, key := range keys {
+		t.Setenv(key, "C")
+	}
+	b.setInit(`[ "$LC_ALL:$LANG:$LC_CTYPE" = C.UTF-8:C.UTF-8:C.UTF-8 ]`)
+	for _, verb := range []string{"stop", "start"} {
+		if !e.runInit(t.Context(), e.Env.OpenClashInit, verb) {
+			t.Fatalf("OpenClash %s did not get UTF-8", verb)
+		}
+	}
+	writeExec(t, e.Env.NetworkInit, "#!/bin/sh\n"+`[ "$LC_ALL:$LANG:$LC_CTYPE" = C:C:C ]`)
+	if !e.runInit(t.Context(), e.Env.NetworkInit, "reload") {
+		t.Fatal("OpenClash locale leaked to network init")
+	}
+	for _, key := range keys {
+		if os.Getenv(key) != "C" {
+			t.Fatalf("parent %s changed", key)
+		}
+	}
+}
+
+func TestApplyOpenClashStartFailRollsBackBeforeWait(t *testing.T) {
+	b := newBox(t)
+	live := b.liveSHAs()
+	// Only the candidate start disables OpenClash and silently exits 0.
+	b.setInit(`if [ "$1" = start ] && [ -f '` + b.liveCfg + `' ]; then
+  sed -i "s/enable '1'/enable '0'/" '` + b.uciCfg + `'
+fi`)
+	e, s := b.engine(true)
+	defer e.Close()
+	e.Env.ApplySettleSecs = "12"
+	e.Sleep = func(context.Context, int) { t.Error("waited after start_fail") }
+	e.Probe = func(context.Context, string) (runtime.CoreIdentity, bool) {
+		t.Error("probed after start_fail")
+		return runtime.CoreIdentity{}, false
+	}
+	if code := e.Apply(t.Context()); code != ExitRestored || !strings.Contains(s.text(), "openclash.config.enable=0") {
+		t.Fatalf("apply: %d\n%s", code, s.text())
+	}
+	if !strings.Contains(s.text(), "OpenClash 可能使用备用配置") {
+		t.Fatal("missing warning about the absent managed configuration")
+	}
+	if strings.Contains(shaFile(t, b.uciLog), "set openclash.config.enable=") ||
+		shaFile(t, b.initLog) != "stop\nstart\nstop\nstart\n" || b.liveSHAs() != live || e.hasMarker("pending") {
+		t.Fatal("expected one snapshot restore without forcing enable")
+	}
+}
+
+func TestApplyFailedEnableReadIsNotStartFail(t *testing.T) {
+	b := newBox(t)
+	writeExec(t, filepath.Join(b.bin, "uci"), `#!/bin/sh
+[ "$3" = openclash.config.enable ] && { echo 0; exit 1; }
+exit 0
+`)
+	e, s := b.engine(true)
+	defer e.Close()
+	if e.Apply(t.Context()) != ExitOK || e.settleService(t.Context()) != ReasonDisabled {
+		t.Fatal(s.text())
+	}
+}
+
 // Probe failure (internal 11) → external exit 2, live restored.
 func TestApplyProbeFailRestoresExit2(t *testing.T) {
 	b := newBox(t)

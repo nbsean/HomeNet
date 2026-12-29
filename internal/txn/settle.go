@@ -94,16 +94,20 @@ func (e *Engine) settleOnce(ctx context.Context, gap int) string {
 	return e.settleController(ctx, b.Cfg)
 }
 
+func (e *Engine) openClashEnable(ctx context.Context) string {
+	out, _, code, err := e.Run.Run(ctx, "uci", []string{"-q", "get", "openclash.config.enable"}, nil)
+	if err != nil || code != 0 {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // settleService: fresh enable flag, then the procd instance state.
 func (e *Engine) settleService(ctx context.Context) string {
-	out, _, code, err := e.Run.Run(ctx, "uci", []string{"-q", "get", "openclash.config.enable"}, nil)
-	if err == nil && code == 0 && strings.TrimSpace(string(out)) != "1" {
-		return ReasonDisabled
-	}
-	if err != nil || code != 0 {
+	if e.openClashEnable(ctx) != "1" {
 		return ReasonDisabled // an unreadable flag is never assumed enabled
 	}
-	out, _, code, err = e.Run.Run(ctx, "ubus", []string{"call", "service", "list", `{"name":"openclash"}`}, nil)
+	out, _, code, err := e.Run.Run(ctx, "ubus", []string{"call", "service", "list", `{"name":"openclash"}`}, nil)
 	if err != nil || code != 0 {
 		return ReasonNotRunning
 	}

@@ -61,9 +61,11 @@ class TestGoBinaryUmask(unittest.TestCase):
         os.chmod(self.sec, 0o700)
         self.live_cfg = os.path.join(self.cfg_dir, "HomeNet-v4.yaml")
         w(os.path.join(t, "etc", "config", "openclash"), "config openclash 'config'\n", 0o600)
-        w(os.path.join(self.bin, "uci"), "#!/bin/sh\n[ \"$1\" = -q ] && { echo 0; exit 0; }\nexit 0\n", 0o755)
-        w(os.path.join(self.bin, "openclash-init"), "#!/bin/sh\nexit 0\n", 0o755)
+        w(os.path.join(self.bin, "uci"), "#!/bin/sh\n[ \"$3\" = openclash.config.enable ] && { echo 1; exit 0; }\n"
+          "[ \"$1\" = -q ] && { echo 0; exit 0; }\nexit 0\n", 0o755)
+        w(os.path.join(self.bin, "openclash-init"), '#!/bin/sh\n[ "$(umask)" = 0077 ] && [ "$LC_ALL" = C.UTF-8 ]\n', 0o755)
         self.env = dict(os.environ)
+        self.env["LC_ALL"] = "C"
         self.env.update({
             "PATH": self.bin + os.pathsep + os.environ.get("PATH", ""),
             "OPENCLASH_DIR": self.oc, "BACKUP_DIR": self.bdir, "HOMENET_ETC": os.path.join(t, "etc", "homenet"),

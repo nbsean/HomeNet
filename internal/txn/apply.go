@@ -141,6 +141,12 @@ func (e *Engine) phaseStart(ctx context.Context) bool {
 // non-zero) only ever trigger recovery, i.e. external exit 2/3.
 func (e *Engine) phaseProbe(ctx context.Context) bool {
 	e.writeState("PROBING", "")
+	// OpenClash start_fail can exit 0 after disabling the service.
+	// Only a confirmed zero short-circuits the normal readiness checks.
+	if e.openClashEnable(ctx) == "0" {
+		e.Warn("OpenClash 启动后已停用（openclash.config.enable=0），跳过探活并回滚，不自动启用")
+		return false
+	}
 	settle := e.Env.ApplySettleSecs
 	if settle == "" {
 		settle = "12"
