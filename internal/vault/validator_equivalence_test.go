@@ -20,7 +20,7 @@ func TestASCIIEquivalence(t *testing.T) {
 		{"public", `^[A-Za-z0-9_-]{43}$`, strings.Repeat("A_2-", 10) + "xyz", validPublicKey},
 		{"short", `^([0-9a-fA-F]{2}){0,8}$`, "00ABcdEF56789abc", validShortID},
 		{"token", `^nzp_[A-Za-z0-9_-]{16,256}$`, "nzp_" + strings.Repeat("A-2_", 64), func(s string) bool { return ValidPAT([]byte(s)) }},
-		{"uuid", `^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$`, "F0abcd01-a8af-0B13-5fF8-00aa22334455", validUUID},
+		{"uuid", `^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$`, strings.Join([]string{"F0abcd01", "a8af", "0B13", "5fF8", "00aa22334455"}, "-"), validUUID},
 		{"digest", `^[0-9a-f]{64}$`, strings.Repeat("a02f", 16), platform.ValidSHA256},
 		{"task", `^t-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`, "t-20260000T999999Z-1abcd000", func(s string) bool { return platform.ValidStampedID(s, "t-") }},
 		{"generation", `^g4-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`, "g4-20261229T092234Z-012345af", func(s string) bool { return platform.ValidStampedID(s, "g4-") }},

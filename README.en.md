@@ -15,7 +15,7 @@
 
 <!-- release:version -->
 
-**v1.0.0-rc.4** · [Feature availability](docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.5** · [Feature availability](docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -103,16 +103,16 @@ Download matching packages from [GitHub Releases](https://github.com/nbsean/Home
 Offline example for x86_64. Choose one format and the exact device architecture. Include `sha256sums` and `payloads.tsv`. Set `NEW_SUM` to the independently verified SHA-256 of the manifest. For APK, the installer verifies its embedded `homenet.pub` against a pinned SHA-256. Review the dry run before removing `--dry-run`.
 
 - **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
-  - `homenet-1.0.0_rc4-r1-x86_64.apk`
-  - `homenet-web-1.0.0_rc4-r1-noarch.apk`
-  - `luci-app-homenet-1.0.0_rc4-r1-noarch.apk`
+  - `homenet-1.0.0_rc5-r1-x86_64.apk`
+  - `homenet-web-1.0.0_rc5-r1-noarch.apk`
+  - `luci-app-homenet-1.0.0_rc5-r1-noarch.apk`
 - **[IPK](docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
-  - `homenet_1.0.0-rc.4-1_x86_64.ipk`
-  - `homenet-web_1.0.0-rc.4-1_all.ipk`
-  - `luci-app-homenet_1.0.0-rc.4-1_all.ipk`
+  - `homenet_1.0.0-rc.5-1_x86_64.ipk`
+  - `homenet-web_1.0.0-rc.5-1_all.ipk`
+  - `luci-app-homenet_1.0.0-rc.5-1_all.ipk`
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.4 --offline /mnt/new "$NEW_SUM" --dry-run
+sh install-openwrt.sh --version v1.0.0-rc.5 --offline /mnt/new "$NEW_SUM" --dry-run
 ```
 
 <!-- /release:install -->
@@ -120,7 +120,7 @@ sh install-openwrt.sh --version v1.0.0-rc.4 --offline /mnt/new "$NEW_SUM" --dry-
 > [!TIP]
 > **Automatic selection.** Copy [install-openwrt.sh](scripts/install-openwrt.sh) from the matching source. It checks the architecture and `sha256sums`. Append `--dry-run` to preview package selection without verifying checksums or dependencies.
 > ```sh
-> sh install-openwrt.sh --version v1.0.0-rc.4
+> sh install-openwrt.sh --version v1.0.0-rc.5
 > ```
 
 The installer takes a release tag. Keep original filenames for `sha256sums`. The `homenet_version` field reports the installed native version, such as `1.0.0_rc4-r1` for this APK candidate. Intent schema v5 and the RPC contract have independent version numbers. If assets are unavailable, use trusted source and follow the [offline guide](docs/getting-started.md#独立备份和离线续装).

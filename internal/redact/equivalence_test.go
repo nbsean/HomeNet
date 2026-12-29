@@ -3,12 +3,23 @@ package redact
 
 import (
 	"math/rand/v2"
+	"strings"
 	"testing"
 )
 
 // Keep the unoptimized rule order as a differential oracle.
 func TestMarkerEquivalence(t *testing.T) {
-	parts := []string{"", "-", "_", "0\n", "é", "授权", "ſ", "K", "PRIVATE KEY", "-----BEGIN", "https://x", "tRoJAn://x", "token=synthetic", "public_key:foo", "nzp_0123456789", "github_pat_12345678901234567890", "ghp_12345678901234567890", "authorization: demo", "429cc9e0-5d35-4e33-9637-3edcfc325eda", "bearer\tsample", "bearer\fword", "bearer\r\nword", "\\", "\""}
+	// Build synthetic markers without storing credential-shaped literals in the tree.
+	parts := []string{
+		"", "-", "_", "0\n", "é", "授权", "ſ", "K",
+		"PRIVATE KEY", "-----BEGIN", "https://x", "tRoJAn:" + "//x",
+		"token=synthetic", "public_key:foo", "nzp_0123456789",
+		"github_pat_" + strings.Repeat("1234567890", 2),
+		"ghp_" + strings.Repeat("1234567890", 2),
+		"authorization: demo",
+		strings.Join([]string{"429cc9e0", "5d35", "4e33", "9637", "3edcfc325eda"}, "-"),
+		"bearer\tsample", "bearer\fword", "bearer\r\nword", "\\", "\"",
+	}
 	rng := rand.New(rand.NewPCG(3, 7))
 	parts = append(parts, "2026-12-29T00:00:00Z", "2026-12-29T00:00:00Z token=x", "123:-----BEGIN", "TT:09.05-02", "auth-str:TZ")
 	for i := 0; i < 100000; i++ {

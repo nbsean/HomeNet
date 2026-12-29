@@ -1,5 +1,21 @@
 # HomeNet · 更新记录 / Changelog
 
+## 1.0.0-rc.5
+
+- 第一阶段（Phase 1）按需编译匹配规则，减少短时 RPC 启动、配置解析和预检的开销。限制控制器请求耗时和响应大小，降低大配置下的内存压力。
+- 第二阶段（Phase 2）减少重复轮询，复用已授权的控制器连接，限制热重载后的就绪等待。Web 按需加载编辑器，未变更的静态资源可通过 HTTP 304 复用。Go 构建保留源码行号，主程序硬上限调整为 8 MiB，压缩核心包和安装后 Web 仍分别限 3 MiB 和 472 KiB。
+- 适配[哪吒 V2 文件读取权限](docs/nezha-export.md)。新版面板要求同时授予服务器读、写权限，令牌确有写能力。日常同步仍只读，管理员或超出所需范围的令牌会触发告警。回读失败时可按阶段排查，保留上次可用缓存。
+- [Naive 证书续期](docs/acme-renew.md)分别验证 HTTPS 和 QUIC。仅在确认受管标准 Caddy 仍出示旧证书链时发送一次 `SIGUSR1`，复验后仍为旧链才允许重启回退。升级时请同步更新续期脚本和配套的 `naive-check`。
+- [RPC 契约](contracts/README.md)统一生成方法签名、参数表、能力字段与 rpcd 权限清单。CI 自动检查生成结果，保留现有 40 个接口及其权限边界。
+
+### English
+
+- Phase 1 reduces startup work for short RPC calls, cuts parsing and preflight memory use, and bounds controller response sizes and request times.
+- Phase 2 reduces polling, reuses authorized controller connections and bounds readiness checks after hot reloads. The Web console loads editors on demand and revalidates unchanged assets with HTTP 304. Go builds retain source line numbers. The core binary limit is now 8 MiB. Compressed core packages and installed Web files remain capped at 3 MiB and 472 KiB.
+- Newer [Nezha V2 dashboards](docs/nezha-export.md) require both server read and write permissions for file reads. The token can write. Routine sync only reads and warns about administrators or excessive permissions. Failed syncs identify the stage and preserve the last usable cache.
+- [Naive certificate renewal](docs/acme-renew.md) checks HTTPS and QUIC separately. Managed standard Caddy receives a single `SIGUSR1` only when it still serves the previous chain. A fallback restart requires a second confirmation of that chain. Update the renewal script and matching `naive-check` together.
+- The shared [RPC contracts](contracts/README.md) generate method signatures, input tables, capability fields and rpcd ACLs. CI checks for drift across the same 40 methods and permission boundaries.
+
 ## 1.0.0-rc.4
 
 - 新增 Naive 出站、接管和表单。Mihomo 正式版从 v1.19.36 起检查实际能力，Smart 按探针结果放行。支持 HTTPS、QUIC、独立 SNI 与受限 CA，拒绝明文、跳过证书校验或有损转换。
