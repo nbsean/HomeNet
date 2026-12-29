@@ -33,7 +33,9 @@ type Env struct {
 	// OutCaps (v2.2.0): outbound features (OutboundFeatures) the installed
 	// core parsed in an in-memory -t probe, collected only when Core is
 	// unreadable (Smart / alpha builds); nil = not probed.
-	OutCaps map[string]bool
+	OutCaps    map[string]bool
+	Naive      map[string]string // exact transport/UoT profile => probe result, never inferred from a version
+	structural bool
 }
 
 // SmartSetting is intent general.smart_core ("on" | "off" | "" = unset).
@@ -67,6 +69,32 @@ func ProbeProtocols(md Mode) []string {
 		}
 		seen[l.Protocol] = true
 		out = append(out, l.Protocol)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// NaiveProfiles returns only non-secret capability combinations.
+func NaiveProfiles(md Mode) []string {
+	if md.Vault == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, n := range asList(md.Intent.Doc["self_nodes"]) {
+		c, _ := md.Vault.Cred(asStr(asMap(n)["node_ref"]))
+		f := c.Fields
+		if f["protocol"] != "naive" {
+			continue
+		}
+		key := orDefault(f["transport"], "https") + "/" + orDefault(f["uot_version"], "off")
+		if f["ca_pem"] != "" {
+			key += "/ca"
+		}
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, key)
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -106,7 +134,9 @@ func selfNeeds(md Mode) map[string]string {
 func OutboundFeatures(md Mode) []string {
 	var out []string
 	for k := range selfNeeds(md) {
-		out = append(out, k)
+		if k != "naive" {
+			out = append(out, k)
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -147,7 +177,7 @@ func inboundProbed(md Mode, env Env) bool {
 // auditEnv lets the read-only audit compile the structure without ever
 // collecting router addresses (RFC 5737 documentation address; the text
 // is discarded and the core gate is not applied).
-var auditEnv = Env{RouterAddrs: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}}
+var auditEnv = Env{structural: true, RouterAddrs: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}}
 
 // listenerModel is the structural view of one emitted listener.
 type listenerModel struct {
@@ -182,13 +212,20 @@ const MLKEMMinCore = "v1.19.9"
 // MinCore of every self node protocol and InboundMinCore of every enabled
 // listener protocol (intent.BaseCore when nothing needs more).
 func CoreRequirement(md Mode) (need, finding string) {
+	return coreRequirement(md, false)
+}
+
+func coreRequirement(md Mode, skipNaive bool) (need, finding string) {
 	need = intent.BaseCore()
 	raise := func(v, code string) {
 		if !intent.CoreAtLeast(need, v) {
 			need, finding = v, code
 		}
 	}
-	for _, v := range selfNeeds(md) {
+	for feature, v := range selfNeeds(md) {
+		if skipNaive && feature == "naive" {
+			continue
+		}
 		raise(v, "outbound_core_version")
 	}
 	for _, l := range inbound.Listeners(md.Intent.Doc) {
@@ -209,10 +246,27 @@ func CoreRequirement(md Mode) (need, finding string) {
 // (env.CoreChecked=false) nothing is checked here, the core precheck
 // (mihomo -t) then runs at sync when a core exists.
 func coreGate(md Mode, env Env) []Finding {
+	if !env.structural {
+		for _, profile := range NaiveProfiles(md) {
+			result := env.Naive[profile]
+			if !env.CoreChecked || result != "yes" {
+				code := "naive_unknown"
+				switch result {
+				case "no":
+					code = "naive_unsupported"
+				case "memory":
+					code = "naive_low_memory"
+				case "failed":
+					code = "naive_probe_failed"
+				}
+				return []Finding{{code, sevFail, "core"}}
+			}
+		}
+	}
 	if !env.CoreChecked {
 		return nil
 	}
-	need, code := CoreRequirement(md)
+	need, code := coreRequirement(md, true)
 	if code == "" || intent.CoreAtLeast(env.Core, need) {
 		return nil
 	}

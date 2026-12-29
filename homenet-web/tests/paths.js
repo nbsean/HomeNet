@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // homenet-web test path resolver (test-only, never packaged). Every homenet-web
 // test resolves files through this module: PKG is the homenet-web/ package
-// root; CONTRACTS is the repository's contracts/ directory, the only path
-// outside homenet-web/ the tests may read. The repository root is found by
+// root. CONTRACTS and the public VERSION are read from the repository. The repository root is found by
 // walking up from the package until a directory holding contracts/ appears,
 // so no test carries a ../.. chain.
 'use strict';
@@ -25,11 +24,9 @@ function findRepoRoot(start) {
 const REPO = findRepoRoot(PKG);
 
 module.exports = {
-  packageVersion: () => {
-    const makefile = fs.readFileSync(path.join(PKG, 'Makefile'), 'utf8');
-    const value = name => makefile.match(new RegExp('^' + name + ':=(\\S+)', 'm'))[1];
-    return value('PKG_VERSION') + '-' + value('PKG_RELEASE');
-  },
+  // Browser fixtures use the application's public version. A package-specific
+  // run may supply QA_PACKAGE_VERSION in the stub environment.
+  packageVersion: () => fs.readFileSync(path.join(REPO, 'VERSION'), 'utf8').trim(),
   PKG,
   WWW: path.join(PKG, 'www'),
   ROOTFS: path.join(PKG, 'root'),

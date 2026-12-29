@@ -58,13 +58,14 @@
 |---|---|
 | `name` | `^[a-z0-9_]{1,24}$` |
 | `region` | `HK` `TW` `JP` `SG` `US` `KR` `GB` `DE` 之一 |
-| `protocol` | 只允许 `vless-reality`、`anytls`、`hysteria2`、`vless-ws-tls` 或 `vmess` |
+| `protocol` | 只允许 `vless-reality`、`anytls`、`hysteria2`、`vless-ws-tls`、`vmess` 或 `naive` |
 
 按协议区分的其余字段（与路由器 vault 的 `node` 凭据字段完全一致；`server` 不接受带 zone 的 IPv6 如 `fe80::1%eth0`；出现未知字段即整体拒绝）：
 
 | 协议 | 必填字段 | 可选字段与说明 |
 |---|---|---|
 | `vless-reality` | `server` `port` `uuid` `public_key` | `short_id` `sni` `fingerprint` `flow` `mlkem`（`on`/`off`，缺省 `on`：Xray 26.9.8+ 需内核 ≥ 1.19.9，仅老旧 Xray 1.8 需设 `off`） |
+| `naive` | `server` `port` `username` `password` `sni` `backend` `transport` `uot_version` | 导出必须显式标明传输和 UoT 设置，不传递 `ca_pem`。受管 sing-box 和标准 Caddy 限 `uot_version=off`，详见 [Naive 部署](vps-nodes.md#naive-部署)。 |
 | `anytls` | `server` `port` `password` | `sni` `fingerprint` `ca_sha256` |
 | `hysteria2` | `server` `port` `password` `fingerprint`（证书 DER SHA-256，64 位小写十六进制） | `sni` `up` `down` |
 | `vless-ws-tls` | `server` `port` `uuid` `host` `path`（以 `/` 开头）`transport`（`ws` 或 `xhttp`） | `sni` `fingerprint` `ca_sha256`（详见 [vless-ws-tls.md](vless-ws-tls.md)） |

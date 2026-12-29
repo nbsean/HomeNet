@@ -5,6 +5,8 @@ gate script or workflow may hard-code a limit again."""
 
 from __future__ import annotations
 
+from scripts.packages import catalog
+from scripts.size_limits import package_limits
 import contextlib
 import io
 import os
@@ -41,9 +43,8 @@ class TestSizeLimits(unittest.TestCase):
         self.assertIn('test "$www" -le "$WWW_SOURCE_CAP"', workflow)
         self.assertIn('test "$shipped" -le "$WWW_SHIPPED_CAP"', workflow)
         self.assertIn('python3 -B scripts/size_limits.py', workflow)
-        build = read("homenet-web/build-ipk.sh")
-        self.assertEqual(re.findall(r"(?m)^WWW_SHIPPED_CAP=(.*)$", build), [str(cap)])
-        self.assertIn('[ "$www_bytes" -le "$WWW_SHIPPED_CAP" ]', build)
+        self.assertEqual(cap, 472 * 1024)
+        self.assertIn('limits()["WWW_SHIPPED_CAP"]', read("packaging/common/files.py"))
 
     def test_reject_incomplete_ambiguous_or_invalid_configuration(self):
         text = read("scripts/size-limits.conf")
@@ -61,8 +62,8 @@ class TestSizeLimits(unittest.TestCase):
         caps = limits()
         for free in (32769, 32768, 32767):
             with contextlib.redirect_stdout(io.StringIO()) as buf:
-                check(caps, {"x.ipk": caps["HOMENET_IPK_MAX"]-free},
-                      {"www": caps["WWW_SHIPPED_CAP"]-free, "x86_64": caps["GO_BIN_HARD"]-free})
+                check(caps, {"x": package_limits(catalog.BACKENDS[0])-free},
+                      {"www": caps["WWW_SHIPPED_CAP"]-free, "x86_64": caps["GO_BIN_HARD"]-free}, catalog.BACKENDS[0])
             self.assertEqual(buf.getvalue().count("bytes of size headroom"), 3 if free < 32768 else 0)
             if os.name == "posix":
                 out = subprocess.check_output(["sh","scripts/check-core-size.sh","amd64",
@@ -102,13 +103,14 @@ class TestSizeLimits(unittest.TestCase):
         for rel in ("scripts/g2-final-gates.sh", "scripts/g3-final-gates.sh", "scripts/size-gate.sh",
                     ".github/workflows/validate-go.yml", "tests/test_go_budget.py"):
             text = read(rel)
-            for key in ("GO_BIN_HARD", "GO_BIN_WARN_AMD64", "GO_BIN_WARN_ARM64", "HOMENET_IPK_MAX"):
+            for key in ("GO_BIN_HARD", "GO_BIN_WARN_AMD64", "GO_BIN_WARN_ARM64"):
                 self.assertNotRegex(text, r"\b%d\b" % lim[key], "%s hard-codes %s" % (rel, key))
 
     def test_growth_and_hard_limits(self) -> None:
         caps = limits()
         self.assertEqual(caps["GO_BIN_HARD"], 7340032)
-        self.assertEqual(caps["HOMENET_IPK_MAX"], 3145728)
+        for backend in catalog.BACKENDS:
+            self.assertEqual(package_limits(backend), 3145728)
         self.assertEqual(caps["WWW_SHIPPED_CAP"], 483328)
         self.assertEqual(caps["WWW_SOURCE_CAP"], 491520)
         self.assertEqual(caps["GO_BIN_WARN_AMD64"], 6291456)
@@ -133,13 +135,17 @@ class TestSizeLimits(unittest.TestCase):
     def test_release_size_boundaries(self) -> None:
         check = runpy.run_path(os.path.join(REPO, "scripts", "audit-release.py"))["check_sizes"]
         caps = limits()
-        arches = ("x86_64", "aarch64_generic", "aarch64_cortex-a53", "aarch64_cortex-a53_neon-vfpv4")
-        packages = {a + ".ipk": caps["HOMENET_IPK_MAX"] for a in arches}
+        for backend in catalog.BACKENDS:
+            self.verify_release_boundary(check, caps, backend)
+
+    def verify_release_boundary(self, check, caps, backend):
+        arches = catalog.backend(backend).ARCHES
+        packages = {a + ".pkg": package_limits(backend) for a in arches}
         sizes = {a: caps["GO_BIN_HARD"] for a in arches}
         sizes["www"] = caps["WWW_SHIPPED_CAP"]
         with contextlib.redirect_stdout(io.StringIO()) as buf:
-            check(caps, packages, sizes)
-            self.assertIn("::warning::x86_64.ipk", buf.getvalue())
+            check(caps, packages, sizes, backend)
+            self.assertIn("::warning::x86_64.pkg", buf.getvalue())
             self.assertIn("::warning::x86_64 has", buf.getvalue())
             self.assertIn("::warning::www has", buf.getvalue())
             for group in (packages, sizes):
@@ -147,7 +153,7 @@ class TestSizeLimits(unittest.TestCase):
                     for invalid in (0, limit + 1):
                         with self.subTest(name=name, size=invalid), patch.dict(group, {name: invalid}):
                             with self.assertRaises(ValueError) as failure:
-                                check(caps, packages, sizes)
+                                check(caps, packages, sizes, backend)
                             self.assertEqual(str(failure.exception), "Size limit: " + name)
 
     def test_both_gates_share_gate_one(self) -> None:

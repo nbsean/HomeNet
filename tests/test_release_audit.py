@@ -1,224 +1,232 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Audit a simulated stable release without contacting the release service."""
+"""Release invariants shared by all registered package formats."""
 from __future__ import annotations
-
+import contextlib
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
-import re
 import runpy
-import shutil
 import subprocess
-import sys
 import tempfile
-import tarfile
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/audit-release.py"
+from scripts.packages import catalog
+from scripts.packages.build import evidence, inspect, inventory, pin, sha
+from packaging.common.files import payload, hooks
+
+SCRIPT = catalog.ROOT / "scripts/audit-release.py"
 TAG = "v9.8.7"
 REPO = "example/test"
-RPC = ("usr/libexec/rpcd/homenet", "/usr/bin/homenet")
-WEB = ("www/luci-static/resources/homenet-web", "/usr/share/homenet/www")
+COMMIT = "c" * 40
+PUBLIC_KEY = catalog.ROOT / "packaging/apk/keys/homenet.pub"
 
 
-def archive(files, links=()):
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        for name, data in files.items():
-            entry = tarfile.TarInfo("./" + name)
-            entry.mode = 0o755 if name.startswith(("usr/bin/", "etc/init.d/", "usr/libexec/")) or name in ("prerm", "postinst") else 0o644
-            entry.size = len(data)
-            tar.addfile(entry, io.BytesIO(data))
-        for name, target in links:
-            entry = tarfile.TarInfo("./" + name)
-            entry.type, entry.linkname = tarfile.SYMTYPE, target
-            tar.addfile(entry)
-    return buf.getvalue()
+def apk_proof(root, tag, key, commit=COMMIT):
+    signed = {a.filename: sha((root / a.filename).read_bytes()) for a in catalog.matrix(tag[1:])
+              if a.backend == "apk"}
+    unsigned = {name: sha(("unsigned:" + name).encode()) for name in signed}
+    proof = dict(tag=tag, commit=commit, key_sha256=sha(key), signed=signed, unsigned=unsigned)
+    (root / "homenet.pub").write_bytes(key)
+    (root / "release-proof.json").write_bytes(json.dumps(proof).encode())
+    return proof
 
 
-class TestFrontendBuild(unittest.TestCase):
-    def test_next_generation_does_not_keep_the_development_floor(self):
-        if not all(shutil.which(tool) for tool in ("sh", "tar", "gzip", "make")):
-            self.skipTest("requires the Linux packaging tools")
-        verify = runpy.run_path(str(SCRIPT))["frontend_control"]
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            # Expand the SDK package definition without needing a full SDK.
-            for name in ("rules.mk", "package.mk"):
-                (work / name).touch()
-            for pkg in ("homenet-web", "luci-app-homenet"):
-                src = SCRIPT.parents[1] / pkg
-                dest = shutil.copytree(src, work / pkg, ignore=shutil.ignore_patterns("node_modules", "dist", "tests"))
-                for f in (dest / "Makefile", dest / "build-ipk.sh"):
-                    buf, count = re.subn(rb"(?m)^(PKG_VERSION:?=)[0-9.]+(?:~rc[1-9][0-9]*)?$", rb"\g<1>5.2.1", f.read_bytes())
-                    self.assertEqual(count, 1)
-                    f.write_bytes(buf)
-                makefile = (f"include {pkg}/Makefile\n$(eval $(call Package/{pkg}))\n"
-                            "check:\n\t@echo '$(EXTRA_DEPENDS)'\n")
-                floor = subprocess.check_output(["make", "-s", "-f", "-", "TOPDIR=.", "INCLUDE_DIR=.", "check"],
-                                                input=makefile, cwd=work, text=True)
-                self.assertEqual(floor.strip(), "homenet (>= 5.0.0)")
-                subprocess.run(["sh", "build-ipk.sh", tmp], cwd=dest, capture_output=True, check=True,
-                               env=dict(os.environ, SOURCE_DATE_EPOCH="1767225600"))
-                with tarfile.open(work / f"{pkg}_5.2.1-1_all.ipk") as ipk:
-                    with tarfile.open(fileobj=ipk.extractfile("./control.tar.gz")) as ctl:
-                        verify(ctl.extractfile("./control").read().decode().splitlines(), pkg, 5)
+class ReleaseAudit(unittest.TestCase):
+    def test_independent_arch_and_version_rendering(self):
+        for name in catalog.BACKENDS:
+            self.assertEqual(catalog.minimum(name, "5.2.1"), "5.0.0")
+            self.assertEqual(catalog.minimum(name, "5.2.1-rc.3"), catalog.backend(name).upstream("5.2.1-rc.3"))
+            for version in ("2.3.4-r", "2.3.4-rc.0", "02.3.4", "../2.3.4"):
+                with self.assertRaises(ValueError):
+                    catalog.native(name, version)
+            selected = subprocess.check_output([os.sys.executable, catalog.ROOT / "scripts/packages/catalog.py", "assets"],
+                env=dict(os.environ, HN_PACKAGE_BACKENDS=name), text=True).splitlines()
+            expected = [a.filename for a in catalog.matrix() if a.backend == name]
+            fixed = [n for n in catalog.FIXED if name == "apk" or n not in ("homenet.pub", "release-proof.json")]
+            self.assertEqual(selected, expected + fixed)
 
-
-class TestPublishedAudit(unittest.TestCase):
-    def setUp(self):
-        self.licenses = {"LICENSE": b"test license", "THIRD_PARTY_NOTICES.md": b"test notices"}
-        pins = b""
-        def package(name, arch):
-            control = {"control": (f"Package: {name}\nArchitecture: {arch}\n"
-                                   "Version: 9.8.7-1\nLicense: GPL-3.0-or-later\n").encode()}
-            if name == "homenet-access":
-                control["control"] += b"Depends: tailscale\nInstalled-Size: 256\n"
-                control.update(prerm=b"#!/bin/sh\nexit 0", postinst=b"#!/bin/sh\nexit 0")
-            if name == "homenet-web":
-                control["control"] += b"Depends: uhttpd, uhttpd-mod-ubus, rpcd, homenet (>= 9.0.0)\n"
-            if name == "luci-app-homenet":
-                control["control"] += b"Depends: luci-base, rpcd, homenet (>= 9.0.0)\n"
-            ctl = archive(control)
-            payload = {f"usr/share/doc/{name}/" + k: v for k, v in self.licenses.items()}
-            if name == "homenet-web":
-                payload["usr/share/doc/homenet-web/NOTICE.md"]=b"web notice"
-            if name == "homenet-access":
-                payload["usr/bin/homenet-access"] = b"binary"
-                payload["etc/init.d/homenet-access"] = b"boot protection"
-            if name == "homenet":
-                payload["usr/bin/homenet"] = pins+b"\x00"
-            links = {"homenet": [RPC], "luci-app-homenet": [WEB]}
-            data = archive(payload, links.get(name, ()))
-            return archive({"control.tar.gz": ctl, "data.tar.gz": data})
-        files = dict(self.licenses)
-        arches = ["aarch64_cortex-a53", "aarch64_generic", "aarch64_cortex-a53_neon-vfpv4", "x86_64"]
-        for arch in arches:
-            data = package("homenet-access", arch)
-            files[f"homenet-access_9.8.7-1_{arch}.ipk"] = data
-            sums = ",".join(hashlib.sha256(b).hexdigest() for b in (data, b"binary", b"boot protection"))
-            pins += f"9.8.7-1,{arch},{len(data)},256,{sums};".encode()
-        for arch in arches:
-            files[f"homenet_9.8.7-1_{arch}.ipk"] = package("homenet", arch)
-        for name in ["homenet-web", "luci-app-homenet"]:
-            files[name + "_9.8.7-1_all.ipk"] = package(name, "all")
-        for arch in ["amd64", "arm64"]:
-            files["homenet-serve_linux_" + arch] = b"binary"
-        files["sha256sums"] = "".join(hashlib.sha256(v).hexdigest() + "  " + k + "\n"
-                                     for k, v in files.items()).encode()
-        self.files = files
-        self.download = dict(files)
-
-    def output(self, args):
-        if args == ("git", "show", f"refs/tags/{TAG}:homenet-web/assets/NOTICE.md"):
-            return b"web notice"
-        if args[0] == "git":
-            for name, content in self.licenses.items():
-                if args == ("git", "show", f"refs/tags/{TAG}:{name}"):
-                    return content
-        self.assertEqual(args, ("gh", "release", "view", TAG, "-R", REPO, "--json",
-                                "tagName,isDraft,isPrerelease,assets"))
-        return json.dumps(dict(tagName=TAG, isDraft=False, isPrerelease=False, assets=[
-            dict(name=k, size=len(v), digest="sha256:" + hashlib.sha256(v).hexdigest())
-            for k, v in self.files.items()])).encode()
-
-    def fetch(self, args, check):
-        self.assertEqual(args[:-1], ["gh", "release", "download", TAG, "-R", REPO, "-D"])
-        for k, v in self.download.items():
-            (Path(args[-1]) / k).write_bytes(v)
-
-    def audit(self):
-        with patch.object(sys, "argv", [str(SCRIPT), REPO, TAG]), \
-             patch("subprocess.check_output", self.output), patch("subprocess.run", self.fetch):
-            runpy.run_path(str(SCRIPT), run_name="__main__")
+    def test_payload_tampering_even_after_rehash(self):
+        for a in catalog.matrix():
+            source = payload(a.description, b"program")
+            files = source.copy()
+            a.handler.prepare(a, files)
+            original = inventory(a, files, hooks(a.package))
+            for name, (kind, mode, data) in files.items():
+                for replacement in ((kind, mode, data + b"x"), (kind, mode ^ 1, data), None):
+                    if name == "usr/bin/" + a.package and replacement and replacement[2] != data:
+                        continue  # The binary itself is authenticated by the release proof and companion pins.
+                    changed = files.copy()
+                    if replacement:
+                        changed[name] = replacement
+                    else:
+                        del changed[name]
+                    self.assertNotEqual(original, inventory(a, changed, hooks(a.package)))
+                    with patch("scripts.packages.build.payload", return_value=source.copy()), \
+                            patch.object(a.handler, "inspect", return_value=(changed, {}, 1, {}, {})), \
+                            self.assertRaises((KeyError, ValueError)):
+                        inspect(a, Path("fixture"))
 
     def test_package_evidence_is_diagnostic_only(self):
-        audit = runpy.run_path(str(SCRIPT))
-        def evidence(data=b"same", stamp=1, mode=0o644):
-            stream = io.BytesIO()
-            with tarfile.open(fileobj=stream, mode="w") as tar:
-                entry = tarfile.TarInfo("./usr/share/fixture")
-                entry.mtime, entry.mode, entry.size = stamp, mode, len(data)
-                tar.addfile(entry, io.BytesIO(data))
-            summary = {}
-            with tarfile.open(fileobj=io.BytesIO(stream.getvalue())) as tar:
-                audit["safe_archive"](tar, "fixture", summary)
-            self.assertNotIn("fixture", json.dumps(summary))
-            return summary
-        original = {"data": evidence(), "control": evidence(), "sha256": "before"}
+        a = next(catalog.matrix())
+        def summary(data=b"same", stamp=1, mode=0o644):
+            item = evidence(a, {"fixture": ("file", mode, data)}, {}, 12, {"fixture": stamp}, {}, "hash")
+            self.assertNotIn("fixture", json.dumps(item))
+            return item["data"]
+        original = {"data": summary(), "control": summary(), "sha256": "before"}
         copy = dict(original, sha256="after")
-        diff = audit["package_difference"]
+        diff = runpy.run_path(str(SCRIPT))["package_difference"]
         self.assertIn("compression", diff(original, copy))
-        self.assertIn("timestamps", diff(original, dict(copy, data=evidence(stamp=2))))
-        self.assertIn("permissions changed", diff(original, dict(copy, data=evidence(mode=0o755))))
-        self.assertIn("installed files,", diff(original, dict(copy, data=evidence(data=b"changed"))))
-        self.assertIn("hooks changed", diff(original, dict(copy, control=evidence(data=b"changed"))))
+        self.assertIn("timestamps", diff(original, dict(copy, data=summary(stamp=2))))
+        self.assertIn("permissions changed", diff(original, dict(copy, data=summary(mode=0o755))))
+        self.assertIn("installed files,", diff(original, dict(copy, data=summary(data=b"changed"))))
+        self.assertIn("hooks changed", diff(original, dict(copy, control=summary(data=b"changed"))))
+
+    def test_complete_and_published_inventory(self):
+        # Fixture packaging is independent of host tools. Each backend also has native tests.
+        audit = runpy.run_path(str(SCRIPT))
+        real = {}
+        version = TAG[1:]
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp)
-            manifest = b"manifest"
-            (path / "sha256sums").write_bytes(manifest)
-            proof = f"{TAG}\n{'c'*40}\n{'e'*64}  sha256sums\n".encode()
-            detail = path / "package-details.json"
-            detail.write_text(json.dumps({"manifest":"e"*64,"packages":{"test.ipk":original}}))
-            with patch("builtins.print") as log:
-                audit["explain_build"](proof, detail, {"test.ipk":dict(copy, data=evidence(stamp=2))})
-                self.assertIn("timestamps", log.call_args.args[0])
-            with self.assertRaises(ValueError):
-                audit["verify_proof"](path, TAG, "c"*40, proof)
+            root = Path(tmp)
+            rows, pins = [], ""
+            for name in catalog.FIXED:
+                (root / name).write_bytes((catalog.ROOT / name).read_bytes() if name in ("LICENSE", "THIRD_PARTY_NOTICES.md") else b"standalone")
+            for a in catalog.matrix(version):
+                path = root / a.filename
+                path.write_bytes(a.filename.encode())
+                binary = None
+                if a.description["binary"]:
+                    machine = 62 if a.cpu == "amd64" else 183
+                    binary = b"\x7fELF\x02\x01" + bytes(12) + bytes([machine, 0]) + pins.encode() + b"\0"
+                    if a.package == "homenet-access":
+                        binary = binary[:20]
+                files = payload(a.description, binary)
+                scripts = hooks(a.package)
+                real[a.filename] = files, scripts, 200, {}, {}
+                rows.append(inventory(a, files, scripts))
+                if a.package == "homenet-access":
+                    pins += pin(a, path, files, 200)
+            (root / "payloads.tsv").write_bytes("".join(rows).encode())
+            if "apk" in catalog.BACKENDS:
+                apk_proof(root, TAG, PUBLIC_KEY.read_bytes())
 
-    def test_only_current_tag_is_accessed(self):
-        self.audit()
+            def manifest():
+                entries = {n: sha((root / n).read_bytes()) for n in catalog.assets(version)}
+                (root / "sha256sums").write_text("".join(f"{h}  {n}\n" for n, h in entries.items()))
+                return [dict(name=p.name, size=p.stat().st_size, digest="sha256:" + sha(p.read_bytes())) for p in root.iterdir()]
 
-    def test_local_and_published_rpc_layout(self):
-        required = runpy.run_path(str(SCRIPT))["payload_links"]
-        for local in (False, True):
-            self.assertEqual(required("homenet", local, 1), {RPC[0]})
-            self.assertEqual(required("luci-app-homenet", local, 1), {WEB[0]})
-            self.assertEqual(required("homenet-web", local, 1), set())
+            fn = audit["verify_files"]
+            def fake_inspect(a, path):
+                if a.backend == "apk":
+                    keys = Path(os.environ["HN_APK_KEYS"])
+                    self.assertEqual(list(keys.iterdir()), [keys / "homenet.pub"])
+                    self.assertEqual((keys / "homenet.pub").read_bytes(), PUBLIC_KEY.read_bytes())
+                return real[a.filename]
 
-    def test_links_with_valid_checksums(self):
-        def regular_files(data):
-            with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-                return {e.name.removeprefix("./"): tar.extractfile(e).read() for e in tar if e.isfile()}
+            def git(*args):
+                return COMMIT.encode() if args[1] == "rev-parse" else (catalog.ROOT / args[-1].split(":")[-1]).read_bytes()
 
-        def check(pkg, error, links, part="data.tar.gz", files=None):
-            name = next(k for k in self.files if k.startswith(pkg + "_"))
-            with self.subTest(pkg=pkg, links=links, files=files, part=part), \
-                    patch.dict(self.files), patch.dict(self.download):
-                original = self.files[name]
-                parts = regular_files(original)
-                if part == "outer":
-                    self.files[name] = archive(parts, links)
-                else:
-                    content = regular_files(parts[part])
-                    content.update(files or {})
-                    parts[part] = archive(content, links)
-                    self.files[name] = archive(parts)
-                self.files["sha256sums"] = self.files["sha256sums"].replace(
-                    hashlib.sha256(original).hexdigest().encode(), hashlib.sha256(self.files[name]).hexdigest().encode())
-                self.download.update(self.files)
-                with self.assertRaisesRegex(ValueError, error):
-                    self.audit()
+            with patch.dict(fn.__globals__, {"inspect": fake_inspect, "output": git}), \
+                    patch.dict(os.environ, HN_APK_KEYS="", HN_BUILD_COMMIT=COMMIT), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                assets = manifest()
+                self.assertEqual(fn(root, TAG), len(assets))
+                with patch.dict(os.environ, HN_APK_KEYS=str(root / "untrusted")):
+                    self.assertEqual(fn(root, TAG, assets), len(assets))
+                    self.assertEqual(os.environ["HN_APK_KEYS"], str(root / "untrusted"))
+                for invalid in (assets[1:], assets + [assets[0]], [dict(assets[0], size=0)] + assets[1:]):
+                    with self.assertRaises(ValueError):
+                        fn(root, TAG, invalid)
+                for name in ("payloads.tsv", "LICENSE", next(catalog.matrix(version)).filename):
+                    p = root / name
+                    old = p.read_bytes()
+                    p.write_bytes(old + b"changed")
+                    with self.assertRaises(ValueError):
+                        fn(root, TAG)
+                    with self.assertRaises(ValueError):
+                        fn(root, TAG, manifest())
+                    p.write_bytes(old)
+                    manifest()
 
-        for pkg, link, other in [("homenet", RPC, WEB), ("luci-app-homenet", WEB, RPC)]:
-            path, target = link
-            check(pkg, "Missing link", links=[])
-            check(pkg, "Invalid archive path", links=[link, link])
-            check(pkg, "Unexpected link", links=[(path, target + ".old")])
-            check(pkg, "Unexpected link", links=[(path + ".old", target)])
-            check(pkg, "Unexpected link", links=[link, other])
-            check(pkg, "Unexpected link", links=[], files={path: target.encode()})
-            check(pkg, "Unexpected link", [link], "control.tar.gz")
-            check(pkg, "Unexpected link", [link], "outer")
-        check("homenet-web", "Unexpected link", links=[RPC])
-        check("homenet-access", "Unexpected link", links=[WEB])
+    @unittest.skipUnless("apk" in catalog.BACKENDS, "Requires signed packages")
+    def test_audit_accepts_generated_proof(self):
+        from scripts.packages.apk import inputs
+        check = runpy.run_path(str(SCRIPT))["verify_release_proof"]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HN_APK_KEYS=str(PUBLIC_KEY.parent),
+                                                             HN_BUILD_COMMIT=COMMIT):
+            os.environ.pop("HN_APK_TEST_KEY", None)
+            root = Path(tmp)
+            manifest = {}
+            for a in catalog.matrix():
+                if a.backend == "apk":
+                    data = a.filename.encode()
+                    (root / a.filename).write_bytes(data)
+                    manifest[a.filename] = sha(data)
+            (root / "unsigned.txt").write_bytes("".join(f"{sha(b'unsigned')}  {n}\n" for n in manifest).encode())
+            inputs.proof(root)
+            with patch.dict(check.__globals__, {"output": lambda *args: COMMIT.encode()}):
+                for local in (True, False):
+                    self.assertEqual(check(root, "v" + catalog.VERSION, manifest, local), PUBLIC_KEY.read_bytes())
+            workflow = (catalog.ROOT / ".github/workflows/audit-published.yml").read_text()
+            self.assertIn(inputs.PIN + "  packaging/apk/keys/homenet.pub", workflow)
+
+    @unittest.skipUnless("apk" in catalog.BACKENDS, "Requires signed packages")
+    def test_published_apk_proof_rejects_substitutions(self):
+        audit = runpy.run_path(str(SCRIPT))
+        check = audit["verify_release_proof"]
+        tag = "v9.8.7-rc.4"
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(check.__globals__, {"output": lambda *args: COMMIT.encode()}):
+            root = Path(tmp)
+            for a in catalog.matrix(tag[1:]):
+                if a.backend == "apk":
+                    (root / a.filename).write_bytes(a.filename.encode())
+            key = PUBLIC_KEY.read_bytes()
+            proof = apk_proof(root, tag, key)
+            signed = proof["signed"]
+            target = root / "release-proof.json"
+            self.assertEqual(check(root, tag, signed, False), key)
+            for change in (dict(tag=TAG), dict(commit=""), dict(commit="d"*40), dict(key_sha256="f"*64),
+                           dict(signed={}), dict(unsigned={}), dict(unsigned=dict.fromkeys(signed, "broken")),
+                           dict(signed=dict.fromkeys(signed, "0"*64)), dict(extra="unrecognized")):
+                with self.subTest(field=next(iter(change))), self.assertRaises(ValueError):
+                    target.write_bytes(json.dumps(dict(proof, **change)).encode())
+                    check(root, tag, signed, False)
+            target.write_bytes(b'{"tag":"other",' + json.dumps(proof).encode()[1:])
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                check(root, tag, signed, False)
+            target.write_bytes(json.dumps(proof).encode())
+            with patch("scripts.packages.apk.inputs.PIN", "0"*64), self.assertRaisesRegex(ValueError, "key mismatch"):
+                check(root, tag, signed, False)
+
+            # A complete, self-consistent release using the test key must stay local.
+            temporary = b"disposable public key fixture"
+            keys = root / "keys"
+            keys.mkdir()
+            (keys / "test.pub").write_bytes(temporary)
+            with patch.dict(os.environ, HN_APK_KEYS=str(keys), HN_BUILD_COMMIT=""):
+                apk_proof(root, tag, temporary)
+                for local in (True, False):
+                    with self.assertRaisesRegex(ValueError, "Untrusted"):
+                        check(root, tag, signed, local)
+                local = apk_proof(root, tag, temporary, "")
+                evidence_file = root / "unsigned.txt"
+                evidence_file.write_bytes("".join(f"{h}  {n}\n" for n, h in local["unsigned"].items()).encode())
+                self.assertEqual(check(root, tag, signed, True), temporary)
+                with patch.dict(os.environ, HN_BUILD_COMMIT=COMMIT), self.assertRaisesRegex(ValueError, "commit"):
+                    check(root, tag, signed, True)
+                evidence_file.write_bytes(b"")
+                with self.assertRaisesRegex(ValueError, "Unsigned"):
+                    check(root, tag, signed, True)
+                (keys / "extra.pub").write_bytes(key)
+                with self.assertRaisesRegex(ValueError, "one trusted"):
+                    check(root, tag, signed, True)
 
     def test_proof_binds_tag_commit_and_every_asset(self):
         commit = "c" * 40
-        manifest = self.files["sha256sums"]
+        manifest = b"0" * 64 + b"  LICENSE\n"
         proof = f"{TAG}\n{commit}\n{hashlib.sha256(manifest).hexdigest()}  sha256sums\n".encode() + manifest
         code = runpy.run_path(str(SCRIPT))
         with tempfile.TemporaryDirectory() as root:
@@ -245,98 +253,3 @@ class TestPublishedAudit(unittest.TestCase):
             (folder / "sha256sums").write_bytes(manifest + b"\n")
             with self.assertRaises(ValueError):
                 code["verify_proof"](folder, TAG, commit, proof)
-
-    def test_missing_license(self):
-        del self.files["LICENSE"]
-        with self.assertRaisesRegex(ValueError, "inventory"):
-            self.audit()
-
-    def test_frontend_generation(self):
-        verify = runpy.run_path(str(SCRIPT))["frontend_control"]
-        for pkg, platform in [("homenet-web", "uhttpd, uhttpd-mod-ubus, rpcd"), ("luci-app-homenet", "luci-base, rpcd")]:
-            base = f"Depends: {platform}"
-            expected = base + ", homenet (>= 5.0.0)"
-            verify([expected], pkg, 5)
-            for bad in ([], [base], [base + ", homenet"], [base + ", homenet (>= 4.0.0)"],
-                        [expected.replace(", rpcd,", ",")], [expected + ", homenet (>= 4.0.0)"],
-                        [expected, expected], [expected + ", homenet"], [expected, " homenet"]):
-                with self.subTest(pkg=pkg, fields=bad), self.assertRaisesRegex(ValueError, "Unexpected dependency"):
-                    verify(bad, pkg, 5)
-
-    def test_old_frontend_dependency_with_valid_checksums(self):
-        for pkg in ("homenet-web", "luci-app-homenet"):
-            with self.subTest(pkg=pkg), patch.dict(self.files), patch.dict(self.download):
-                name = f"{pkg}_9.8.7-1_all.ipk"
-                with tarfile.open(fileobj=io.BytesIO(self.files[name])) as ipk:
-                    data = ipk.extractfile("./data.tar.gz").read()
-                    with tarfile.open(fileobj=ipk.extractfile("./control.tar.gz")) as ctl:
-                        field = ctl.extractfile("./control").read().replace(b">= 9.0.0", b">= 4.0.0")
-                self.files[name] = archive({"control.tar.gz": archive({"control": field}), "data.tar.gz": data})
-                self.files["sha256sums"] = "".join(hashlib.sha256(v).hexdigest() + "  " + k + "\n"
-                                                   for k, v in self.files.items() if k != "sha256sums").encode()
-                self.download.update(self.files)
-                with self.assertRaisesRegex(ValueError, "Unexpected dependency: " + pkg):
-                    self.audit()
-
-    def test_access_dependencies_and_hooks(self):
-        verify = runpy.run_path(str(SCRIPT))["access_control"]
-        hooks = dict(prerm=b"#!/bin/sh\nexit 0", postinst=b"#!/bin/sh\nexit 0")
-        for bad in ("prerm", "postinst", "permission", "dependency", "empty"):
-            values = dict(hooks)
-            if bad in values:
-                del values[bad]
-            if bad == "empty":
-                values["prerm"] = b""
-            with tarfile.open(fileobj=io.BytesIO(archive(values))) as ctl:
-                if bad == "permission":
-                    ctl.getmember("./postinst").mode = 0o644
-                dep = "wireguard-tools" if bad == "dependency" else "tailscale"
-                with self.subTest(case=bad), self.assertRaises(ValueError):
-                    verify(ctl, ["Depends: " + dep], "test")
-
-    def test_repacked_companion_with_updated_manifest_fails_pin_check(self):
-        name = "homenet-access_9.8.7-1_x86_64.ipk"
-        original = self.files[name]
-        # Different gzip timestamp, identical contents and size.
-        self.files[name] = original[:4] + bytes([original[4] ^ 1]) + original[5:]
-        self.files["sha256sums"] = self.files["sha256sums"].replace(
-            hashlib.sha256(original).hexdigest().encode(), hashlib.sha256(self.files[name]).hexdigest().encode())
-        self.download = dict(self.files)
-        with self.assertRaisesRegex(ValueError, "Companion pins mismatch"):
-            self.audit()
-
-    def test_missing_access_architecture(self):
-        del self.files["homenet-access_9.8.7-1_x86_64.ipk"]
-        with self.assertRaisesRegex(ValueError, "inventory"):
-            self.audit()
-
-    def test_wrong_access_architecture_even_with_matching_checksums(self):
-        self.files["homenet-access_9.8.7-1_x86_64.ipk"] = self.files["homenet-access_9.8.7-1_aarch64_generic.ipk"]
-        self.files["sha256sums"] = "".join(hashlib.sha256(v).hexdigest() + "  " + k + "\n"
-                                           for k, v in self.files.items() if k != "sha256sums").encode()
-        self.download = dict(self.files)
-        with self.assertRaisesRegex(ValueError, "x86_64"):
-            self.audit()
-
-    def test_damaged_download(self):
-        self.download["homenet-serve_linux_arm64"] += b"!"
-        with self.assertRaisesRegex(ValueError, "homenet-serve_linux_arm64"):
-            self.audit()
-
-    def test_secret_path_and_marker_fail_closed(self):
-        check = runpy.run_path(str(SCRIPT))["safe_archive"]
-        for path, content in [
-            ("etc/homenet/intent.json", b"{}"),
-            ("usr/bin/x", b"ghp_" + b"x"*32),
-            ("usr/share/.codex-attachments/upload.txt", b"fixture"),
-            ("../x", b"x"),
-        ]:
-            with tarfile.open(fileobj=io.BytesIO(archive({path:content}))) as payload:
-                with self.assertRaises(ValueError):
-                    check(payload,"fixture")
-
-    def test_wrong_web_notice_with_valid_checksum(self):
-        original=self.output
-        with patch.object(self,"output",lambda args: b"wrong" if args[-1].endswith("NOTICE.md") else original(args)):
-            with self.assertRaisesRegex(ValueError,"notice mismatch"):
-                self.audit()

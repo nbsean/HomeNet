@@ -62,6 +62,7 @@ const baseCore = "v1.19.2"
 // listeners therefore need v1.19.3; anytls (both directions) is kept at the
 // more conservative v1.19.34 on purpose.
 var registry = [...]spec{
+	{name: "naive", minCore: "v1.19.36", out: true, yamlOut: true, private: []string{"username", "password", "ca_pem"}},
 	{name: "ss2022", minCore: baseCore, inCore: baseCore, in: true, public: true, yamlOut: true, uriOut: true, cred: []string{"cipher", "password"}},
 	{name: "anytls", minCore: "v1.19.34", inCore: "v1.19.34", in: true, out: true, public: true, cert: true, yamlOut: true, uriOut: true, cred: []string{"password"}},
 	{name: "trojan", minCore: baseCore, inCore: "v1.19.3", in: true, public: true, cert: true, yamlOut: true, uriOut: true, cred: []string{"password"}},
@@ -98,6 +99,7 @@ func Protocol(name string) (ProtocolSpec, bool) {
 const capabilitiesJSON = `{"features":{"inbound_export":true,"intent_store":true,"nezha_pull":true,"secret_store":true,"v4_compiler":true},` +
 	`"limits":{"airports":8,"custom_rules":256,"domain_list_entries":64,"intent_bytes":49152,"lan_allow":16,"listeners":4,"pool_members":16,"secrets_bytes":262144,"self_nodes":32,"self_pools":16,"tunnel_cidrs":16,"tunnels":16,"url_length":2048,"vps_whitelist":16},` +
 	`"min_core":"v1.19.2","protocols":[` +
+	`{"cert_required":false,"inbound":false,"inbound_min_core":"","min_core":"v1.19.36","name":"naive","outbound":true,"public":false},` +
 	`{"cert_required":false,"inbound":true,"inbound_min_core":"v1.19.2","min_core":"v1.19.2","name":"ss2022","outbound":false,"public":true},` +
 	`{"cert_required":true,"inbound":true,"inbound_min_core":"v1.19.34","min_core":"v1.19.34","name":"anytls","outbound":true,"public":true},` +
 	`{"cert_required":true,"inbound":true,"inbound_min_core":"v1.19.3","min_core":"v1.19.2","name":"trojan","outbound":false,"public":true},` +
@@ -110,7 +112,7 @@ const capabilitiesJSON = `{"features":{"inbound_export":true,"intent_store":true
 const enumsJSON = `{"error_codes":["required","unknown_key","type","range","count","pattern","enum","duplicate","ref_missing","ref_type","sensitive","conflict"],` +
 	`"find_process_mode":["off","strict","always"],"geodata_loader":["memconservative","standard"],"listener_modes":["local","public"],` +
 	`"listener_protocols":["ss2022","anytls","trojan","vless-reality","socks","mixed"],"nezha_tools":["meta.whoami","server.list","server.get","fs.read"],` +
-	`"node_modes":["direct","relay"],"node_protocols":["vless-reality","anytls","hysteria2","vless-ws-tls","vmess"],"pool_strategies":["fallback","url-test","load-balance"],"regions":["HK","TW","JP","SG","US","KR","GB","DE"],` +
+	`"node_modes":["direct","relay"],"node_protocols":["vless-reality","anytls","hysteria2","vless-ws-tls","vmess","naive"],"pool_strategies":["fallback","url-test","load-balance"],"regions":["HK","TW","JP","SG","US","KR","GB","DE"],` +
 	`"roles":["standard","low_cost","fallback"],"route_modes":["split_isolated","home_direct"],"rule_profile":["standard","no_adblock","minimal"],` +
 	`"rule_set_behaviors":["domain","ipcidr","classical"],"rule_set_formats":["text","yaml","mrs"],` +
 	`"rule_targets":["DIRECT","REJECT","PROXY","LOW_COST","pool:<id>","DIRECT_FIRST","CHINA","AI","HQ_IP","STREAM","NETFLIX","YOUTUBE"],` +

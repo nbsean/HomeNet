@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/github/license/nbsean/HomeNet?style=flat-square&color=blue)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/nbsean/HomeNet/validate.yml?branch=main&style=flat-square&label=CI)](https://github.com/nbsean/HomeNet/actions/workflows/validate.yml)
-[![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10-00B5E2?style=flat-square)](https://openwrt.org/)
+[![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12.7-00B5E2?style=flat-square)](https://openwrt.org/)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
 
 **简体中文** · [English](README.en.md)
@@ -15,7 +15,7 @@
 
 <!-- release:version -->
 
-**v1.0.0-rc.3** · [功能版本](docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.4** · [功能版本](docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -81,31 +81,38 @@
 
 ## 🚀 快速开始
 
-> 当前为 HomeNet 预发布版本，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。
+> 当前为 HomeNet 预发布版本，仓库尚无稳定版。推荐 OpenWrt 25.12.7 与 `apk`。24.10.8 和 23.05 仅作历史兼容测试，厂商固件须另行核实补丁和包架构。
 
 ### 运行环境要求
 
 | 项 | 要求 |
 |---|---|
-| OpenWrt | 23.05 / 24.10 · `opkg` |
-| 架构（`homenet`） | `aarch64_cortex-a53` · `aarch64_cortex-a53_neon-vfpv4`· `aarch64_generic` · `x86_64`（不提供 armv7 / mipsel） |
-| OpenClash & Mihomo | 必需。`/etc/openclash` 与 `/etc/openclash/core/clash_meta`（最低 `v1.19.2`，Trojan 入站需 `v1.19.3`，AnyTLS 需 `v1.19.34`） |
+| OpenWrt | 推荐 25.12.7 · `apk` |
+| 架构（`homenet`） | `aarch64_cortex-a53` · `aarch64_generic` · `x86_64`。旧版架构见下方格式清单，不提供 armv7 / mipsel。 |
+| OpenClash & Mihomo | 必需。`/etc/openclash` 与 `/etc/openclash/core/clash_meta`（最低 `v1.19.2`，Trojan 入站需 `v1.19.3`，AnyTLS 需 `v1.19.34`，Naive 出站需通过能力检测，建议正式版 `v1.19.36` 起） |
 | 系统工具 | HomeNet 通过 `curl` 探活和调用 Nezha。HomeNet 本身无需 Python、Node.js、Ruby 或 bash。OpenClash 的运行依赖请另按[初始化指南](docs/bootstrap-openclash.md)核对。 |
 
 ### 1. 下载并安装（推荐）
 
 从同一个候选版本取得安装器和所有组件。先备份原包、配置与凭据，确认可通过独立管理通道恢复。如有同名冲突包，先按[冲突处理](docs/legacy-migration.md)停止相关服务并卸载冲突包。切勿强制覆盖。
 
-从 [GitHub Releases](https://github.com/nbsean/HomeNet/releases) 下载与你的路由器架构匹配的 IPK（附 `sha256sums` 校验），复制到路由器，按[手动安装指南](docs/getting-started.md)校验每个包后再安装。以下以 `aarch64_cortex-a53` 为例。
+附件可用后，从 [GitHub Releases](https://github.com/nbsean/HomeNet/releases) 下载匹配的原生包。使用可信的同版安装器安装 APK 时，默认按固定 SHA-256 核对内置的 [HomeNet 公钥](packaging/apk/keys/homenet.pub)，无需改动系统信任库。请先准备兼容且可信的 OpenClash，无法验签时停止安装。详见[安装指南](docs/getting-started.md)。
 
 <!-- release:install -->
 
+以下是 x86_64 的离线示例。选择与设备架构和包管理器匹配的一组文件，另备 `sha256sums` 与 `payloads.tsv`。将独立核实的清单 SHA-256 赋给 `NEW_SUM`。安装 APK 时，安装器自动核对内置公钥 `homenet.pub` 的 SHA-256，无需手动导入。先核对预演结果，再去掉 `--dry-run`。
+
+- **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
+  - `homenet-1.0.0_rc4-r1-x86_64.apk`
+  - `homenet-web-1.0.0_rc4-r1-noarch.apk`
+  - `luci-app-homenet-1.0.0_rc4-r1-noarch.apk`
+- **[IPK](docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
+  - `homenet_1.0.0-rc.4-1_x86_64.ipk`
+  - `homenet-web_1.0.0-rc.4-1_all.ipk`
+  - `luci-app-homenet_1.0.0-rc.4-1_all.ipk`
+
 ```sh
-# 先在路由器确认架构
-opkg print-architecture
-opkg install ./homenet_1.0.0-rc.3-1_aarch64_cortex-a53.ipk \
-  ./homenet-web_1.0.0-rc.3-1_all.ipk \
-  ./luci-app-homenet_1.0.0-rc.3-1_all.ipk
+sh install-openwrt.sh --version v1.0.0-rc.4 --offline /mnt/new "$NEW_SUM" --dry-run
 ```
 
 <!-- /release:install -->
@@ -113,10 +120,10 @@ opkg install ./homenet_1.0.0-rc.3-1_aarch64_cortex-a53.ipk \
 > [!TIP]
 > **自动选包**。从对应版本源码取得 [install-openwrt.sh](scripts/install-openwrt.sh)。仅在该候选的附件可用后执行。安装器核对架构和 `sha256sums`。可追加 `--dry-run` 仅预览选包，预览不验证摘要或依赖。
 > ```sh
-> sh install-openwrt.sh --version v1.0.0-rc.3
+> sh install-openwrt.sh --version v1.0.0-rc.4
 > ```
 
-安装器接受发布标签。以 `v1.0.0-rc.2` 为例，附件名使用 `1.0.0-rc.2-1`，请保留原名以便核对 `sha256sums`。包内版本、`opkg` 和状态接口的 `homenet_version` 均为 `1.0.0~rc2-1`，排序早于 `1.0.0-1`。意图格式 Schema v5 和接口契约是独立编号。尚无附件时可从源码构建，按[离线安装说明](docs/getting-started.md#独立备份和离线续装)校验。
+安装器接受发布标签，附件请保留原名以核对 `sha256sums`。状态字段 `homenet_version` 返回已安装的原生版本，例如本次 APK 候选版为 `1.0.0_rc4-r1`。意图格式 Schema v5 和接口契约独立编号。尚无附件时可从可信源码构建，按[离线安装说明](docs/getting-started.md#独立备份和离线续装)校验。
 
 **按需启用的进阶功能**
 
@@ -124,31 +131,16 @@ opkg install ./homenet_1.0.0-rc.3-1_aarch64_cortex-a53.ipk \
 - [ACME](docs/acme-renew.md) 需自有域名，并在 VPS 上预装和配置 acme.sh 或 lego。路由器不代办域名验证。
 - [Tailscale 出口](docs/homenet-web.md#dedicated-access)需预装系统 Tailscale 并加 `--with-access` 安装同版 `homenet-access`。登录后须另行发布、后台批准并由客户端选用。
 
-- **`homenet`**（必需）：Go 静态单二进制后端（CLI + rpcd ubus 插件），无额外 IPK 依赖。
+- **`homenet`**（必需）：Go 静态单二进制后端（CLI + rpcd ubus 插件），无额外 依赖。
 - **`homenet-web`**（推荐）：独立完整控制台，安装后浏览器打开 `http://<路由器 LAN 地址>:8090/`（配置见 [docs/homenet-web.md](docs/homenet-web.md)）。
 - **`luci-app-homenet`**（可选）：LuCI 2 内嵌完整控制台、LuCI 1 提供状态卡片与控制台入口；安装后自动清 LuCI 缓存并重载 `rpcd`。
 
 <details>
-<summary>自行从源码构建单个 IPK</summary>
+<summary>自行从源码构建路由器包</summary>
 
-需要 Go 1.24+（见 [go.mod](go.mod)，正式版使用 Go 1.26.11 构建）、POSIX `sh`、GNU `tar`（busybox tar 会直接报错）和 `gzip`：
+需要 [go.mod](go.mod) 指定的 Go 1.24+、Python 3.9+、POSIX sh、GNU tar 和 gzip。构建 APK 还需固定摘要的 ImageBuilder 工具及独立核验的签名输入，详见[离线构建与签名](scripts/README.md#离线构建与签名)。若只需 ARM64 主程序，可运行 `sh scripts/build-core.sh arm64 ./homenet-arm64`。
 
-```sh
-# homenet：以 arm64 为例（x86_64 将首个参数改为 amd64，打包架构改为 x86_64）
-sh scripts/build-core.sh arm64 ./homenet-arm64
-sh packaging/homenet/build-ipk.sh aarch64_cortex-a53 ./homenet-arm64 ./ipk
-
-# luci-app-homenet 与 homenet-web（架构无关）
-sh luci-app-homenet/build-ipk.sh ./ipk
-sh homenet-web/build-ipk.sh ./ipk
-
-# 可选的 Tailscale 接入组件，本地构建默认修订号为 0，正式发布为 1
-sh packaging/homenet-access/build-ipk.sh aarch64_cortex-a53 ./ipk
-```
-
-单包构建不会为主程序绑定接入包摘要。需要配套的一键安装功能时，请使用完整的 [release-build.sh](scripts/release-build.sh) 构建流程。
-
-设置 `SOURCE_DATE_EPOCH` 可获得可复现产物（默认取最近一次提交时间）。正式 Release 由 `scripts/release-build.sh` 在固定镜像 `golang:1.26.11-bookworm` 中离线构建两次并逐字节比对一致后发布。
+单包构建不会为主程序绑定接入包摘要。本地接入包默认修订号为 0，正式构建为 1。[完整构建流程](scripts/release-build.sh) 先确定接入包最终字节，再将其摘要绑定到主程序。两轮离线构建使用相同的 `SOURCE_DATE_EPOCH` 和固定的 Go 1.26.11 环境。先逐字节比对未签名的接入包并签名，再构建、比对主程序和其余包，完成 APK 签名与审计后才可创建草稿。
 
 </details>
 
@@ -247,7 +239,7 @@ flowchart TD
 | [contracts/](contracts/README.md) | 契约 4 JSON Schema、ubus 方法清单与 ACL 组定义 |
 | [homenet-web/](homenet-web/NOTICE.md) | 独立离线控制台源码、打包脚本与 UI 测试 |
 | [luci-app-homenet/](luci-app-homenet/README.md) | LuCI 1 / LuCI 2 插件外壳与打包脚本 |
-| [packaging/homenet](packaging/homenet) | `homenet` IPK Makefile、`build-ipk.sh` 与 `keep.d` |
+| [packaging](packaging) | 公共载荷、安装与卸载脚本、原生封装和 `keep.d` |
 | [openclash/](openclash/README.md) | 编译骨架 `HomeNet-v4.skeleton.yaml` |
 | [backup/](backup/README.md) | 快照与回滚规范 |
 | [security/](security/README.md) | VPS 侧 TLS 证书工具 |
@@ -256,7 +248,7 @@ flowchart TD
 | [tests/](tests) | 仓库级测试。控制台单元测试和浏览器测试见 [homenet-web/tests](homenet-web/tests) |
 | [docs/](docs/index.md) | 路线图、专题文档与排障手册 |
 
-> 边界说明：README 与 `docs/` 不会打进任何 IPK；路由器仅安装各包 Makefile 列出的文件。
+> README 与 `docs/` 不随路由器包安装。安装内容以包规格和原生管理文件为准。
 
 </details>
 
@@ -269,14 +261,14 @@ flowchart TD
 以下升级步骤适用于同系列配套包。先核对[版本边界](docs/homenet-web.md#web-package)。
 
 > [!WARNING]
-> 需要[独立备份或离线升级](docs/getting-started.md#独立备份和离线续装)时，可用 `--backup-only` 或 `--offline`。配置备份限已有的 Web UCI、意图和凭据文件。请另行核对并备份 Tailscale 状态和回连启动保护。安装器按指定的发布标签选取 `-1` 配套包，升级请选更高发布版本，勿强制覆盖。中断后凭首次记录的摘要续装。使用 `--check-only` 核对本机状态，按需另加 `--check-network`。
+> 需要[独立备份或离线升级](docs/getting-started.md#独立备份和离线续装)时，可用 `--backup-only` 或 `--offline`。配置备份限已有的 Web UCI、意图和凭据文件。请另行核对并备份 Tailscale 状态和回连启动保护。安装器按指定的发布标签选取修订号 1 的配套包，升级请选更高发布版本，勿强制覆盖。中断后凭首次记录的摘要续装。使用 `--check-only` 核对本机状态，按需另加 `--check-network`。
 >
-> 升级前建议使用[受保护升级](docs/getting-started.md#受保护升级)检查空间并保留恢复包。手动使用 `opkg install` 时请同时升级所有已用组件，**不要**使用任何 `--force-*` 参数。
+> 升级前建议使用[受保护升级](docs/getting-started.md#受保护升级)检查空间并保留恢复包。手动安装时请同时升级所有已用组件，**不要**使用任何 `--force-*` 参数。
 
 
-- **sysupgrade 保留配置**：`homenet` 安装了 `/lib/upgrade/keep.d/homenet`，选择保留配置升级时会保留 `/etc/homenet/`（意图、凭据库与 Nezha 缓存）。
+- **固件升级**。请用 `sysupgrade -l` 核对 `/lib/upgrade/keep.d/homenet` 覆盖的 `/etc/homenet/` 和 Web UCI 配置，另存独立加密备份。跨系统应在干净目标上原生重装、恢复兼容配置，切勿复制旧包数据库。
 - 先备份意图和凭据，一并升级已安装的接入组件。升级后重新同步并核对预览。详见[升级指南](docs/getting-started.md#受保护升级)。
-- 推荐使用安装脚本。它会拒绝降级，并在包版本相同但程序文件不同的情况下停止。安装后还会核对程序文件、核心包的 RPC 链接和已安装的 LuCI 资源链接。手动安装时，`opkg` 提示已是最新并不能证明候选版已被替换。
+- 推荐使用安装脚本。它会拒绝降级，并在包版本相同但程序文件不同的情况下停止。安装后还会核对程序文件、核心包的 RPC 链接和已安装的 LuCI 资源链接。手动安装时，包管理器提示已是最新并不能证明候选版已被替换。
 - **配置回滚**：执行 `homenet rollback [快照文件名]` 原子恢复；若上次 `apply` 残留未完成事务（`pending` / `tx-state.json`），须先回滚后才可再次发布。
 
 ---

@@ -14,6 +14,9 @@ else:
     from release_docs import PACKAGES, install_block
 
 
+from scripts.packages.catalog import assets
+
+
 def link_changes(root, version, base):
     log = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     sections = re.findall(r"^## " + re.escape(version) + r"[ \t]*\n(.*?)(?=^## |\Z)", log, re.M | re.S)
@@ -51,16 +54,15 @@ def render(root, repo, manifest):
     block = install_block(root, PACKAGES, version, guide)
     if block not in (root / guide).read_text(encoding="utf-8"):
         raise ValueError("Update the generated installation guide")
-    names = {line.split("  ", 1)[1] for line in manifest.splitlines()}
-    prefix = f"homenet_{version}-1_"
-    arches = sorted(n[len(prefix):-4] for n in names if n.startswith(prefix) and n.endswith(".ipk"))
-    if not arches or not {"LICENSE", "THIRD_PARTY_NOTICES.md"} <= names:
-        raise ValueError("Missing packages or license files")
-    for arch in arches:
-        files = re.findall(r"[\w.\-]+\.ipk", block.replace("${ARCH}", arch))
-        if len(files) != len(PACKAGES) or not set(files + [f"homenet-access_{version}-1_{arch}.ipk"]) <= names:
-            raise ValueError("Package example differs from the release manifest")
-    supported = "、".join(f"`{a}`" for a in arches)
+    block = block.replace("](./", "](" + base + "docs/")
+    names = []
+    for line in manifest.splitlines():
+        match = re.fullmatch(r"[0-9a-f]{64}  ([A-Za-z0-9_.-]+)", line)
+        if not match:
+            raise ValueError("Malformed checksum manifest")
+        names.append(match[1])
+    if sorted(names) != sorted(assets(version)):
+        raise ValueError("Release manifest differs from the package matrix")
     return f"""## HomeNet v{version}
 
 ### 本版更新
@@ -69,13 +71,9 @@ def render(root, repo, manifest):
 
 ### 安装与升级
 
-仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。请使用同批组件，备份原包、配置和凭据，并确认能够恢复。
-
-先通过 `opkg print-architecture` 核对设备架构。支持 {supported}。
+请使用同批组件，先备份原包、配置和凭据，并确认能够恢复。跨系统升级需要在目标系统上使用对应格式重装。
 
 推荐使用[安装脚本]({base}scripts/install-openwrt.sh)自动选包并校验，执行 `sh install-openwrt.sh --version v{version}`。`--backup-only DIR` 可独立留档现有配置文件。仅在已有兼容安装时使用 `--protect DIR` 保护升级。离线安装和续装请先阅读[安装指南]({base}{guide})。
-
-手动安装时，将对应架构的主包、两个通用包和可信的 `sha256sums` 置于同一目录。修改下方 ARCH 后同步安装，勿加 `--force-*`。
 
 {block}
 
@@ -85,7 +83,7 @@ def render(root, repo, manifest):
 
 ### 校验、许可与源码
 
-两次独立离线构建逐字节一致。下载全部附件后可运行 `sha256sum -c sha256sums`。
+两轮离线构建先比对未签名包。接入包签名后，将其最终摘要写入主程序，再完成其余 APK 的比对和签名。下载全部附件后可运行 `sha256sum -c sha256sums`。请独立核对清单摘要和[发布公钥]({base}packaging/apk/keys/homenet.pub)，保留 `release-proof.json` 供复核。
 
 本项目采用 GPL-3.0-or-later。详见 [LICENSE]({base}LICENSE) 和 [THIRD_PARTY_NOTICES.md]({base}THIRD_PARTY_NOTICES.md)。对应源码见标签 `v{version}` 及本页的源码压缩包，附[构建脚本]({base}scripts/release-build.sh)。"""
 

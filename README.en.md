@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/github/license/nbsean/HomeNet?style=flat-square&color=blue)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/nbsean/HomeNet/validate.yml?branch=main&style=flat-square&label=CI)](https://github.com/nbsean/HomeNet/actions/workflows/validate.yml)
-[![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10-00B5E2?style=flat-square)](https://openwrt.org/)
+[![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12.7-00B5E2?style=flat-square)](https://openwrt.org/)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
 
 [简体中文](README.md) · **English**
@@ -15,7 +15,7 @@
 
 <!-- release:version -->
 
-**v1.0.0-rc.3** · [Feature availability](docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.4** · [Feature availability](docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -81,31 +81,38 @@ These simulated screens use synthetic data. Check the [package requirements](doc
 
 ## 🚀 Quick Start
 
-> This is a HomeNet prerelease. There is no stable release yet. Only OpenWrt 23.05 and 24.10 with `opkg` are supported. Support for OpenWrt 25.12 with `apk` is planned.
+> This is a HomeNet prerelease. There is no stable release yet. We recommend OpenWrt 25.12.7 with `apk`. We test 24.10.8 and 23.05 for legacy compatibility only. Check vendor patches and package architecture separately.
 
 ### Requirements
 
 | Item | Requirement |
 |---|---|
-| OpenWrt | 23.05 / 24.10 · `opkg` |
-| Architectures | `aarch64_cortex-a53` · `aarch64_cortex-a53_neon-vfpv4` · `aarch64_generic` · `x86_64` (no armv7 / mipsel) |
-| OpenClash & Mihomo | Required. `/etc/openclash` and `/etc/openclash/core/clash_meta` (`>= v1.19.2`; Trojan inbound requires `v1.19.3`, AnyTLS requires `v1.19.34`) |
+| OpenWrt | 25.12.7 · `apk` recommended |
+| Architectures | `aarch64_cortex-a53` · `aarch64_generic` · `x86_64`. See the format matrix below for older builds. No armv7 or mipsel. |
+| OpenClash & Mihomo | Required. `/etc/openclash` and `/etc/openclash/core/clash_meta` (`>= v1.19.2`; Trojan inbound requires `v1.19.3`, AnyTLS requires `v1.19.34`, Naive outbound requires a verified compatible build such as `v1.19.36`) |
 | Runtime tools | HomeNet uses `curl` for probes and Nezha. It requires no Python, Node.js, Ruby or bash. Check [OpenClash prerequisites](docs/bootstrap-openclash.md) separately. |
 
 ### 1. Download & Install (Recommended)
 
 Use the installer and packages from the same candidate. Back up packages, configuration and credentials and verify a separate management path. If package names conflict, [stop the affected services and uninstall conflicting packages](docs/legacy-migration.md) first. Never force an overwrite.
 
-Download the prebuilt IPKs (with `sha256sums`) for your architecture from [GitHub Releases](https://github.com/nbsean/HomeNet/releases), copy them to your router and [verify each package](docs/getting-started.md) before installation. This example uses `aarch64_cortex-a53`.
+Download matching packages from [GitHub Releases](https://github.com/nbsean/HomeNet/releases) once available. For APK, use a trusted installer from the same release. It checks the embedded [HomeNet public key](packaging/apk/keys/homenet.pub) against a pinned SHA-256 by default, leaving the system trust store unchanged. If OpenClash cannot be verified, stop and prepare a compatible trusted installation separately. See the [installation guide](docs/getting-started.md).
 
 <!-- release:install -->
 
+Offline example for x86_64. Choose one format and the exact device architecture. Include `sha256sums` and `payloads.tsv`. Set `NEW_SUM` to the independently verified SHA-256 of the manifest. For APK, the installer verifies its embedded `homenet.pub` against a pinned SHA-256. Review the dry run before removing `--dry-run`.
+
+- **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
+  - `homenet-1.0.0_rc4-r1-x86_64.apk`
+  - `homenet-web-1.0.0_rc4-r1-noarch.apk`
+  - `luci-app-homenet-1.0.0_rc4-r1-noarch.apk`
+- **[IPK](docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
+  - `homenet_1.0.0-rc.4-1_x86_64.ipk`
+  - `homenet-web_1.0.0-rc.4-1_all.ipk`
+  - `luci-app-homenet_1.0.0-rc.4-1_all.ipk`
+
 ```sh
-# Check your router architecture first
-opkg print-architecture
-opkg install ./homenet_1.0.0-rc.3-1_aarch64_cortex-a53.ipk \
-  ./homenet-web_1.0.0-rc.3-1_all.ipk \
-  ./luci-app-homenet_1.0.0-rc.3-1_all.ipk
+sh install-openwrt.sh --version v1.0.0-rc.4 --offline /mnt/new "$NEW_SUM" --dry-run
 ```
 
 <!-- /release:install -->
@@ -113,10 +120,10 @@ opkg install ./homenet_1.0.0-rc.3-1_aarch64_cortex-a53.ipk \
 > [!TIP]
 > **Automatic selection.** Copy [install-openwrt.sh](scripts/install-openwrt.sh) from the matching source. It checks the architecture and `sha256sums`. Append `--dry-run` to preview package selection without verifying checksums or dependencies.
 > ```sh
-> sh install-openwrt.sh --version v1.0.0-rc.3
+> sh install-openwrt.sh --version v1.0.0-rc.4
 > ```
 
-The installer takes a release tag. For `v1.0.0-rc.2`, keep the `1.0.0-rc.2-1` filenames intact for `sha256sums` verification. The package metadata, `opkg` and the `homenet_version` status field all use `1.0.0~rc2-1`, which sorts before `1.0.0-1`. Intent schema v5 and the RPC contract have independent version numbers. If assets are unavailable, build from source and follow the [offline installation guide](docs/getting-started.md#独立备份和离线续装).
+The installer takes a release tag. Keep original filenames for `sha256sums`. The `homenet_version` field reports the installed native version, such as `1.0.0_rc4-r1` for this APK candidate. Intent schema v5 and the RPC contract have independent version numbers. If assets are unavailable, use trusted source and follow the [offline guide](docs/getting-started.md#独立备份和离线续装).
 
 **Optional integrations**
 
@@ -124,31 +131,16 @@ The installer takes a release tag. For `v1.0.0-rc.2`, keep the `1.0.0-rc.2-1` fi
 - [ACME](docs/acme-renew.md) requires a domain you control and a configured acme.sh or lego client on the VPS. The router does not perform domain validation.
 - [Tailscale exit management](docs/homenet-web.md#dedicated-access) requires system Tailscale and the matching `homenet-access` package. Add `--with-access` to install it. Sign in, advertise the exit, approve it in the admin console, then select it on the client.
 
-- **`homenet`** (required): static Go single binary (CLI + rpcd ubus backend), zero extra IPK dependencies.
+- **`homenet`** (required): static Go single binary (CLI + rpcd ubus backend), zero extra dependencies.
 - **`homenet-web`** (recommended): standalone full console at `http://<router LAN IP>:8090/` (see [docs/homenet-web.md](docs/homenet-web.md)).
 - **`luci-app-homenet`** (optional): embedded full console on LuCI 2, status card + launcher on LuCI 1; clears LuCI caches and reloads `rpcd` automatically.
 
 <details>
-<summary>Build individual IPKs from source</summary>
+<summary>Build router packages from source</summary>
 
-Requires Go 1.24+ (see [go.mod](go.mod); official releases build with Go 1.26.11), POSIX `sh`, GNU `tar` (busybox tar fails explicitly), and `gzip`:
+Use Go 1.24+ from [go.mod](go.mod), Python 3.9+, POSIX sh, GNU tar and gzip. For signed APKs use the pinned ImageBuilder tool and independently verified signature inputs. See [build instructions](scripts/README.md#离线构建与签名). For a standalone ARM64 binary run `sh scripts/build-core.sh arm64 ./homenet-arm64`.
 
-```sh
-# homenet: arm64 example (for x86_64 use amd64 as the first argument and x86_64 as the package architecture)
-sh scripts/build-core.sh arm64 ./homenet-arm64
-sh packaging/homenet/build-ipk.sh aarch64_cortex-a53 ./homenet-arm64 ./ipk
-
-# luci-app-homenet and homenet-web (architecture-independent)
-sh luci-app-homenet/build-ipk.sh ./ipk
-sh homenet-web/build-ipk.sh ./ipk
-
-# Optional Tailscale exit node controls (local revision 0, release revision 1)
-sh packaging/homenet-access/build-ipk.sh aarch64_cortex-a53 ./ipk
-```
-
-Individual builds omit the access package digest from the core. For one-click installation of the companion package, use the complete [release-build.sh](scripts/release-build.sh) workflow.
-
-Set `SOURCE_DATE_EPOCH` for reproducible builds (defaults to the latest commit timestamp). Official releases are built offline twice in pinned `golang:1.26.11-bookworm` via `scripts/release-build.sh` and published only when both builds are byte-identical.
+Individual builds omit the companion digest. Local access builds default to revision 0. The complete [release workflow](scripts/release-build.sh) binds the final signed companion bytes into the core and uses revision 1. Two offline builds use the same `SOURCE_DATE_EPOCH` and pinned Go 1.26.11 environment. The workflow compares unsigned companion packages before signing, then builds and compares the remaining packages before final APK signing and audit.
 
 </details>
 
@@ -249,7 +241,7 @@ flowchart TD
 | [contracts/](contracts/README.md) | Contract 4 JSON schemas, ubus method catalog, and ACL definitions |
 | [homenet-web/](homenet-web/NOTICE.md) | Standalone offline console, packaging, and UI tests |
 | [luci-app-homenet/](luci-app-homenet/README.md) | LuCI 1 / LuCI 2 shell and packaging |
-| [packaging/homenet](packaging/homenet) | `homenet` IPK Makefile, `build-ipk.sh`, and `keep.d` |
+| [packaging](packaging) | Shared payload definitions, lifecycle hooks, native packaging and `keep.d` |
 | [openclash/](openclash/README.md) | Compiler skeleton `HomeNet-v4.skeleton.yaml` |
 | [backup/](backup/README.md) | Snapshot and rollback specification |
 | [security/](security/README.md) | VPS-side TLS certificate utilities |
@@ -258,7 +250,7 @@ flowchart TD
 | [tests/](tests) | Repository tests. See [homenet-web/tests](homenet-web/tests) for Web unit and browser tests. |
 | [docs/](docs/index.md) | Roadmap, guides, and troubleshooting |
 
-> Boundary: READMEs and `docs/` are never packaged into any IPK; only files listed in each package's Makefile are installed on the router.
+> README files and `docs/` stay outside router packages. Installed files follow the package definitions and native metadata.
 
 </details>
 
@@ -271,14 +263,14 @@ flowchart TD
 These instructions cover matching packages within one major series. [Check the configuration requirements](docs/homenet-web.md#web-package) before upgrading.
 
 > [!WARNING]
-> For [standalone backups and offline upgrades](docs/getting-started.md#独立备份和离线续装), use `--backup-only` or `--offline`. The installer backs up only the existing Web UCI, intent and secrets files alongside the packages. Check and back up Tailscale state and startup protection separately. The installer selects revision `-1` of the specified tag. Choose a newer release to upgrade and avoid forcing an overwrite. Keep the original resume digest separately. Run `--check-only` for local checks and add `--check-network` for a one-time DNS and HTTPS check.
+> For [standalone backups and offline upgrades](docs/getting-started.md#独立备份和离线续装), use `--backup-only` or `--offline`. The installer backs up only the existing Web UCI, intent and secrets files alongside the packages. Check and back up Tailscale state and startup protection separately. The installer selects revision 1 of the specified tag. Choose a newer release to upgrade and avoid forcing an overwrite. Keep the original resume digest separately. Run `--check-only` for local checks and add `--check-network` for a one-time DNS and HTTPS check.
 >
-> Use the [protected upgrade](docs/getting-started.md#受保护升级) to check space and keep a recovery copy. With `opkg install`, upgrade all installed components together and **never** use `--force-*` flags.
+> Use the [protected upgrade](docs/getting-started.md#受保护升级) to check space and keep a recovery copy. For manual installs, upgrade all installed components together and **never** use `--force-*` flags.
 
 
-- **sysupgrade persistence**: `homenet` installs `/lib/upgrade/keep.d/homenet` to include `/etc/homenet/` when upgrading firmware with settings preserved.
+- **Firmware upgrades**. Check `sysupgrade -l`, `/lib/upgrade/keep.d/homenet`, `/etc/homenet/` and the Web UCI configuration. Keep an independent encrypted backup. When changing firmware families, reinstall native packages on a clean target and restore compatible settings. Never copy a package database.
 - Back up the intent and credentials. Upgrade any installed access package together with the core and console, then sync and review the preview. See [protected upgrades](docs/getting-started.md#受保护升级).
-- The installer stops on a downgrade or a matching package version with different files. It verifies installed files, the core RPC link and any installed LuCI resource link. For manual installs, an “up to date” message from `opkg` alone cannot confirm that an earlier candidate was replaced.
+- The installer stops on a downgrade or a matching package version with different files. It verifies installed files, the core RPC link and any installed LuCI resource link. For manual installs, an “up to date” message from the package manager alone cannot confirm that an earlier candidate was replaced.
 - **Rollback**: run `homenet rollback [snapshot-file]` to restore atomically. If a previous `apply` left a `pending` marker (`tx-state.json`), roll back before applying again.
 
 ---

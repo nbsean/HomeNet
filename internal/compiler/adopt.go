@@ -334,10 +334,12 @@ func Adopt(in AdoptInput) Adoption {
 	// An expanded subscription can supply ordinary inline nodes, but its URL
 	// does not preserve a local relay's dialer, consumers or reject guards.
 	px, _ := seqOrEmpty(get(root, "proxies"))
-	relays := 0
+	relays, directNaive := 0, 0
 	for _, node := range px {
 		if scalar(get(node, "dialer-proxy")) != "" {
 			relays++
+		} else if scalar(get(node, "type")) == "naive" {
+			directNaive++
 		} else {
 			name := scalar(get(node, "name"))
 			if _, dup := a.direct[name]; dup || a.groups[name] != nil {
@@ -346,14 +348,15 @@ func Adopt(in AdoptInput) Adoption {
 			a.direct[name] = scalar(get(node, "type")) == "direct"
 		}
 	}
+	inline := relays + directNaive
 	var findProc bool
-	if relays > 0 {
+	if inline > 0 {
 		a.inlineAliases()
 		a.inlineExits(&d)
 	} else if a.sh == nil && !a.validEdges() {
 		a.drop("groups", "group", DropBlocker, "invalid_graph", 1)
 	}
-	d.Custom, findProc = a.rules(ids, relays > 0)
+	d.Custom, findProc = a.rules(ids, inline > 0)
 	a.groupMap()
 	a.listeners()
 	ipv6 := in.UCI["ipv6_enable"] == "1" // v2.0.0: IPv6 kept as the router has it
@@ -375,35 +378,49 @@ func Adopt(in AdoptInput) Adoption {
 		d.Sensitive = map[string]any{"ai": sens([]string{}), "hq_ip": sens([]string{})}
 		appendMember(&sig, "sensitive_blocked")
 	}
-	if relays > 0 {
+	if inline > 0 {
 		ad, reason := a.inlineRelays(d, px)
 		if reason == "" {
 			d = ad
 			sig = []string{"inline_relay_matched"}
 			a.rep.Counts.Relays = relays
 			a.rep.RelayTemplate = "共享前置，保留日常和低成本落地顺序，AI 和高质量 IP 拒绝优先，无可用落地时拒绝。按模板重建名称和探活计划"
+			if relays == 0 {
+				sig = []string{"naive_direct"}
+				a.rep.RelayTemplate = ""
+			}
 		} else {
 			hint := "内联中转无法自动保留前置、分流和拒绝策略。请保留原配置并备份，在独立配置中重建并核对后再切换"
-			if reason == "inline_relay_endpoint" {
+			if reason == "naive_tls" {
+				hint = "Naive 仅允许 HTTPS 或 QUIC，请核对 SNI 和 CA，禁止跳过证书验证"
+			} else if reason == "naive_auth" {
+				hint = "Naive 需要有效的用户名和密码"
+			} else if reason == "naive_udp" {
+				hint = "Naive 需要同时声明 UDP 和 UoT，并核对版本"
+			} else if reason == "naive_dialer" {
+				hint = "Naive 前置缺失或存在多层引用"
+			} else if reason == "naive_field" {
+				hint = "Naive 包含无法完整保留的字段"
+			} else if reason == "inline_relay_endpoint" {
 				hint = "节点参数或前置引用无法完整复现。请备份并核对传输方式、证书、地区与共享前置"
 			} else if reason == "inline_smart_unsupported" {
 				hint = "Smart 组的筛选、成员或回退策略无法等价还原，请手动配置"
 			}
 			a.rep.Drops = append(a.rep.Drops, adDrop{
-				ID: "proxies", Kind: "relay", Severity: DropBlocker, Code: reason, Count: relays, Hint: hint,
+				ID: "proxies", Kind: "relay", Severity: DropBlocker, Code: reason, Count: inline, Hint: hint,
 			})
 		}
 	} else if a.hasSmart() {
 		a.drop("groups", "group", DropBlocker, "inline_smart_unsupported", 1)
 	}
-	if len(airports) == 0 {
+	if len(airports) == 0 && (len(d.Nodes) == 0 || directNaive == 0) {
 		code := "no_upstream"
 		if len(px) > 0 {
 			code = "inline_proxies_no_subscription" // nodes expanded inline, no subscription entry to adopt
 		}
 		a.drop("airports", "subscription", DropBlocker, code, 0)
 	}
-	a.finalizeRules(&d, &sig, relays)
+	a.finalizeRules(&d, &sig, inline)
 	r := &a.rep
 	if r.Drops == nil {
 		r.Drops = []adDrop{}

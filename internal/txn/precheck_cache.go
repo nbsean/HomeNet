@@ -66,7 +66,7 @@ func (e *Engine) inputKey(ctx context.Context, raw []byte, proof *precheckProof)
 		return "public"
 	}
 	var b bytes.Buffer
-	b.WriteString("precheck-v2:" + policy.SHA256Bytes(raw))
+	b.WriteString("precheck-v3:" + policy.SHA256Bytes(raw))
 	add := func(path, kind, rel string) string {
 		info, err := os.Lstat(path)
 		if os.IsNotExist(err) {

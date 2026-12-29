@@ -77,10 +77,10 @@ time ubus call homenet snapshots '{}'
 - `/www/luci-static/resources/homenet-web` — 安装时创建的链接，指向 `/usr/share/homenet/www`（homenet-web 文件）。
 - `root/usr/lib/lua/luci/controller/homenet.lua` — LuCI 1 控制器（LuCI 2 时 early-return）。
 - `root/usr/lib/lua/luci/view/homenet/overview.htm` — LuCI 1 精简卡片。
-- `Makefile` / `build-ipk.sh` — IPK 打包（OpenWrt 23.05 / 24.10，opkg）。
+- `Makefile` 与公共封装脚本共用安装清单。推荐 OpenWrt 25.12.7，安装 APK 前先核对并预置 HomeNet 公钥，详见[安装指南](../docs/getting-started.md)。
 
 ## 卸载与重装
 
-卸载插件时，仅清理仍指向 `/usr/share/homenet/www` 的原资源链接。如果该位置已经换成别的文件、目录或链接，卸载会暂停，请先保留并移走替换项再重试。不要强制卸载。卸载独立 Web 后，用户修改过的 `/etc/config/homenet_web` 可由 opkg 保留。组件缺失时控制台设置不可写，重装同一套组件后再核对开关和端口。
+卸载插件时，仅清理仍指向 `/usr/share/homenet/www` 的原资源链接。如果该位置已经换成别的文件、目录或链接，卸载会暂停，请先保留并移走替换项再重试。不要强制卸载。卸载独立 Web 后，用户修改过的 `/etc/config/homenet_web` 可能由包管理器保留。组件缺失时控制台设置不可写，重装同一套组件后再核对开关和端口。
 
 移除核心后，rpcd 在刷新前可能仍列出 HomeNet 对象。请以实际软件包状态和方法能否正常返回为准。卸载不会主动重启整个 rpcd。维护窗口内如需清理过期的列表，可重启 rpcd，重新登录后核对。

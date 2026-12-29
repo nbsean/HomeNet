@@ -1,0 +1,27 @@
+{
+  "name": "homenet",
+  "source": "packaging/homenet",
+  "binary": true,
+  "depends": [],
+  "section": "utils",
+  "description": "HomeNet Go single binary (rpcd backend + CLI) and share files",
+  "config": [],
+  "hooks": [
+    "postinst",
+    "prerm"
+  ],
+  "files": [
+    "0755 usr/bin/homenet @BINARY@",
+    "0644 etc/homenet/keys.d/homenet.pub packaging/apk/keys/homenet.pub",
+    "symlink usr/libexec/rpcd/homenet /usr/bin/homenet",
+    "0755 etc/init.d/homenet-recover packaging/homenet/recover.init",
+    "0755 etc/init.d/homenet-media packaging/homenet/media.init",
+    "0644 usr/share/homenet/openclash/HomeNet-v4.skeleton.yaml openclash/HomeNet-v4.skeleton.yaml",
+    "0755 usr/share/homenet/vps/acme-renew.sh vps/acme-renew.sh",
+    "0755 usr/share/homenet/vps/discover-nodes.sh vps/discover-nodes.sh",
+    "0755 usr/share/homenet/vps/node-manager.sh vps/node-manager.sh",
+    "0644 lib/upgrade/keep.d/homenet packaging/homenet/keep.d/homenet",
+    "0644 usr/share/doc/homenet/LICENSE LICENSE",
+    "0644 usr/share/doc/homenet/THIRD_PARTY_NOTICES.md THIRD_PARTY_NOTICES.md"
+  ]
+}

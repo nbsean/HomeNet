@@ -1,6 +1,6 @@
 #!/bin/sh
 # PR-G3 S3-5c: run inside an OpenWrt rootfs chroot after
-# `opkg install homenet_*.ipk`. Exercises the installed /usr/bin/homenet with
+# `install-openwrt.sh`. Exercises the installed /usr/bin/homenet with
 # its default /usr/share/homenet layout (no HOMENET_SHARE_DIR, no MAIN_TPL):
 # doctor / backup natively (no bash in the image) and a packaged v4 compile.
 set -eu
@@ -41,4 +41,4 @@ if [ ! -r /proc/meminfo ]; then
   fi
   grep -q '内存余量不足，取消本次内核探测' /tmp/g3-guard.txt
 fi
-echo "G3 ROOTFS IPK SMOKE PASSED"
+echo "G3 ROOTFS package SMOKE PASSED"

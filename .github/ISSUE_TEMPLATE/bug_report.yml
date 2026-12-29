@@ -17,7 +17,7 @@ body:
   - type: dropdown
     id: arch
     attributes:
-      label: "路由器架构 / Router Architecture (opkg print-architecture)"
+      label: "路由器架构 / Router Architecture"
       options:
         - aarch64_cortex-a53
         - aarch64_cortex-a53_neon-vfpv4
@@ -31,7 +31,7 @@ body:
     attributes:
       label: "软件包与内核版本 / Package & Core Versions"
       description: "homenet / homenet-web / luci-app-homenet 及 Mihomo 内核版本"
-      placeholder: "e.g. homenet 1.0.0~rc3-1, homenet-web 1.0.0~rc3-1, mihomo v1.19.x"
+      placeholder: "e.g. homenet 1.0.0-rc.4, homenet-web 1.0.0-rc.4, mihomo v1.19.x"
     validations:
       required: true
   - type: textarea

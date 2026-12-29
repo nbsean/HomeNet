@@ -24,8 +24,8 @@ var (
 var prepareRules = sync.OnceFunc(func() {
 	rePrivateKey = regexp.MustCompile(`(?i)PRIVATE KEY`)
 	reR2 = regexp.MustCompile(`(?i)https?://[^\s"<>]+`)
-	reR3 = regexp.MustCompile(`(?i)(vless|vmess|trojan|ssr|ss|hysteria2|hysteria|tuic|anytls)://[^\s"<>]+`)
-	reR4 = regexp.MustCompile(`(?i)("?(?:secret|password|passwd|token|uuid|private[_-]key|controller_secret|short[_-]id|public[_-]key|psk|auth[_-]str|obfs[_-]password)"?\s*[:=]\s*)[^\s",}]*`)
+	reR3 = regexp.MustCompile(`(?i)(vless|vmess|trojan|ssr|ss|hysteria2|hysteria|tuic|anytls|naive(?:\+(?:https|quic))?)://[^\s"<>]+`)
+	reR4 = regexp.MustCompile(`(?i)("?(?:secret|username|ca_pem|password|passwd|token|uuid|private[_-]key|controller_secret|short[_-]id|public[_-]key|psk|auth[_-]str|obfs[_-]password)"?\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s",}]*)`)
 	reR5gh = regexp.MustCompile(`(?i)gh[pousr]_[A-Za-z0-9]{20,}`)
 	reR5pat = regexp.MustCompile(`(?i)github_pat_[A-Za-z0-9_]{20,}`)
 	reR5auth = regexp.MustCompile(`(?i)authorization:\s*\S+.*`)
@@ -34,7 +34,7 @@ var prepareRules = sync.OnceFunc(func() {
 	reNZP = regexp.MustCompile(`nzp_[A-Za-z0-9_-]{8,}`)
 	reBearer = regexp.MustCompile(`(?i)bearer\s+\S+`)
 	// reScheme is the zero-sensitive gate: any URL or proxy URI scheme.
-	reScheme = regexp.MustCompile(`(?i)(https?|vless|vmess|trojan|ssr|ss|hysteria2|hysteria|tuic|anytls)://`)
+	reScheme = regexp.MustCompile(`(?i)(https?|vless|vmess|trojan|ssr|ss|hysteria2|hysteria|tuic|anytls|naive(?:\+(?:https|quic))?)://`)
 	// Bracket the final literal so the ELF string pool cannot join this
 	// expression to an adjacent word and resemble an actual token.
 	reNZPAny = regexp.MustCompile(`(?i)nzp[_]`)
@@ -59,7 +59,7 @@ func Redact(s string) string {
 	}
 	prepareRules()
 	// R1: a private key block redacts the whole value.
-	if rePrivateKey.MatchString(s) {
+	if rePrivateKey.MatchString(s) || reBegin.MatchString(s) {
 		return Redacted
 	}
 	// R2 / R3: URL and proxy-scheme URIs.
@@ -97,6 +97,7 @@ type lineWriter struct {
 	w       io.Writer
 	buf     []byte
 	discard bool
+	pem     bool
 }
 
 // NewWriter returns a writer that redacts line by line (Line) before
@@ -126,7 +127,12 @@ func (l *lineWriter) Write(p []byte) (int, error) {
 }
 
 func (l *lineWriter) emit() error {
-	line := Line(string(l.buf))
+	raw := string(l.buf)
+	line := Line(raw)
+	if l.pem || strings.Contains(raw, "-----BEGIN ") {
+		line = Redacted
+		l.pem = !strings.Contains(raw, "-----END ")
+	}
 	l.buf, l.discard = l.buf[:0], false
 	_, err := io.WriteString(l.w, line+"\n")
 	return err

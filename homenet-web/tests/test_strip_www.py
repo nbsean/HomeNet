@@ -18,9 +18,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
 WWW = os.path.join(PKG, "www")
 AWK = os.path.join(PKG, "strip-www.awk")
-with open(os.path.join(PKG, "build-ipk.sh"), encoding="utf-8") as build:
-    cap, = re.findall(r"(?m)^WWW_SHIPPED_CAP=([1-9][0-9]*)$", build.read())
-SHIPPED_CAP = int(cap)
+import sys
+sys.path.insert(0, os.path.dirname(PKG))
+from packaging.common import files
+SHIPPED_CAP = files.limits()["WWW_SHIPPED_CAP"]
 FILES = ["index.html", "app.css", "app.js", "page-overview.js", "page-routes.js", "page-inbound.js", "page-vps.js", "page-maintenance.js", "api.js", "qr.js", "lang.js", "lang-en.js", "static.bin"]
 
 
@@ -44,29 +45,29 @@ def tokens(text: str) -> list[str]:
 
 @unittest.skipUnless(shutil.which("awk"), "awk required")
 class TestStripWWW(unittest.TestCase):
-    def test_ipk_counts_raw_data_and_refuses_one_extra_byte(self) -> None:
+    def test_package_counts_raw_data_and_refuses_one_extra_byte(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = os.path.join(tmp, "web")
+            root = os.path.join(tmp, "homenet-web")
             os.mkdir(root)
             for name in ("root", "www"):
                 shutil.copytree(os.path.join(PKG, name), os.path.join(root, name))
             os.mkdir(os.path.join(root, "assets"))
-            for name in ("assets/NOTICE.md", "Makefile", "build-ipk.sh", "strip-www.awk"):
+            for name in ("assets/NOTICE.md", "Makefile", "strip-www.awk"):
                 shutil.copyfile(os.path.join(PKG, name), os.path.join(root, name))
             data = os.path.join(root, "www", "static.bin")
-            def build():
-                return subprocess.run(["sh", "build-ipk.sh"], cwd=root, capture_output=True, text=True)
-            normal = build()
-            self.assertEqual(normal.returncode, 0, normal.stderr)
-            size = int(re.search(r"shipped www/ (\d+) B", normal.stdout)[1])
-            with open(data, "ab") as out:
-                out.write(bytes(SHIPPED_CAP - size))
-            self.assertEqual(build().returncode, 0)
-            with open(data, "ab") as out:
-                out.write(b"x")
-            over = build()
-            self.assertNotEqual(over.returncode, 0)
-            self.assertIn(f"{SHIPPED_CAP + 1} B (cap {SHIPPED_CAP})", over.stderr)
+            from unittest.mock import patch
+            from pathlib import Path
+            spec = files.catalog.spec("homenet-web")
+            with patch.object(files, "ROOT", Path(tmp)):
+                normal = files.payload(spec, None)
+                size = sum(len(v[2]) for k, v in normal.items() if k.startswith("usr/share/homenet/www/"))
+                with open(data, "ab") as out:
+                    out.write(bytes(SHIPPED_CAP - size))
+                files.payload(spec, None)
+                with open(data, "ab") as out:
+                    out.write(b"x")
+                with self.assertRaisesRegex(ValueError, str(SHIPPED_CAP + 1)):
+                    files.payload(spec, None)
 
     def test_shipped_bytes_under_cap_and_smaller(self) -> None:
         total = 0
@@ -175,7 +176,7 @@ class TestStripWWW(unittest.TestCase):
                 self.assertIn("strip-www guard", err, name)
 
     def test_build_and_makefile_use_the_strip(self) -> None:
-        with open(os.path.join(PKG, "build-ipk.sh"), encoding="utf-8") as fh:
+        with open(files.__file__, encoding="utf-8") as fh:
             b = fh.read()
         with open(os.path.join(PKG, "Makefile"), encoding="utf-8") as fh:
             mk = fh.read()

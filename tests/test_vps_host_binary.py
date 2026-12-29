@@ -74,6 +74,24 @@ class HostBinaries(unittest.TestCase):
             self.assertEqual(self.ns["install_bin"](engine, ver), path)
             self.assertEqual(fetch.call_count, 1, "verified cache downloaded again")
 
+    def test_naive_verifier_and_release_pins(self):
+        src = SCRIPT.parent / "caddy"
+        import json
+        locks = json.loads((src / "sources.json").read_text())
+        for arch, machine in (("amd64", "x86_64"), ("arm64", "aarch64")):
+            for name, table in (("naive-check", "PROBE_SHA"), ("caddy", "CADDY_SHA")):
+                self.assertEqual(self.ns[table][machine], locks["sha256"][name + "-linux-" + arch])
+        self.assertEqual(locks["patches"], [])
+        self.ns["FAKE"] = True  # The Linux runner may own its fixture as a non-root UID.
+        binary = Path(self.root.name) / "verifier"
+        binary.write_bytes(b"dummy")
+        binary.chmod(0o700)
+        table = {self.ns["host_machine"](): hashlib.sha256(binary.read_bytes()).hexdigest()}
+        self.ns["verify_tool"](str(binary), table)
+        binary.write_bytes(b"changed")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.ns["verify_tool"](str(binary), table)
+
     def test_arch_aliases_both_engines(self):
         for arch in ("arm64", "aarch64", "amd64", "x86_64"):
             for engine in ("xray", "sing-box"):

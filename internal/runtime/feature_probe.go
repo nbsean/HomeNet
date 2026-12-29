@@ -66,16 +66,29 @@ func probeMemoryOK() bool {
 }
 
 func (p *featureProbe) Test(ctx context.Context, cfg []byte) (int, bool) {
+	return p.expect(ctx, cfg, 0)
+}
+
+// Negative controls are cacheable only when the exact expected rejection
+// was observed. Keep their namespace separate from ordinary positive tests.
+func (p *featureProbe) expect(ctx context.Context, cfg []byte, want int) (int, bool) {
 	var path, digest string
 	if p.dir != "" {
-		path = platform.JoinPath(p.dir, "feature-"+policy.SHA256Bytes(cfg))
+		prefix := "feature-"
+		if want == 1 {
+			prefix = "reject-"
+		}
+		path = platform.JoinPath(p.dir, prefix+policy.SHA256Bytes(cfg))
 		digest, _ = CoreDigest(ctx, p.bin)
 		if digest != "" {
 			data, info, err := platform.ReadRegularFileInfo(path, len(digest))
 			if err == nil && info.Mode().Perm() == 0600 && string(data) == digest {
-				return 0, true
+				return want, true
 			}
 		}
+	}
+	if p.test == nil { // status refresh is strictly cache-only
+		return -1, false
 	}
 	// Only release scratch space on a miss, before checking the same
 	// memory floor and spawning a separate packed core.
@@ -84,10 +97,11 @@ func (p *featureProbe) Test(ctx context.Context, cfg []byte) (int, bool) {
 		return -1, false
 	}
 	code, ran := p.test.Test(ctx, cfg)
-	if code == 0 && ran && !p.readOnly && digest != "" {
-		if current, err := policy.SHA256File(p.bin); err == nil && current == digest {
-			_ = platform.WritePrivateFile(path, []byte(digest))
+	if code == want && ran && ctx.Err() == nil && !p.readOnly && digest != "" {
+		if current, err := CoreDigest(ctx, p.bin); err != nil || current != digest {
+			return -1, false
 		}
+		_ = platform.WritePrivateFile(path, []byte(digest))
 	}
 	return code, ran
 }
@@ -95,13 +109,17 @@ func (p *featureProbe) Test(ctx context.Context, cfg []byte) (int, bool) {
 // A packed core unpacks even for -v. Cache only parsed fields, never stdout.
 // Full candidate checks have a separate, input-bound validity window.
 func (p *featureProbe) version(ctx context.Context, run platform.Runner) (string, string) {
+	v, s, _ := p.versionInfo(ctx, run)
+	return v, s
+}
+func (p *featureProbe) versionInfo(ctx context.Context, run platform.Runner) (string, string, string) {
 	digest, err := CoreDigest(ctx, p.bin)
 	if err != nil {
-		return coreVersionSmart(ctx, run, p.bin)
+		return coreVersionDetails(ctx, run, p.bin)
 	}
 	path := platform.JoinPath(p.dir, "core-version")
-	if v, s, _ := cachedVersion(path, digest); s != "" {
-		return v, s
+	if v, s, f := cachedVersion(path, digest); s != "" {
+		return v, s, f
 	}
 	debug.FreeOSMemory()
 	v, s, flavor := coreVersionDetails(ctx, run, p.bin)
@@ -110,7 +128,7 @@ func (p *featureProbe) version(ctx context.Context, run platform.Runner) (string
 			_ = platform.WritePrivateFile(path, []byte(digest+" "+s+" "+v+" "+flavor))
 		}
 	}
-	return v, s
+	return v, s, flavor
 }
 
 func cachedVersion(path, digest string) (string, string, string) {

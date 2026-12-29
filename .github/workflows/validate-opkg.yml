@@ -1,0 +1,186 @@
+name: Legacy OpenWrt compatibility
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          if ! command -v busybox >/dev/null; then sudo apt-get update && sudo apt-get install -y busybox; fi
+          BUSYBOX="$(command -v busybox)" busybox ash tests/packages/opkg/test_installer.sh
+          python3 -B tests/packages/opkg/test_bootstrap.py
+      - name: Rehearse full legacy removal in a throwaway copy
+        run: |
+          python3 -B scripts/packages/opkg/rehearse.py "$RUNNER_TEMP/single"
+          cd "$RUNNER_TEMP/single"
+          python3 -B -m unittest discover -s tests -p 'test_documentation.py'
+          test "$(python3 -B scripts/packages/catalog.py backends)" = apk
+          test "$(python3 -B scripts/packages/catalog.py assets | wc -l)" -eq 15
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.26.11'
+      - name: Verify the reduced module and build using an ephemeral key
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/single"
+          go mod download
+          go test -timeout 20m ./...
+          sh packaging/apk/fetch.sh "$RUNNER_TEMP/tools"
+          root="$RUNNER_TEMP/rehearsal"
+          mkdir -p "$root/keys" "$root/out"
+          trap 'rm -f "$root/test"' EXIT
+          openssl genrsa -out "$root/test" 2048
+          openssl rsa -in "$root/test" -pubout -out "$root/keys/test.pub"
+          docker pull "$IMAGE"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD:/src:ro" -v "$root:/work" -v "$(go env GOMODCACHE):/gomod:ro" -v "$RUNNER_TEMP/tools:/tools:ro" \
+            -w /src -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/work/keys -e HN_APK_TEST_KEY=/work/test -e GOMODCACHE=/gomod \
+            -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" sh -ec '
+              sh scripts/release-build.sh /src /work/out 1767225600
+              python3 scripts/audit-release.py --local /work/out'
+        env:
+          IMAGE: golang@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+  homenet-ipk-rootfs:
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['23.05.6', '24.10.8']
+    env:
+      OPENWRT_VERSION: ${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+
+      - name: Build x86_64 homenet IPK
+        run: |
+          set -eux
+          sh scripts/build-core.sh amd64 /tmp/homenet-amd64
+          sh packaging/homenet/build-ipk.sh x86_64 /tmp/homenet-amd64 /tmp/ipk
+          ls -l /tmp/ipk
+
+      - name: Fetch pinned OpenWrt rootfs (verified official or mirror)
+        run: |
+          set -eux
+          # SHA-256 pinned
+          # tarball fallbacks, /etc/openwrt_release must be the pinned release x86_64.
+          bash scripts/packages/opkg/rootfs.sh fetch /tmp/rootfs
+          sudo rm -f /tmp/rootfs/etc/resolv.conf
+          sudo cp /etc/resolv.conf /tmp/rootfs/etc/resolv.conf
+          sudo mkdir -p /tmp/rootfs/var/lock /tmp/rootfs/var/run /tmp/rootfs/tmp
+
+      - name: opkg install homenet IPK (no dependencies; bash never pulled in)
+        run: |
+          set -eux
+          test ! -e /tmp/rootfs/bin/bash
+          sudo cp /tmp/ipk/homenet_$(cat VERSION)-1_x86_64.ipk /tmp/rootfs/tmp/
+          # opkg update: mirror feeds first, official fallback; check_signature
+          # stays on and every Packages.sig must pass with the rootfs keys.
+          bash scripts/packages/opkg/rootfs.sh opkg-update /tmp/rootfs
+          # opkg install retried only on pure package-download failures; any
+          # dependency/architecture resolution error fails at once.
+          bash scripts/packages/opkg/retry.sh --self-test
+          bash scripts/packages/opkg/retry.sh /tmp/rootfs /tmp/homenet_$(cat VERSION)-1_x86_64.ipk
+          sudo chroot /tmp/rootfs /bin/sh -c 'opkg status homenet'
+          test ! -e /tmp/rootfs/bin/bash
+          test -x /tmp/rootfs/usr/bin/homenet
+          for f in openclash/HomeNet-v4.skeleton.yaml vps/acme-renew.sh vps/discover-nodes.sh vps/node-manager.sh; do
+            test -f "/tmp/rootfs/usr/share/homenet/$f"
+            a=$(sha256sum "/tmp/rootfs/usr/share/homenet/$f" | awk '{print $1}')
+            b=$(sha256sum "$f" | awk '{print $1}')
+            echo "$a /usr/share/homenet/$f"
+            [ "$a" = "$b" ]
+          done
+          test -f /tmp/rootfs/lib/upgrade/keep.d/homenet
+          [ "$(cat /tmp/rootfs/lib/upgrade/keep.d/homenet)" = "/etc/homenet/" ]
+          [ "$(wc -l < /tmp/rootfs/lib/upgrade/keep.d/homenet)" -eq 1 ]
+          # Notices ship in the package: byte-identical to the repository root.
+          for n in LICENSE THIRD_PARTY_NOTICES.md; do
+            test -s "/tmp/rootfs/usr/share/doc/homenet/$n"
+            cmp "/tmp/rootfs/usr/share/doc/homenet/$n" "$n"
+            echo "$(sha256sum "/tmp/rootfs/usr/share/doc/homenet/$n" | awk '{print $1}') /usr/share/doc/homenet/$n"
+          done
+          sudo chroot /tmp/rootfs /bin/sh -c 'opkg files homenet' | grep -Fx /usr/share/doc/homenet/LICENSE
+          sudo chroot /tmp/rootfs /bin/sh -c 'opkg files homenet' | grep -Fx /usr/share/doc/homenet/THIRD_PARTY_NOTICES.md
+      - name: Run doctor / backup natively and the packaged compile on the device layout
+        run: |
+          set -eux
+          sudo cp scripts/g3-rootfs-smoke.sh /tmp/rootfs/tmp/g3-rootfs-smoke.sh
+          sudo chroot /tmp/rootfs /bin/sh /tmp/g3-rootfs-smoke.sh
+
+  openwrt-rootfs:
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['23.05.6', '24.10.8']
+    env:
+      OPENWRT_VERSION: ${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+
+      - name: Build static Go homenet (rpcd backend under test)
+        run: sh scripts/build-core.sh amd64 ./homenet-amd64
+
+      - name: Fetch pinned OpenWrt rootfs (verified official or mirror)
+        run: |
+          set -eux
+          # SHA-256 pinned
+          # tarball fallbacks, /etc/openwrt_release must be the pinned release x86_64.
+          bash scripts/packages/opkg/rootfs.sh fetch /tmp/rootfs
+          # OpenWrt ships /etc/resolv.conf as a symlink into /tmp; replace the
+          # dangling symlink with the host resolver so chroot opkg can resolve DNS.
+          sudo rm -f /tmp/rootfs/etc/resolv.conf
+          sudo cp /etc/resolv.conf /tmp/rootfs/etc/resolv.conf
+
+      - name: Install python3, GNU stat, GNU tar and GNU gzip into rootfs
+        run: |
+          set -eux
+          # base rootfs tarball omits empty dirs opkg needs at runtime.
+          sudo mkdir -p /tmp/rootfs/var/lock /tmp/rootfs/var/run /tmp/rootfs/tmp
+          # opkg update: mirror feeds first, official fallback; check_signature
+          # stays on and every Packages.sig must pass with the rootfs keys.
+          bash scripts/packages/opkg/rootfs.sh opkg-update /tmp/rootfs
+          # opkg install retried only on pure package-download failures (helper self-tested first).
+          bash scripts/packages/opkg/retry.sh --self-test
+          # tar + gzip (F10): build-ipk.sh needs GNU tar (--sort, --mtime) and gzip -n; busybox has neither.
+          bash scripts/packages/opkg/retry.sh /tmp/rootfs python3 python3-unittest coreutils-stat tar gzip
+          sudo chroot /tmp/rootfs /bin/sh -c 'tar --version | head -1; gzip --version | head -1'
+
+      - name: Stage repo and run full handler test suite (Go rpcd backend)
+        run: |
+          set -eux
+          sudo mkdir -p /tmp/rootfs/root/HomeNet/tests
+          sudo mkdir -p /tmp/rootfs/root/HomeNet/packaging/homenet
+          sudo cp packaging/homenet/Makefile packaging/homenet/build-ipk.sh /tmp/rootfs/root/HomeNet/packaging/homenet/
+          sudo cp -r luci-app-homenet /tmp/rootfs/root/HomeNet/
+          sudo cp tests/test_luci_app_homenet.py /tmp/rootfs/root/HomeNet/tests/
+          sudo cp tests/_impl.py /tmp/rootfs/root/HomeNet/tests/
+          sudo cp -r scripts packaging VERSION /tmp/rootfs/root/HomeNet/
+          sudo cp -r tests/helpers /tmp/rootfs/root/HomeNet/tests/
+          sudo install -m 0755 ./homenet-amd64 /tmp/rootfs/usr/bin/homenet
+          sudo chroot /tmp/rootfs /bin/sh -c '
+            set -eu
+            cd /root/HomeNet
+            export HOMENET_RPCD_IMPL=go HOMENET_GO_BINARY=/usr/bin/homenet
+            python3 tests/test_luci_app_homenet.py -v
+          '

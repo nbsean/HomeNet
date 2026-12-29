@@ -13,8 +13,7 @@
   order. Clients gate on `contract_max >=` and on capabilities.
 - One-way dependency guard: the source and tests under homenet-web/ and
   luci-app-homenet/ never reference internal/, cmd/ or the other client
-  package, and no relative ../ path leaves the package. The only allowed
-  exception is contracts/.
+  package. Build entry points may call their registered packaging helpers.
 - Every contracts/ file carries SPDX and x-contract-version ==
   contract_max (contractMax in internal/surface/rpcd_ro_contract.go).
 """
@@ -25,9 +24,16 @@ import glob
 import json
 import os
 import re
+import sys
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+from scripts.packages.catalog import BACKENDS, backend
+
+BUILD_TOOLS = {"Makefile": "scripts/packages/catalog.py"}
+for name in BACKENDS:
+    BUILD_TOOLS[f"build-{backend(name).FORMAT.lower()}.sh"] = f"packaging/{name}/build.sh"
 CONTRACTS = os.path.join(REPO, "contracts")
 LUCI = os.path.join(REPO, "luci-app-homenet")
 WEB = os.path.join(REPO, "homenet-web")
@@ -60,7 +66,7 @@ def version_equality(text: str) -> list[str]:
 
 FORBIDDEN_REF = {
     "homenet-web": [re.compile(r"(?<![\w.-])(?:internal|cmd)/[a-z]"), re.compile(r"luci-app-homenet/|luci-static/")],
-    "luci-app-homenet": [re.compile(r"(?<![\w.-])(?:internal|cmd)/[a-z]"), re.compile(r"homenet-web/(?:www|root|tests|build-ipk|Makefile)")],
+    "luci-app-homenet": [re.compile(r"(?<![\w.-])(?:internal|cmd)/[a-z]"), re.compile(r"homenet-web/(?:www|root|tests|build-|Makefile)")],
 }
 # relative parent steps: '../' sequences and '..' path arguments ('..', "..")
 UP_LITERAL = re.compile(r"((?:\.\./)+)")
@@ -69,7 +75,7 @@ UP_ARGS = re.compile(r"((?:['\"]\.\.['\"]\s*,\s*)+)")
 
 def escapes(pkg_root: str, rel_file: str, text: str) -> list[str]:
     """Relative parent paths in text that resolve outside pkg_root (from the
-    file's own directory). contracts/ is the one allowed target."""
+    file's own directory). Check exact build-helper paths before allowing them."""
     here = os.path.dirname(os.path.join(pkg_root, rel_file))
     out = []
     for rx in (UP_LITERAL, UP_ARGS):
@@ -79,6 +85,9 @@ def escapes(pkg_root: str, rel_file: str, text: str) -> list[str]:
             if os.path.commonpath([os.path.abspath(target), os.path.abspath(pkg_root)]) == os.path.abspath(pkg_root):
                 continue
             tail = text[m.end():m.end() + 40]
+            if (rel_file in BUILD_TOOLS and m.group() == "../" and
+                    re.match(re.escape(BUILD_TOOLS[rel_file]) + r'(?=\s|")', tail)):
+                continue
             if re.match(r"['\"]?\s*,?\s*['\"]?contracts\b", tail) or tail.startswith("contracts/"):
                 continue
             out.append(m.group(0))
@@ -196,7 +205,11 @@ class TestOneWayDependencies(unittest.TestCase):
         self.assertIsNotNone(FORBIDDEN_REF["homenet-web"][0].search("see internal/surface/x.go"))
         self.assertIsNotNone(FORBIDDEN_REF["homenet-web"][1].search("luci-app-homenet/root/usr"))
         self.assertIsNotNone(FORBIDDEN_REF["luci-app-homenet"][1].search("homenet-web/www/app.js"))
-        self.assertIsNone(FORBIDDEN_REF["luci-app-homenet"][1].search("opkg install homenet-web"))
+        self.assertIsNone(FORBIDDEN_REF["luci-app-homenet"][1].search("install homenet-web"))
+        for entry, helper in BUILD_TOOLS.items():
+            self.assertEqual(escapes(WEB, entry, f'../{helper} "arg"'), [])
+            self.assertTrue(escapes(WEB, "other.sh", f'../{helper} "arg"'))
+            self.assertTrue(escapes(WEB, entry, f'../{helper}.other'))
 
 
 # Track E_* and public task literals at their output sites. The same spelling can be legal in

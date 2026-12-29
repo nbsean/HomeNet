@@ -5,7 +5,7 @@ package nezha
 // DeployWSTLS identifies VLESS over WebSocket or XHTTP with TLS.
 const DeployWSTLS = "vless-ws-tls"
 
-var deployProtos = []string{DeployHy2, DeployProtocol, DeployWSTLS}
+var deployProtos = []string{DeployHy2, DeployProtocol, DeployWSTLS, "naive"}
 
 // DeployProtocols is the closed protocol set (Contract v3 capabilities.vps_protocols).
 func DeployProtocols() []string {

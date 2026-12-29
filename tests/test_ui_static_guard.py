@@ -18,6 +18,7 @@ Node binary that is not on PATH.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -30,7 +31,7 @@ VIEW_DIR = os.path.join(APP_DIR, "htdocs", "luci-static", "resources", "view", "
 CONSOLE_JS = os.path.join(VIEW_DIR, "console.js")
 OVERVIEW_HTM = os.path.join(APP_DIR, "root", "usr", "lib", "lua", "luci", "view", "homenet", "overview.htm")
 MAKEFILE = os.path.join(APP_DIR, "Makefile")
-BUILD_SCRIPT = os.path.join(APP_DIR, "build-ipk.sh")
+SPEC = os.path.join(REPO_ROOT, "packaging", "spec", "luci-app-homenet.json")
 JS_TEST_DIR = os.path.join(REPO_ROOT, "tests", "js")
 
 REQUIRE_NODE = os.environ.get("REQUIRE_NODE") == "1"
@@ -208,15 +209,20 @@ class TestUiStaticGuard(unittest.TestCase):
             self.assertIn("SPDX-License-Identifier: GPL-3.0-or-later", text)
 
     def test_release_paths_stage_only_htdocs_and_root(self) -> None:
-        for path in (MAKEFILE, BUILD_SCRIPT):
+        for path in (MAKEFILE, SPEC):
             text = _read(path)
             self.assertNotIn("mock", text.lower())
             self.assertNotIn("$script_dir/dev", text)
             self.assertNotIn("./dev/", text)
             self.assertNotIn("resources/homenet/", text)
             self.assertNotRegex(text, r"\bconsole\.(?!js\b)")  # view/homenet/console.js is the LuCI 2 view
-        self.assertIn('src="$script_dir/htdocs/${rel#www/}"', _read(BUILD_SCRIPT))
-        self.assertIn('src="$script_dir/root/$rel"', _read(BUILD_SCRIPT))
+        for row in json.loads(_read(SPEC))["files"]:
+            mode, dest, src = row.split()
+            if mode == "symlink":
+                self.assertEqual(src, "/usr/share/homenet/www")
+            else:
+                prefix = "htdocs/" + dest[4:] if dest.startswith("www/") else "root/" + dest
+                self.assertEqual(src, "luci-app-homenet/" + prefix)
         for sub in ("htdocs", "root"):
             for _root, _dirs, files in os.walk(os.path.join(APP_DIR, sub)):
                 for f in files:

@@ -11,6 +11,7 @@ func TestFieldRuleContract(t *testing.T) {
 	// optional and forbidden fields independent of the implementation.
 	want := map[string]string{
 		"vless-reality": "fingerprint flow mlkem port! protocol! public_key! server! short_id sni uuid!",
+		"naive":         "backend ca_pem password! port! protocol! server! sni transport uot_version username!",
 		"anytls":        "ca_sha256 fingerprint password! port! protocol! server! sni",
 		"hysteria2":     "down fingerprint! password! port! protocol! server! sni up",
 		"vless-ws-tls":  "ca_sha256 fingerprint host! path! port! protocol! server! sni transport! uuid!",

@@ -68,12 +68,12 @@ FAKE = os.environ.get("HOMENET_NODES_FAKE") == "1"
 
 IMAGES = {
     "xray": "ghcr.io/xtls/xray-core@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab",
-    "sing-box": "ghcr.io/sagernet/sing-box@sha256:8bf984a2c4e2ee61b0cb4097560ba72dac3406d2827a3b554b07ab80a3507e63",
+    "sing-box": "ghcr.io/sagernet/sing-box@sha256:bdb4ba8d3e1c1bd045600a68e9c87b2fb1e542b97685f7dfe477dabf3934cd01",
     "nginx": "docker.io/library/nginx@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236",
 }
-VERSIONS = {"xray": "26.11.9", "sing-box": "1.14.5", "nginx": "1.28"}
+VERSIONS = {"xray": "26.11.9", "sing-box": "1.14.11", "nginx": "1.28", "caddy": "2.11.9"}
 ENGINE = {"vless-reality": "xray", "vless-ws-tls": "xray", "vmess-ws": "xray", "hysteria2": "xray",
-          "anytls": "sing-box", "ss2022": "sing-box"}
+          "anytls": "sing-box", "ss2022": "sing-box", "naive": "sing-box"}
 OLD_FRAGMENT_PROTOS = ("vless-reality", "hysteria2", "vless-ws-tls")     # pre-upgrade inventory only
 # host runtime binaries (pinned like the images; sha256 of the release asset as GitHub
 # publishes it). (url, sha256, member) per engine and machine.
@@ -85,13 +85,13 @@ BIN_SRC = {
                     "64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be", "xray"),
     },
     "sing-box": {
-        "x86_64": ("https://github.com/SagerNet/sing-box/releases/download/v1.14.5/sing-box-1.14.5-linux-amd64.tar.gz",
-                   "ca57e405be6b7dc79a0efa91823a0cc4d81138cbe4a9aacbfd749c65e6fca3b2", "sing-box-1.14.5-linux-amd64/sing-box"),
-        "aarch64": ("https://github.com/SagerNet/sing-box/releases/download/v1.14.5/sing-box-1.14.5-linux-arm64.tar.gz",
-                    "1bd0560b1afd4695fb29a28f86131f8426f6cd3ac5f6e844cafae0ab6f493023", "sing-box-1.14.5-linux-arm64/sing-box"),
+        "x86_64": ("https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz",
+                   "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec", "sing-box-1.14.11-linux-amd64/sing-box"),
+        "aarch64": ("https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-arm64.tar.gz",
+                    "ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182", "sing-box-1.14.11-linux-arm64/sing-box"),
     },
 }
-TLS_SHARED = {"vless-reality", "vless-ws-tls", "anytls"}   # SNI-routable over the front port
+TLS_SHARED = {"vless-reality", "vless-ws-tls", "anytls", "naive"}   # SNI-routable over the front port
 UDP = {"hysteria2"}
 REGIONS = ("HK", "TW", "JP", "SG", "US", "KR", "GB", "DE")
 NAME = re.compile(r"^[a-z0-9_]{1,24}$")
@@ -136,7 +136,7 @@ def host_ok(s):
     if not isinstance(s, str) or len(s) > 253 or "." not in s:
         return False
     labels = s.split(".")
-    return all(LABEL.match(x) for x in labels) and not labels[-1].isdigit() and neutral(s)
+    return all(LABEL.fullmatch(x) for x in labels) and not labels[-1].isdigit() and neutral(s)
 
 
 def dest_ok(v):
@@ -144,7 +144,7 @@ def dest_ok(v):
     if not isinstance(v, str):
         return False
     host, _, port = v.rpartition(":")
-    return (3 <= len(host) <= 128 and all(DEST_LABEL.match(x) for x in host.split("."))
+    return (3 <= len(host) <= 128 and all(DEST_LABEL.fullmatch(x) for x in host.split("."))
             and re.match(r"^[1-9][0-9]{0,4}$", port or "") is not None and int(port) <= 65535)
 
 
@@ -167,7 +167,6 @@ def run(argv, data=None, check=False, timeout=120):
         line = " ".join(argv)
         with open(ROOT + "/fake-calls.log", "a") as f:
             f.write(line + "\n")
-        # tests: HOMENET_NODES_FAKE_FAIL="<prefix>|<prefix>" makes matching commands fail (exit 1)
         fail = [x for x in os.environ.get("HOMENET_NODES_FAKE_FAIL", "").split("|") if x]
         once = os.environ.get("HOMENET_NODES_FAKE_FAIL_ONCE", "")
         if once and line.startswith(once) and not os.path.exists(ROOT + "/.fake-fail-once-used"):
@@ -241,7 +240,7 @@ def read_json(path, default=None):
 # --- args
 ALLOWED = {
     "list": set(), "upgrade": set(), "front": {"port"},
-    "add": {"method", "proto", "name", "region", "port", "sni", "dest", "host", "path", "transport"},
+    "add": {"method", "proto", "name", "region", "port", "sni", "dest", "host", "path", "transport", "backend", "site", "artifact", "uot_version"},
     "edit": {"name", "port", "sni", "dest", "region", "rotate"},
     "remove": {"name"}, "takeover": {"name"}, "restore": {"name"},
 }
@@ -264,6 +263,12 @@ def parse(argv):
         die("invalid --vps-id")
     if set(opts) - ALLOWED[act] - {"vps-id"}:
         die("unknown option for " + act)
+    if act == "add":
+        if opts.get("proto") == "naive":
+            if set(opts) & {"path", "dest", "host"}:
+                die("invalid Naive option")
+        elif set(opts) & {"backend", "site", "artifact", "uot_version"} or opts.get("transport") in ("https", "quic"):
+            die("Naive options on another protocol")
     return act, opts
 
 
@@ -274,9 +279,12 @@ def load_state():
         if os.path.exists(STATE):
             die("state file unreadable; nothing changed")
         st = {"schema": "homenet.nodes", "version": 1, "front_port": 443, "nodes": []}
-    # Older managers must stop rather than finish an unfamiliar publish.
     tx = st.get("owner_change")
-    if st.get("version") == 3:
+    if st.get("version") == 4:
+        if st.pop("journal_hash", None) != journal_hash(st):
+            die("invalid node inventory", 4)
+        st["version"] = 1
+    elif st.get("version") == 3:
         digest = st.pop("journal_hash", None)
         if (not isinstance(tx, dict) or tx.get("operation") not in ("add", "remove", "upgrade")
                 or digest != journal_hash(st)):
@@ -297,7 +305,10 @@ def journal_hash(st):
 
 
 def save_state(st):
-    if st.get("owner_change", {}).get("operation"):
+    if any(n["proto"] == "naive" for n in st["nodes"]) or st.get("owner_change", {}).get("new", {}).get("proto") == "naive":
+        st = dict(st, version=4)
+        st["journal_hash"] = journal_hash(st)
+    elif st.get("owner_change", {}).get("operation"):
         st = dict(st, version=3)
         st["journal_hash"] = journal_hash(st)
     elif st.get("owner_change"):
@@ -369,9 +380,225 @@ def new_creds(n):
         c["short_id"] = secrets.token_hex(8)
     if p in ("anytls", "hysteria2"):
         c["password"] = secrets.token_urlsafe(24)
+    if p == "naive":
+        c.update(username=secrets.token_hex(12), password=secrets.token_hex(24))
     if p == "ss2022":
         c["password"] = base64.b64encode(secrets.token_bytes(16)).decode()
     return c
+
+
+# The handlers resolve before connecting. Never allow a domain to bypass the
+# destination network policy. This policy also applies to authenticated users.
+RESERVED = [
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16",
+    "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
+    "::/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/23",
+    "2001:db8::/32", "2002::/16", "3fff::/20", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+]
+
+
+def naive_config(n, addr, port, crt, key):
+    user = n["creds"]
+    quic = n["transport"] == "quic"
+    if n["backend"] == "sing-box":
+        inbound = dict(type="naive", listen=addr, listen_port=port, network="udp" if quic else "tcp",
+                       users=[user], tls=dict(enabled=True, certificate_path=crt, key_path=key))
+        rules = [{"network": "udp", "action": "reject"}, {"action": "resolve"},
+                 {"ip_cidr": RESERVED, "action": "reject"}]
+        return {"log": {"disabled": True}, "inbounds": [inbound], "route": {"rules": rules},
+                "outbounds": [{"type": "direct"}]}
+    token = base64.b64encode((user["username"] + ":" + user["password"]).encode())
+    proxy = dict(handler="forward_proxy", auth_credentials=[base64.b64encode(token).decode()],
+                 hide_ip=True, hide_via=True, probe_resistance={}, acl=[dict(allow=False, subjects=RESERVED)])
+    site = dict(handler="static_response", status_code=200, body="Welcome\n")
+    if n.get("site") == "local":
+        site = dict(handler="reverse_proxy", upstreams=[dict(dial="127.0.0.1:18080")],
+                    headers=dict(request={"delete": ["Proxy-Authorization", "Proxy-Connection", "Authorization"],
+                                          "set": {"Host": [n["sni"]]}}))
+    routes = [{"match": [{"method": ["CONNECT"]}], "handle": [proxy]},
+              {"match": [{"host": [n["sni"]], "method": ["GET", "HEAD"]}], "handle": [site]},
+              {"handle": [dict(handler="static_response", status_code=404)]}]
+    server = dict(listen=["%s:%d" % (addr, port)], protocols=["h3"] if quic else ["h1", "h2"],
+                  automatic_https={"disable": True}, tls_connection_policies=[{"match": {"sni": [n["sni"]]}}],
+                  routes=routes)
+    return {"admin": {"disabled": True}, "logging": {"logs": {"default": {"writer": {"output": "discard"}}}},
+            "apps": {"http": {"servers": {"node": server}},
+                     "tls": {"certificates": {"load_files": [{"certificate": crt, "key": key}]}}}}
+
+
+CADDY_SHA = {"x86_64": "fcb050ee60dc4711afec6d9f12706da3a391b241b7ca5b6437f4919cc8bda15e", "aarch64": "7066217303dd2b67f940e0ddc658d99fd50fb85048dce0f92b9e9df92f1b713b"}
+SB_SHA = {"x86_64": "3e061edbe5b44c1d6fcaa56858ed68bd3dec500151c2d183f7788dbc130b04a5",
+          "aarch64": "c7abde4741ec364851f78105efdc369a9abc3f5cd91fb726ee26ae165ae412ef"}
+PROBE_SHA = {"x86_64": "d326f66eb6323d0ffbdd399eb012be2ae9e1cae76c80789111af92cb12d3cea2",
+             "aarch64": "445d2a9d7e4588eaace2badf5db9e1a98083ea9acb6570e4866913907088bef0"}
+SB_PLATFORM = {"x86_64": "38143be951f7da9ae5b456f6b041bae7a7e9631be4ef675255b57e9f14e6825d",
+               "aarch64": "57bc69e3f0f308065f3840967548507c9fd32185fd8999b52d2526f433f0825e"}
+
+
+def engine_of(n):
+    return "caddy" if n.get("backend") in ("caddy", "custom") else ENGINE[n["proto"]]
+
+
+def config_flag(n):
+    return "--config" if engine_of(n) == "caddy" else "-c"
+
+
+def node_version(n):
+    if n.get("backend") == "custom":
+        return "custom-" + n["sha256"]
+    return VERSIONS[engine_of(n)]
+
+
+def trusted_file(path, private=False):
+    try:
+        meta = os.lstat(path)
+        return (stat.S_ISREG(meta.st_mode) and not meta.st_mode & (0o077 if private else 0o022)
+                and (FAKE or meta.st_uid == 0) and os.path.realpath(path) == path)
+    except OSError:
+        return False
+
+
+def verify_tool(path, sums):
+    if not trusted_file(path) or not os.access(path, os.X_OK):
+        die("unsafe verifier or engine")
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(65536), b""):
+            digest.update(block)
+    if digest.hexdigest() != sums.get(host_machine()):
+        die("verifier or engine digest mismatch")
+
+
+def artifact_profile(n):
+    name = n.get("artifact", "")
+    if not NAME.fullmatch(name):
+        die("invalid custom profile")
+    path = STATE_DIR + "/artifacts/" + name + ".json"
+    if not trusted_file(path, True) or os.stat(path).st_size > 4096:
+        die("unsafe or missing local artifact profile")
+    spec = read_json(path)
+    keys = {"path", "sha256"} if is_host(n) else {"image"}
+    if (not isinstance(spec, dict) or set(spec) - {"supports_uot"} != keys
+            or type(spec.get("supports_uot", False)) is not bool or not all(isinstance(spec[k], str) for k in keys)):
+        die("invalid local artifact profile")
+    if n["uot_version"] != "off" and not spec.get("supports_uot"):
+        die("custom artifact has no UoT capability")
+    if is_host(n):
+        if (not re.fullmatch(r"/[a-zA-Z0-9_./-]{1,240}", spec["path"]) or os.path.normpath(spec["path"]) != spec["path"]
+                or not re.fullmatch("[0-9a-f]{64}", spec["sha256"])):
+            die("custom binary needs an absolute path and SHA256")
+    elif not re.fullmatch(r"[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?(?:/[a-z0-9][a-z0-9._-]*)+@sha256:[a-f0-9]{64}", spec["image"]):
+        die("custom image needs an immutable digest")
+    if any(k in n and n[k] != spec[k] for k in keys):
+        die("custom profile changed; create a new node")
+    n.update({k: spec[k] for k in keys})
+
+
+def check_naive(n):
+    if (not host_ok(n.get("sni")) or n["backend"] not in ("sing-box", "caddy", "custom")
+            or n["transport"] not in ("https", "quic") or n["uot_version"] not in ("off", "1", "2")):
+        die("invalid Naive configuration")
+    if (("artifact" in n) != (n["backend"] == "custom")
+            or ("site" in n) == (n["backend"] == "sing-box")
+            or n.get("site", "static") not in ("static", "local")
+            or n["backend"] == "caddy" and n["uot_version"] != "off"):
+        die("unsupported Naive backend options")
+    if n["backend"] == "sing-box" and n["uot_version"] != "off":
+        die("managed sing-box requires UoT off: per-destination UDP ACL is not guaranteed")
+    if n.get("site") == "local" and n["port"] == 18080:
+        die("site upstream must not point to its own listener")
+    if n["backend"] == "custom":
+        artifact_profile(n)
+    path = TLS_DIR + "/" + n["sni"]
+    if not trusted_file(path + ".key", True) or not trusted_file(path + ".crt"):
+        die("missing or unsafe managed TLS pair")
+    if not FAKE:
+        if os.path.lexists(DEPLOY_DIR + "/verify-" + n["sni"]):
+            die("finish pending certificate verification before changing Naive")
+        cmd = ["openssl", "verify", "-purpose", "sslserver", "-verify_hostname", n["sni"],
+               "-untrusted", path + ".crt", path + ".crt"]
+        if run(cmd)[0] or "DNS:" not in run(["openssl", "x509", "-in", path + ".crt", "-noout", "-ext", "subjectAltName"])[1]:
+            die("invalid certificate chain or name")
+        verify_tool(BIN_DIR + "/naive-check", PROBE_SHA)
+        if not trusted_file(BIN_DIR + "/mihomo") or not trusted_file(STATE_DIR + "/probe.json", True):
+            die("install the local Naive verifier first")
+
+
+def caddy_path(n, ver):
+    dest = host_bin("caddy", ver)
+    path = dest if os.path.lexists(dest) else ROOT + n.get("path", "")
+    expected = n.get("sha256") or CADDY_SHA.get(host_machine())
+    if FAKE and n.get("backend") == "caddy":
+        atomic_write(dest, "#!/bin/sh\nexit 0\n", 0o755)
+        return dest
+    if not trusted_file(path) or not expected or os.stat(path).st_size > 256 << 20:
+        die("missing or unsafe Caddy binary")
+    check_machine(path, host_machine())
+    with open(path, "rb") as f:
+        data = f.read()
+    if hashlib.sha256(data).hexdigest() != expected:
+        die("Caddy binary digest mismatch")
+    if path != dest:
+        atomic_write(dest, data, 0o755, durable=True)
+        sync_dir(os.path.dirname(dest))
+    return dest
+
+
+def caddy_image(n):
+    import tempfile, tarfile
+    path = caddy_path(n, node_version(n))
+    if FAKE:
+        return "sha256:" + "c" * 64
+    with tempfile.TemporaryDirectory(dir=STATE_DIR) as d:
+        with tarfile.open(d + "/root.tar", "w") as tar:
+            tar.add(path, "caddy", recursive=False)
+        rc, image = run(["docker", "import", "-c", 'ENTRYPOINT ["/caddy"]', d + "/root.tar"])
+    if rc or not re.fullmatch("sha256:[0-9a-f]{64}", image.strip()):
+        die("cannot import verified Caddy")
+    return image.strip()
+
+
+def prepare_naive(n):
+    caddy = engine_of(n) == "caddy"
+    args = ["validate", "--config"] if caddy else ["check", "-c"]
+    if is_host(n):
+        ver = n.get("bin_version") or node_version(n)
+        exe = caddy_path(n, ver) if caddy else install_bin("sing-box", ver)
+        if not caddy and not FAKE and ver == VERSIONS["sing-box"]:
+            verify_tool(exe, SB_SHA)
+        cmd = [exe]
+    else:
+        scope = tls_scope(n["sni"])
+        if not n.get("image"):
+            n["image"] = caddy_image(n) if caddy else IMAGES["sing-box"]
+        image = n["image"]
+        if n["backend"] == "custom":
+            if run(["docker", "image", "inspect", "-f", "{{.Id}}", image])[0] and run(["docker", "pull", image])[0]:
+                die("local Docker credentials or image unavailable")
+        elif not caddy and image == IMAGES["sing-box"]:
+            platform = SB_PLATFORM.get(host_machine())
+            if not platform:
+                die("unsupported Docker architecture")
+            image = image.split("@")[0] + "@sha256:" + platform
+            n["image"] = image
+        cmd = ["docker", "run", "--rm", "--network", "none", "--log-driver", "none", "--read-only",
+               "--cap-drop", "ALL", "--user", "0", "-v", node_dir(n) + ":/etc/hn:ro",
+               "-v", scope + ":/etc/hn-tls:ro", image]
+    if not FAKE and run(cmd + args + [cfg_dir(n) + "/config.json"])[0]:
+        die("candidate validation failed")
+
+
+def verify_naive(n, fatal=True):
+    if n["proto"] != "naive":
+        return True
+    if FAKE:
+        failed = os.environ.get("HOMENET_NODES_FAKE_PROBE_FAIL") == n["name"]
+    else:
+        failed = run([BIN_DIR + "/naive-check"], data=json_text(n), timeout=35)[0]
+    if failed and fatal:
+        die("Naive content verification failed", 6)
+    return not failed
 
 
 # --- container configs
@@ -389,7 +616,7 @@ def cfg_dir(n):
 
 def listen_of(st, n):
     """(address, port) the node's own process listens on"""
-    if not is_host(n) and n["proto"] in TLS_SHARED and n["port"] == st["front_port"]:
+    if shares_front(st, n):
         return "127.0.0.1", n["private_port"]
     return "0.0.0.0", n["port"]
 
@@ -399,7 +626,6 @@ def tls_pair(n, d, own=True):
     own=False (hysteria2): never the own-domain pair; the client pins the self-signed leaf."""
     host = n.get("host") or n.get("sni") or ""
     if own and host and os.path.exists(TLS_DIR + "/" + host + ".crt") and os.path.exists(TLS_DIR + "/" + host + ".key"):
-        # Only Docker needs a per-domain mount for ACME rotation.
         n["cert"], n["cert_host"] = "own", host
         n.pop("pin", None)
         for f in ("tls.crt", "tls.key"):
@@ -423,7 +649,12 @@ def write_config(st, n):
     os.makedirs(d, mode=0o700, exist_ok=True)
     addr, port = listen_of(st, n)
     c, p = n["creds"], n["proto"]
-    if ENGINE[p] == "xray":
+    if p == "naive":
+        crt, key = tls_pair(n, d)
+        if n.get("cert") != "own":
+            die("Naive needs a managed TLS pair")
+        cfg = naive_config(n, addr, port, crt, key)
+    elif ENGINE[p] == "xray":
         ib = {"tag": n["name"], "listen": addr, "port": port}
         if p == "vless-reality":
             ib.update(protocol="vless", settings={"clients": [{"id": c["uuid"], "flow": "xtls-rprx-vision"}], "decryption": "none"},
@@ -454,6 +685,8 @@ def write_config(st, n):
             ib.update(type="shadowsocks", method="2022-blake3-aes-128-gcm", password=c["password"])
         cfg = {"log": {"level": "warn"}, "inbounds": [ib], "outbounds": [{"type": "direct"}]}
     atomic_write(d + "/config.json", json_text(cfg))
+    if p == "naive":
+        prepare_naive(n)
 
 
 def container(n):
@@ -471,7 +704,6 @@ def tls_scope(host):
         os.makedirs(directory, mode=0o700, exist_ok=True)
         if os.path.islink(directory) or os.stat(directory).st_mode & 0o077:
             raise ValueError("unsafe certificate directory")
-    # Preserve the file names in already rendered configs on container recreation.
     aliases = {host + ext: "current/tls" + ext for ext in (".crt", ".key")}
     if set(os.listdir(scope)) - {"a", "b", "current", ".next"} - set(aliases):
         raise ValueError("unexpected files in certificate scope")
@@ -504,11 +736,11 @@ def tls_scope(host):
     return scope
 
 
-def start_node(n, image=None, stopped=False, policy="unless-stopped"):
+def start_node(n, image=None, stopped=False, policy="unless-stopped", enable=True):
     """start the node; False when the start itself failed (the caller rolls back)"""
     if is_host(n):
-        return start_host(n)
-    img = image or IMAGES[ENGINE[n["proto"]]]
+        return start_host(n, enable=enable)
+    img = image or n.get("image") or IMAGES[engine_of(n)]
     name = container(n)
     argv = ["docker", *(["create"] if stopped else ["run", "-d"]), "--name", name, "--restart", policy, "--network", "host",
             "--user", "0", "--label", "homenet.node=" + n["name"], "-v", node_dir(n) + ":/etc/hn:ro"]
@@ -518,13 +750,18 @@ def start_node(n, image=None, stopped=False, policy="unless-stopped"):
         except (OSError, ValueError):
             return False
         argv += ["--label", "homenet.cert=" + n["cert_host"], "-v", scope + ":/etc/hn-tls:ro"]
-    run(["docker", "rm", "-f", name])
-    argv.append(img)
-    argv += ["run", "-c", "/etc/hn/config.json"]
+    if n["proto"] != "naive" or managed_present(n):
+        run(["docker", "rm", "-f", name])
+    if n["proto"] == "naive":
+        argv += ["--log-driver", "none", "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
+                 "--cap-add", "NET_BIND_SERVICE", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev"]
+    argv += [img, "run", config_flag(n), "/etc/hn/config.json"]
     rc, _ = run(argv)
     if rc != 0:
         return False      # no die here, so edit / add / takeover roll back
     n["image"] = img
+    if n.get("backend") == "caddy":
+        n["image_version"] = VERSIONS["caddy"]
     return True
 
 
@@ -534,7 +771,6 @@ def healthy(st, n, tries=10):
         if bad and bad == n["name"] and not os.path.exists(STATE_DIR + "/.fake-unhealthy-used"):
             atomic_write(STATE_DIR + "/.fake-unhealthy-used", "1\n")   # only the first check fails (tests)
             return False
-        # The fixture must also verify the recorded host engine.
         return not is_host(n) or host_running_version(n, n.get("bin_version", ""))
     addr, port = listen_of(st, n)
     for _ in range(tries):
@@ -543,7 +779,7 @@ def healthy(st, n, tries=10):
         else:
             rc, state = run(["docker", "inspect", "-f", "{{.State.Running}}", container(n)])
             up = state.strip() == "true"
-        if up and listening(port, n["proto"] in UDP):
+        if up and listening(port, is_udp(n), active=True):
             return True
         time.sleep(1)
     return False
@@ -590,8 +826,6 @@ def host_machine():
 
 
 def check_machine(path, machine):
-    # Reject wrong-architecture caches before touching a running service.
-    # Executing "version" alone is inconclusive on hosts with binfmt emulation.
     if os.path.islink(path) or not os.path.isfile(path) or not os.access(path, os.X_OK):
         die("unusable host binary; nothing changed", 6)
     with open(path, "rb") as f:
@@ -645,7 +879,6 @@ def install_bin(eng, ver):
                     f.write(b)
             if h.hexdigest() != want:
                 die("%s sha256 mismatch (fail closed, nothing installed)" % eng, 6)
-            # Stream only the exact pinned member. No archive path is extracted.
             with open(staged, "wb") as dst:
                 if url.endswith(".zip"):
                     with zipfile.ZipFile(tmp) as z, z.open(member) as source:
@@ -675,9 +908,9 @@ def install_bin(eng, ver):
 
 def start_host(n, version=None, enable=True):
     """(re)write the node's unit for its binary version and restart it"""
-    eng = ENGINE[n["proto"]]
-    ver = version or n.get("bin_version") or VERSIONS[eng]
-    binp = install_bin(eng, ver)
+    eng = engine_of(n)
+    ver = version or n.get("bin_version") or node_version(n)
+    binp = caddy_path(n, ver) if eng == "caddy" else install_bin(eng, ver)
     cfg = node_dir(n) + "/config.json"
     unit = "\n".join([
         "[Unit]",
@@ -686,7 +919,8 @@ def start_host(n, version=None, enable=True):
         "Wants=network-online.target",
         "",
         "[Service]",
-        "ExecStart=%s run -c %s" % (binp[len(ROOT):] if ROOT else binp, cfg[len(ROOT):] if ROOT else cfg),
+        "ExecStart=%s run %s %s" % (binp[len(ROOT):] if ROOT else binp, config_flag(n), cfg[len(ROOT):] if ROOT else cfg),
+        *(["StandardOutput=null", "StandardError=null"] if n["proto"] == "naive" else []),
         "Restart=on-failure",
         "RestartSec=3",
         "NoNewPrivileges=true",
@@ -701,7 +935,6 @@ def start_host(n, version=None, enable=True):
     atomic_write(UNIT_DIR + "/" + unit_name(n), unit, 0o644, durable=True)
     sync_dir(UNIT_DIR)
     n["unit_version"] = ver      # the binary this unit references, kept until the unit is gone
-    # every step must work; the caller's health check then also confirms the running binary
     steps = [["daemon-reload"]]
     if enable:
         steps.append(["enable", unit_name(n)])
@@ -720,7 +953,7 @@ def running_bin(n):
     if not pid.isdigit() or pid == "0":
         return ""
     if FAKE:
-        return os.environ.get("HOMENET_NODES_FAKE_RUNNING_BIN", "") or host_bin(ENGINE[n["proto"]], n.get("bin_version", ""))
+        return os.environ.get("HOMENET_NODES_FAKE_RUNNING_BIN", "") or host_bin(engine_of(n), n.get("bin_version", ""))
     try:
         return os.readlink("/proc/%s/exe" % pid)
     except OSError:
@@ -729,7 +962,7 @@ def running_bin(n):
 
 def host_running_version(n, ver):
     """the service runs the binary of ver (its main process executes that file)"""
-    want = host_bin(ENGINE[n["proto"]], ver)
+    want = host_bin(engine_of(n), ver)
     got = running_bin(n)
     return bool(got) and os.path.realpath(got.replace(" (deleted)", "")) == os.path.realpath(want)
 
@@ -739,7 +972,7 @@ def prune_bins(st):
     used = set()
     for n in st["nodes"]:
         if is_host(n):
-            eng = ENGINE[n["proto"]]
+            eng = engine_of(n)
             for v in (n.get("bin_version", ""), n.get("unit_version", "")):
                 if v:
                     used.add("%s-%s" % (eng, v))
@@ -767,7 +1000,6 @@ def front_routes(st):
 
 
 def require_current_front():
-    # An interrupted migration belongs to the transition tool, not this manager.
     if os.path.lexists(DEPLOY_DIR + "/front-migration.id"):
         die("finish the v3.0.3 front migration before managing nodes", 4)
     if FAKE or shutil.which("docker"):
@@ -802,7 +1034,6 @@ def write_front(st, upgrade=False):
              "  map $ssl_preread_server_name $hn_up {"]
     for sni, port in sorted(routes.items()):
         lines.append("    %s 127.0.0.1:%d;" % (sni, port))
-    # Unknown SNI goes to the Reality camouflage target, or closed loopback port 1.
     reality = sorted(n["private_port"] for n in st["nodes"]
                      if n.get("sni_route") and n["port"] == st["front_port"] and n["proto"] == "vless-reality")
     lines.append("    default 127.0.0.1:%d;" % (reality[0] if reality else 1))
@@ -890,6 +1121,7 @@ def fw_open(port, proto):
         if "%d/%s" % (port, proto) in out.split():
             return k, "already_open"
         run(["firewall-cmd", "--permanent", "--add-port=%d/%s" % (port, proto)], check=True)
+        atomic_write(fw_marker(port, proto), "opened by homenet\n")
         run(["firewall-cmd", "--reload"], check=True)
     elif k == "nft":
         run(["nft", "add", "table", "inet", "homenet"])
@@ -916,7 +1148,6 @@ def fw_close(port, proto):
             rc, _ = run(["ufw", "--force", "delete", "allow", "%d/%s" % (port, proto)])
             removed, failed = rc == 0, rc != 0
     elif k == "firewalld":
-        # A failed reload can leave only the live rule.
         pp = "%d/%s" % (port, proto)
         if os.path.exists(fw_marker(port, proto)):
             rcp, perm = run(["firewall-cmd", "--permanent", "--list-ports"])
@@ -955,12 +1186,21 @@ def transport(proto):
     return "udp" if proto in UDP else "tcp"
 
 
+def is_udp(n):
+    return n["proto"] in UDP or (n["proto"] == "naive" and n["transport"] == "quic")
+
+
+def shares_front(st, n):
+    return (not is_host(n) and n["proto"] in TLS_SHARED and not is_udp(n)
+            and n["port"] == st["front_port"])
+
+
 def ports_in_use(st):
-    return {(n["port"], transport(n["proto"])) for n in st["nodes"]}
+    return {(n["port"], "udp" if is_udp(n) else "tcp") for n in st["nodes"]}
 
 
 def sni_route(n):
-    if n["proto"] == "vless-reality":
+    if n["proto"] in ("vless-reality", "naive"):
         return n["sni"]
     if n["proto"] == "vless-ws-tls":
         return n["host"]
@@ -969,16 +1209,27 @@ def sni_route(n):
     return ""
 
 
-def listening(port, udp=False):
+def listening(port, udp=False, active=False):
     if FAKE:
         return False
     rc, out = run(["ss", "-Hlun" if udp else "-Hltn"])
-    return bool(re.search(r"[:\]]%d\s" % port, out + " "))
+    if rc:
+        die("cannot inspect listeners", 5)
+    if any(line.split()[3].endswith(":" + str(port)) for line in out.splitlines() if len(line.split()) >= 4):
+        return True
+    if not active and shutil.which("docker"):
+        rc, out = run(["docker", "ps", "--format", "{{.Ports}}"])
+        if rc:
+            die("cannot inspect Docker port mappings", 5)
+        for lo, hi, kind in re.findall(r":(\d+)(?:-(\d+))?->[\d-]+/(udp|tcp)", out):
+            if (kind == "udp") == udp and int(lo) <= port <= int(hi or lo):
+                return True
+    return False
 
 
 def wait_listening(port, udp=False, tries=10):
     for _ in range(tries):
-        if FAKE or listening(port, udp):
+        if FAKE or listening(port, udp, active=True):
             return True
         time.sleep(1)
     return False
@@ -987,11 +1238,11 @@ def wait_listening(port, udp=False, tries=10):
 def our_listener(st, port, udp):
     if not udp and port == st["front_port"] and front_routes(st):
         return True
-    return any(n["port"] == port and (n["proto"] in UDP) == udp for n in st["nodes"])
+    return any(n["port"] == port and is_udp(n) == udp for n in st["nodes"])
 
 
 def free_private(st):
-    used = {n.get("private_port") for n in st["nodes"]}
+    used = {n.get("private_port") for n in st["nodes"]} | {st["front_port"]} | {n["port"] for n in st["nodes"] if not is_udp(n)}
     for p in range(PRIVATE_BASE, PRIVATE_BASE + 1000):
         if p not in used and not listening(p):
             return p
@@ -1002,7 +1253,7 @@ def check_node(st, n, editing=None):
     p = n["proto"]
     if p not in ENGINE:
         die("unsupported protocol")
-    if not NAME.match(n["name"]) or n["region"] not in REGIONS:
+    if not NAME.fullmatch(n["name"]) or n["region"] not in REGIONS:
         die("invalid name or region")
     if not port_ok(n["port"]):
         die("invalid port")
@@ -1016,19 +1267,22 @@ def check_node(st, n, editing=None):
         die("invalid path")
     if p in ("vmess-ws", "ss2022") and n["port"] == st["front_port"]:
         die("this protocol has no SNI and cannot share the front port; choose another --port")
-    if is_host(n) and n["port"] == st["front_port"]:
+    if p != "naive" and is_host(n) and n["port"] == st["front_port"]:
         die("host nodes use their own port, not the shared port %d; choose another --port" % st["front_port"])
-    udp = p in UDP
+    if p == "naive":
+        check_naive(n)
+    udp = is_udp(n)
     for o in st["nodes"]:
         if editing and o["name"] == editing:
             continue
         if o["name"] == n["name"] and editing is None:
             die("a node with this name exists")
-        same = o["port"] == n["port"] and (o["proto"] in UDP) == udp
+        if not udp and n["port"] == o.get("private_port"):
+            die("port conflicts with a managed backend")
+        same = o["port"] == n["port"] and is_udp(o) == udp
         if not same:
             continue
-        shared = (n["port"] == st["front_port"] and p in TLS_SHARED and o["proto"] in TLS_SHARED
-                  and not is_host(n) and not is_host(o))
+        shared = shares_front(st, n) and shares_front(st, o)
         if not shared:
             die("port %d/%s is used by node %s" % (n["port"], "udp" if udp else "tcp", o["name"]))
         if sni_route(o) == sni_route(n):
@@ -1157,7 +1411,6 @@ def ensure_docker():
     say("installing", "docker")
     run(["apt-get", "install", "-y", "-qq", "ca-certificates", "curl"], check=True, timeout=300)
     os.makedirs("/etc/apt/keyrings", mode=0o755, exist_ok=True)
-    # the key is trusted only with Docker's published fingerprint (one primary key, nothing appended)
     key = "/etc/apt/keyrings/docker.asc"
     rc, _ = run(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "60",
                  "https://download.docker.com/linux/%s/gpg" % dist, "-o", key + ".new"])
@@ -1218,7 +1471,6 @@ def drop_records(names):
         else:
             ogroups.pop(gid, None)
     if changed:
-        # Keep the last discovery time for reconcile_disabled().
         try:
             before = os.stat(OWNERS)
             keep_times = (before.st_atime, before.st_mtime)
@@ -1253,7 +1505,6 @@ def owner_running(g):
         os.kill(pid, 0)
     except (OSError, ValueError):
         return False
-    # A reused PID must still identify the expected engine.
     kind = (g.get("kind") or "").strip()
     if kind:
         try:
@@ -1309,7 +1560,6 @@ def capture_boot(g):
 
 
 def original_pid(g):
-    # Never act on a stale PID after a restart.
     matches = []
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -1338,7 +1588,6 @@ def stop_owner(g, rollback=False):
     if t in ("systemd", "docker"):
         if not rollback:
             owner_boot(g, False)
-        # The transaction owns rollback, including a failed stop command.
         run(["systemctl" if t == "systemd" else "docker", "stop", i], check=True)
     else:
         if FAKE:
@@ -1497,7 +1746,10 @@ EXPORT_LIMIT = 16
 def client_node(st, n, server):
     c, p = n["creds"], n["proto"]
     f = {"name": n["name"], "region": n["region"], "port": str(n["port"]), "server": server}
-    if p == "vless-reality":
+    if p == "naive":
+        f.update(protocol=p, username=c["username"], password=c["password"], sni=n["sni"],
+                 transport=n["transport"], uot_version=n["uot_version"], backend=n["backend"])
+    elif p == "vless-reality":
         f.update(protocol="vless-reality", uuid=c["uuid"], public_key=c["public_key"], sni=n["sni"], fingerprint="chrome",
                  flow="xtls-rprx-vision")
         if c.get("short_id"):
@@ -1571,7 +1823,7 @@ F_TRANSPORT = field("transport", L("\u4f20\u8f93", "Transport"), required=True, 
 F_ROTATE = field("rotate", L("\u66f4\u6362\u51ed\u636e\uff08\u5ba2\u6237\u7aef\u9700\u91cd\u65b0\u5bfc\u5165\uff09", "Rotate credentials (clients must import again)"), kind="flag")
 
 PROTO_LABEL = {"vless-reality": "VLESS-Reality", "vless-ws-tls": L("VLESS + TLS\uff08WS / XHTTP\uff09", "VLESS + TLS (WS / XHTTP)"),
-               "anytls": "AnyTLS", "hysteria2": "Hysteria2", "vmess-ws": L("VMess\uff08WS\uff09", "VMess (WS)"), "ss2022": "Shadowsocks 2022"}
+               "anytls": "AnyTLS", "hysteria2": "Hysteria2", "vmess-ws": L("VMess\uff08WS\uff09", "VMess (WS)"), "ss2022": "Shadowsocks 2022", "naive": "Naive"}
 
 
 def lab(p):
@@ -1580,11 +1832,16 @@ def lab(p):
 
 
 def forms():
-    # Host nodes always require their own port. Edits expose only mutable fields.
     extra = {
         "vless-reality": [F_SNI, F_DEST],
         "vless-ws-tls": [F_HOST, F_PATH, F_TRANSPORT],
         "anytls": [F_SNI_OPT], "hysteria2": [F_SNI_OPT], "vmess-ws": [F_PATH], "ss2022": [],
+        "naive": [dict(F_HOST, key="sni"),
+                  field("backend", L("\u540e\u7aef", "Backend"), True, "enum", options=["sing-box", "caddy", "custom"]),
+                  dict(F_TRANSPORT, options=["https", "quic"]),
+                  field("uot_version", L("UoT", "UoT"), False, "enum", options=["off", "1", "2"]),
+                  field("site", L("\u7f51\u7ad9\u56de\u843d", "Website"), False, "enum", options=["static", "local"]),
+                  field("artifact", L("\u672c\u673a\u5236\u54c1\u6863\u6848", "Local profile"), False, "name")],
     }
 
     def protocols(shared):
@@ -1598,6 +1855,8 @@ def forms():
         fields = [F_PORT]
         if proto == "vless-reality":
             fields.extend([F_SNI, F_DEST])
+        elif proto == "naive":
+            fields.append(dict(F_HOST, key="sni"))
         elif proto in ("anytls", "hysteria2"):
             fields.append(F_SNI)
         return [dict(f, required=False) for f in fields + [F_REGION, F_ROTATE]]
@@ -1658,7 +1917,6 @@ def cert_summary(n, cache):
 
 
 def status_row(name, proto, port, source, engine, group=""):
-    # Never copy arbitrary fields from the private inventory into a public row.
     return dict(name=name, protocol=proto, port=port, transport=transport(proto), shared=False,
                 source=source, engine=engine, version="", group=group, blocked={})
 
@@ -1672,20 +1930,31 @@ def status_nodes(st, ownership=None):
     managed = {n["name"] for n in st["nodes"]}
     for n in st["nodes"]:
         p, host = n["proto"], is_host(n)
-        eng = ENGINE[p]
+        eng = engine_of(n)
         row = status_row(n["name"], p, n["port"], "host" if host else "docker", eng)
+        if p == "naive":
+            row.update(backend=n["backend"], naive_transport=n["transport"], uot_version=n["uot_version"],
+                       transport="udp" if is_udp(n) else "tcp")
         out.append(row)
         if n.get("cleanup") == "failed":
             row.update(state="cleanup_failed", actions=["remove"], blocked={"edit": "cleanup_failed"})
             continue
         version = VERSIONS[eng]
-        current = n.get("bin_version") == version if host else n.get("image") == IMAGES[eng]
+        if n.get("backend") == "custom":
+            current, version = True, "custom"
+        elif host:
+            current = n.get("bin_version") == version
+        elif eng == "caddy":
+            current = n.get("image_version") == version
+        else:
+            current = n.get("image") == desired_image(n)
         row.update(version=version if current else "outdated", actions=["edit", "remove"], **cert_summary(n, cache))
         if host:
             row["state"] = unit_state(unit_name(n))
         else:
-            row.pop("verify_pending", None)  # Docker reloads without a managed handshake.
-            row.update(state=docker_state(n), shared=n["port"] == st["front_port"] and p in TLS_SHARED,
+            if p != "naive":
+                row.pop("verify_pending", None)
+            row.update(state=docker_state(n), shared=shares_front(st, n),
                        group=n.get("group", ""))
             if row["group"]:
                 row["actions"].append("restore")
@@ -1710,7 +1979,6 @@ def status_nodes(st, ownership=None):
         elif not g:
             row.update(state="stopped", actions=[], blocked=dict.fromkeys(("edit", "remove", "takeover"), "rediscover"))
         else:
-            # Display only. Mutations always recheck current ownership and all members.
             if gid not in checks:
                 process = g.get("type") == "process" and g.get("argv") and not FAKE
                 running = original_pid(g) if process else owner_running(g)
@@ -1748,8 +2016,6 @@ def status_groups(st, groups):
 def write_status(st, vps_id, digest=None, durable=False, announce=False, limited=(), slots=None):
     ownership = owners()
     rows = status_nodes(st, ownership)
-    # The public group list is sorted, but takeover appends members in
-    # owner order. Preview each group independently in that actual order.
     for row in rows:
         if row["source"] != "third":
             if row["name"] in limited:
@@ -1761,6 +2027,10 @@ def write_status(st, vps_id, digest=None, durable=False, announce=False, limited
     doc = {"schema": "homenet.node-status", "version": 2, "vps_id": int(vps_id),
            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "front_port": st["front_port"],
            "firewall": fw_kind(), "images": VERSIONS, "nodes": rows, "groups": status_groups(st, ownership[1]), "forms": forms()}
+    observed = read_json(OWNERS, {}) or {}
+    doc["observations"] = [x for x in observed.get("observations", [])[:16]
+                           if isinstance(x, dict) and set(x) == {"engine", "kind"}
+                           and x["engine"] in ("caddy", "sing-box") and x["kind"] in ("detected", "plugin", "naive")]
     if digest:
         doc["export_sha256"] = digest
     text = json_text(doc)
@@ -1773,8 +2043,6 @@ def write_status(st, vps_id, digest=None, durable=False, announce=False, limited
         die("status would carry private material; not written")
     atomic_write(STATUS, text, durable=durable)
     if durable:
-        # Persist both renames (or deletion of the empty export) and
-        # the directory itself before forgetting the pending operation.
         sync_dir(EXPORT_DIR)
         sync_dir(os.path.dirname(EXPORT_DIR))
     if announce:
@@ -1797,7 +2065,6 @@ def cdn_of(dest):
     if FAKE or not dest_ok(dest):
         return ""
     host, _, port = dest.rpartition(":")
-    # some servers keep the connection open after a HEAD: what arrived before the timeout is enough
     try:
         r = subprocess.run(["openssl", "s_client", "-quiet", "-connect", "%s:%s" % (host, port), "-servername", host],
                            input="HEAD / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" % host,
@@ -1845,14 +2112,13 @@ def check_managed(n, new=False):
             with open(unit) as f:
                 cmd = [s.strip() for s in f if s.startswith("ExecStart=")]
             if (len(cmd) != 1 or not cmd[0].startswith("ExecStart=/usr/local/lib/homenet-nodes/")
-                    or not cmd[0].endswith(" run -c /etc/homenet-nodes/" + name + "/config.json")):
+                    or not cmd[0].endswith(tuple(" run %s /etc/homenet-nodes/%s/config.json" % (f, name) for f in ("-c", "--config")))):
                 die("managed service identity changed", 4)
     elif not FAKE and managed_present(n) and new:
         die("container name in use", 4)
 
 
 def remove_files(tx):
-    # Never follow a replacement directory after a crash.
     name = tx["name"]
     if not NAME.fullmatch(name) or name == "front":
         die("invalid cleanup target", 4)
@@ -1876,8 +2142,6 @@ def undo_add(st, tx, interrupted):
         except SystemExit:
             if interrupted:
                 raise
-            # As before, a failed first start with a failed cleanup must
-            # remain removable in the console, but never be exported.
             n["cleanup"] = "failed"
             st["nodes"].append(n)
             tx["standalone"] = True
@@ -1888,7 +2152,6 @@ def undo_add(st, tx, interrupted):
     if tx.get("ino"):
         remove_files(tx)
     elif interrupted:
-        # Only mkdir may have run before the inode checkpoint.
         try:
             os.rmdir(STATE_DIR + "/" + tx["name"])
         except FileNotFoundError:
@@ -1913,7 +2176,6 @@ def restore_managed(st, tx):
         if not upgrade_node(n, n.get("bin_version" if is_host(n) else "image"), tx) or not healthy(st, n):
             die("cannot verify previous service; retry recovery", 6)
     elif tx.get("unit"):
-        # Restore a stopped unit without turning it into a running service.
         stop_node(n, retain=True)
         atomic_write(UNIT_DIR + "/" + unit_name(n), tx["unit"], 0o644, durable=True)
         sync_dir(UNIT_DIR)
@@ -1933,15 +2195,33 @@ def was_running(n):
 
 
 def update_front(st, upgrade=False):
+    tx = st.get("owner_change") or {}
+    if tx.get("operation") in ("add", "remove") and not tx.get("front"):
+        return
     if write_front(st, upgrade):
         if not wait_listening(st["front_port"]):
             die("the SNI front did not start on tcp/%d" % st["front_port"], 6)
         say("front", "tcp/%d" % st["front_port"], "routes=%d" % len(front_routes(st)))
 
 
+def stage_firewall(st, n, before):
+    if n["proto"] != "naive":
+        return
+    pair = [n["port"], "udp" if is_udp(n) else "tcp"]
+    if tuple(pair) in before or os.path.exists(fw_marker(*pair)):
+        return
+    old = load_state()
+    old["owner_change"]["opening"] = st["owner_change"]["opening"] = pair
+    save_state(old)
+    k, what = fw_open(*pair)
+    say("firewall", what, "%d/%s" % tuple(pair), k)
+
+
 def fw_sync(st, before):
     after = ports_in_use(st)
     for port, proto in sorted(after - before):
+        if st.get("owner_change", {}).get("opening") == [port, proto]:
+            continue
         k, what = fw_open(port, proto)
         say("firewall", "%s %d/%s %s" % (what, port, proto, k))
     for port, proto in sorted(before - after):
@@ -1971,7 +2251,6 @@ def group_takeover_blocker(g, disc, onodes):
             return "rediscover"
         if d.get("protocol") == "vmess" and (d.get("network") != "ws" or d.get("tls") == "true"):
             return "variant_not_supported"
-        # Refuse takeover rather than drop all but the first user.
         ib = inbound_of(info.get("cfg", ""), int(info.get("port") or 0), info.get("kind", ""))
         if ib is not None and inbound_users(ib, info.get("kind", "")) > 1:
             return "multiple_users"
@@ -1985,8 +2264,6 @@ def inbound_users(ib, kind):
 
 
 def original_ports(g, gid):
-    # Imported nodes may have been edited after takeover. Never check the
-    # edited port as proof that the ORIGINAL program is listening.
     info = g.get("member_info")
     if info is None:  # records predating the stored original endpoints
         onodes, _ = owners()
@@ -1995,8 +2272,6 @@ def original_ports(g, gid):
     for m in g.get("members", []):
         row = info.get(m, {})
         if not row and g.get("member_info") is None:
-            # Legacy discovery encoded the original protocol and port in
-            # names. Only the exact historical spellings are trustworthy.
             match = re.fullmatch(r"(?:ex|dk)_(vr|vw|vm|hy|at)_([1-9][0-9]{0,4})", m)
             if match:
                 row = {"port": match[2], "protocol": "hysteria2" if match[1] == "hy" else "vmess"}
@@ -2024,7 +2299,6 @@ def verify_owner(g, gid):
 
 
 def managed_present(n):
-    # Retrying cleanup must never displace an unrelated container.
     if FAKE:
         return True
     name = container(n)
@@ -2067,7 +2341,6 @@ def edit_target(st, name):
 
 
 def edit_files(n, snapshot=False):
-    # Only fixed node-local paths. Never copy or overwrite shared ACME files.
     d = node_dir(n)
     files = {}
     for name in EDIT_FILES:
@@ -2106,9 +2379,9 @@ def undo_edit(st, tx, interrupted):
         elif os.path.lexists(path):
             os.unlink(path)
     sync_dir(d)
-    # A reboot may have loaded the candidate even before our explicit restart.
     if interrupted or tx.get("restart"):
-        if not start_node(n, n.get("image")) or not healthy(st, n):
+        if not start_node(n, n.get("image"), policy=tx.get("policy", "unless-stopped"),
+                          enable=n["proto"] != "naive") or not healthy(st, n):
             die("cannot verify previous settings; retry recovery", 6)
         if tx["front"]:
             front_ready(st)
@@ -2120,8 +2393,6 @@ def ensure_running(st, n, context):
 
 
 def publish_change(st, vps_id, resume=False):
-    # The new inventory and the remaining work were committed in ONE rename.
-    # An interruption here must finish cleanup, never roll back half a group.
     tx = st["owner_change"]
     op = tx.get("operation")
     if op == "remove":
@@ -2169,7 +2440,6 @@ def publish_change(st, vps_id, resume=False):
 
 
 def commit_change(st, vps_id, before, retire=()):
-    # Discard the private snapshot in the very rename committing the new node.
     for key in ("files", "digest", "new"):
         st["owner_change"].pop(key, None)
     st["owner_change"].update(phase="publish", ports=sorted(before), retire=list(retire))
@@ -2178,10 +2448,11 @@ def commit_change(st, vps_id, before, retire=()):
 
 
 def undo_change(st, interrupted=False):
-    # Until commit, nodes and groups on disk still describe the previous
-    # working configuration. The intent to undo survives another interruption.
     tx = st["owner_change"]
     g, gid = tx.get("owner"), tx.get("gid")
+    pair = tx.get("opening")
+    if pair and os.path.exists(fw_marker(*pair)):
+        fw_close(*pair)
     if tx["phase"] == "add":
         undo_add(st, tx, interrupted)
     elif tx["phase"] == "remove":
@@ -2189,7 +2460,6 @@ def undo_change(st, interrupted=False):
     elif tx["phase"] == "upgrade":
         if tx.get("name"):
             restore_managed(st, tx)
-        # Earlier members were committed before the next one started.
         commit_change(st, tx["vps"], ports_in_use(st))
         return
     elif tx["phase"] == "edit":
@@ -2201,8 +2471,6 @@ def undo_change(st, interrupted=False):
         start_owner(g)
         verify_owner(g, gid)
     elif tx["phase"] == "restore":
-        # A reboot between stop and resetting the boot policy can bring the
-        # original back. Recheck on every retry before resuming managed nodes.
         if tx.get("starting") or tx.get("reset_boot"):
             stop_owner(g, rollback=True)
             tx["starting"] = False
@@ -2215,8 +2483,6 @@ def undo_change(st, interrupted=False):
                 failed = True
         if members:
             front_ready(st)
-        # A failing boot-policy command must not prevent restarting the
-        # managed side. Keep the journal until that setting is verified too.
         if tx.get("reset_boot"):
             owner_boot(g, False)
         if failed or not all(healthy(st, n) for n in members):
@@ -2352,7 +2618,14 @@ def act_add(st, o, vps_id):
     n["port"] = port_number(o.get("port", st["front_port"]))
     if n["name"] in discovered_nodes():
         die("a node with this name exists")
-    if p == "vless-reality":
+    if p == "naive":
+        n.update(backend=o.get("backend", "sing-box"), sni=o.get("sni", ""),
+                 transport=o.get("transport", "https"), uot_version=o.get("uot_version", "off"))
+        if "site" in o or n["backend"] != "sing-box":
+            n["site"] = o.get("site", "static")
+        if "artifact" in o:
+            n["artifact"] = o["artifact"]
+    elif p == "vless-reality":
         n["sni"] = o.get("sni", "")
         n["dest"] = o.get("dest") or (n["sni"] + ":443")
     elif p in ("vless-ws-tls", "vmess-ws"):
@@ -2362,7 +2635,7 @@ def act_add(st, o, vps_id):
     elif p in ("anytls", "hysteria2"):
         n.update({k: o[k] for k in ("sni", "host") if o.get(k)})
     check_node(st, n)
-    if not host and p in TLS_SHARED and n["port"] == st["front_port"]:
+    if shares_front(st, n):
         n["private_port"] = free_private(st)
     n["creds"] = new_creds(n)
     if p == "anytls" and not n.get("sni") and not n.get("host"):
@@ -2385,7 +2658,7 @@ def act_add(st, o, vps_id):
         export_check(st, n)
         edit_files(n)
         if host:
-            n["unit_version"] = VERSIONS[ENGINE[p]]
+            n["unit_version"] = node_version(n)
         tx["new"] = n
         save_state(st)
         st["nodes"].append(n)
@@ -2394,6 +2667,8 @@ def act_add(st, o, vps_id):
                 run(["docker", "logs", "--tail", "3", container(n)])
             die("node %s did not start (port check failed)" % n["name"], 6)
         update_front(st)
+        verify_naive(n)
+        stage_firewall(st, n, before)
         commit_change(st, vps_id, before)
     node_started(n)
 
@@ -2409,6 +2684,8 @@ def act_edit(st, o, vps_id):
         n = find(st, name)
         if not n:
             die("no such node", 3)
+    if n["proto"] == "naive" and ("dest" in o or not was_running(n)):
+        die("invalid edit or inactive Naive node", 4)
     before = ports_in_use(st)
     m = json.loads(json.dumps(n))
     if "port" in o:
@@ -2422,14 +2699,21 @@ def act_edit(st, o, vps_id):
         if m.get("cert") in ("self", "own_copy"):
             m.pop("pin", None)
             m["cert"] = ""
-    if not is_host(m) and m["proto"] in TLS_SHARED and m["port"] == st["front_port"]:
+    if shares_front(st, m):
         m.setdefault("private_port", free_private(st))
     else:
         m.pop("private_port", None)
         m.pop("sni_route", None)
+    policy = "unless-stopped"
+    if n["proto"] == "naive":
+        check_managed(n)
+        if not is_host(n):
+            policy = restart_policy(container(n))
+            if not policy:
+                die("cannot verify restart policy", 4)
     files = edit_files(edit_target(st, name), snapshot=True)
     front = bool(n.get("sni_route") or m.get("private_port"))
-    with changing(st, vps_id, "edit", edit=name, front=front, files=files, digest=edit_digest(name, files)):
+    with changing(st, vps_id, "edit", edit=name, front=front, files=files, digest=edit_digest(name, files), policy=policy):
         candidate = dict(st, nodes=[m if x is n else x for x in st["nodes"]])
         write_config(candidate, m)
         if m.get("private_port"):
@@ -2438,10 +2722,12 @@ def act_edit(st, o, vps_id):
         edit_files(m)
         st["owner_change"]["restart"] = True
         save_state(st)  # still describes the original node
-        if not start_node(m) or not healthy(candidate, m):
+        if not start_node(m, policy=policy, enable=m["proto"] != "naive") or not healthy(candidate, m):
             die("node %s did not start with the new settings" % name, 6)
         if front:
             front_ready(candidate)
+        verify_naive(m)
+        stage_firewall(st, m, before)
         st["nodes"] = candidate["nodes"]
         commit_change(st, vps_id, before)
     node_started(m)
@@ -2472,14 +2758,12 @@ def act_remove(st, o, vps_id):
         return
     disc = discovered_nodes()
     onodes, ogroups = owners()
-    # A new discovery may have dropped the owner map but kept disabled rows.
     for gid, sg in list(st["groups"].items()):
         if sg.get("state") != "disabled" or name not in (sg.get("member_info") or {}):
             continue
         remove_disabled_member(st, vps_id, gid, name)
         return
     if name not in onodes:
-        # a disabled record can outlive the owner map; only remove what we can prove
         die("no such node", 3)
     gid = onodes[name]["group"]
     sg = st["groups"].get(gid) or {}
@@ -2518,7 +2802,6 @@ def act_restore(st, o, vps_id):
     onodes, ogroups = owners()
     gid = n.get("group") if n else onodes.get(name, {}).get("group", "")
     if not gid:
-        # Disabled records can outlive the owner map.
         for cand, g in st["groups"].items():
             if name in (g.get("member_info") or {}) or name in (g.get("members") or []):
                 gid = cand
@@ -2554,6 +2837,12 @@ def act_restore(st, o, vps_id):
         say("restored", m)
 
 
+def desired_image(n):
+    if n.get("backend") == "sing-box":
+        return IMAGES["sing-box"].split("@")[0] + "@sha256:" + SB_PLATFORM.get(host_machine(), "")
+    return IMAGES[engine_of(n)]
+
+
 def upgrade_ready(n):
     host = is_host(n)
     state = unit_state(unit_name(n)) if host else docker_state(n)
@@ -2565,8 +2854,6 @@ def upgrade_ready(n):
 
 
 def upgrade_node(n, version, tx):
-    # Replacing a unit does not change its enablement. A recreated container
-    # needs an explicit policy, including when recovering after interruption.
     if is_host(n):
         return start_host(n, version, enable=False)
     return start_node(n, version, policy=tx.get("restart_policy", "unless-stopped"))
@@ -2580,8 +2867,17 @@ def act_upgrade(st, o, vps_id):
             if n.get("cleanup") == "failed":
                 say("node", n["name"], "skipped_cleanup_failed")
                 continue
-            eng, host = ENGINE[n["proto"]], is_host(n)
-            want = VERSIONS[eng] if host else IMAGES[eng]
+            eng, host = engine_of(n), is_host(n)
+            if n.get("backend") == "custom":
+                say("node", n["name"], "skipped_custom")
+                continue
+            if eng == "caddy" and not host:
+                if n.get("image_version") == VERSIONS[eng]:
+                    say("node", n["name"], "current")
+                    continue
+                want = caddy_image(n)
+            else:
+                want = VERSIONS[eng] if host else desired_image(n)
             old = n.get("bin_version" if host else "image", "")
             if old == want:
                 say("node", n["name"], "current")
@@ -2590,11 +2886,12 @@ def act_upgrade(st, o, vps_id):
                 continue
             check_managed(n)
             if host:
-                install_bin(eng, want)
-            else:
+                if eng == "caddy":
+                    caddy_path(n, want)
+                else:
+                    install_bin(eng, want)
+            elif eng != "caddy":
                 run(["docker", "pull", want], check=True)
-            # Pull/install can be slow. Recheck ownership, the current Docker
-            # policy and finally the live state before recording a restart.
             check_managed(n)
             policy = None if host else restart_policy(container(n))
             if policy == "":
@@ -2605,7 +2902,7 @@ def act_upgrade(st, o, vps_id):
             tx.update(name=n["name"], active=True, restart_policy=policy)
             save_state(st)
             started = upgrade_node(n, want, tx)
-            if started and healthy(st, n):
+            if started and healthy(st, n) and verify_naive(n, fatal=False):
                 say_upgrade(n["name"], "upgraded", VERSIONS[eng])
             else:
                 n["bin_version" if host else "image"] = old
@@ -2619,13 +2916,11 @@ def act_upgrade(st, o, vps_id):
             save_state(st)
         update_front(st, upgrade=True)
         commit_change(st, vps_id, before)
-    # Report a failed rollback even when other nodes succeeded.
     up = [e for e in UPGRADE_EVENTS if e[1] == "upgraded"]
     back = [e for e in UPGRADE_EVENTS if e[1] == "upgrade_failed_rolled_back"]
     bad = [e for e in UPGRADE_EVENTS if e[1] in ("upgrade_failed_rollback_failed", "upgrade_failed_no_previous_image")]
     say("upgrade_summary", "upgraded=%d" % len(up), "rolled_back=%d" % len(back), "failed=%d" % len(bad))
     if bad:
-        # Stay within the router's 256-byte error tail.
         names, line = [e[0] for e in bad], ""
         for i, nm in enumerate(names):
             cand = (line + "," if line else "") + nm
@@ -2650,7 +2945,7 @@ def act_front(st, o, vps_id):
         die("invalid port")
     if front_routes(st):
         die("nodes share the current front port; move or remove them first", 5)
-    if any(n["port"] == port and n["proto"] not in UDP for n in st["nodes"]):
+    if any(n["port"] == port and not is_udp(n) for n in st["nodes"]):
         die("port %d/tcp is used by a managed node" % port, 5)
     if listening(port) and not FAKE:
         say("note", "tcp/%d is held by another program; adding a shared node will be refused until it is free or taken over" % port)
@@ -2714,7 +3009,6 @@ def reconcile_disabled(st):
 def act_list(st, o, vps_id, recovered=False):
     reconcile_disabled(st)
     fw_retry(ports_in_use(st))
-    # A recovery refresh must not replace the synced pair with buffered files.
     say("exported", write_export(st, vps_id, durable=recovered, announce=True))
 
 
@@ -2732,8 +3026,6 @@ def main():
         die("another node operation is running", 9)
     try:
         st = load_state()
-        # Under the lock only a killed writer can leave an uncommitted temp
-        # snapshot. A partial write must never be replayed as an operation.
         if os.path.lexists(STATE + ".tmp"):
             os.unlink(STATE + ".tmp")
         if (any(os.path.lexists(DEPLOY_DIR + "/node.%s.json" % p) for p in OLD_FRAGMENT_PROTOS)

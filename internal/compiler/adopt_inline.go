@@ -86,7 +86,12 @@ func (a *adoptCtx) inlineApply(d *adDoc, px []*policy.BoundedNode) string {
 		d.General.Smart = "on"
 	}
 	gs, _ := seqOrEmpty(get(a.root, "proxy-groups"))
-	if a.sh != nil || len(d.Airports) != 2 || len(gs) != len(a.order) || len(px) > intent.MaxSelfNodes || len(a.order) != len(a.groups) || len(a.order) > maxGroups {
+	if a.sh != nil || len(d.Airports) > 2 || len(gs) != len(a.order) || len(px) > intent.MaxSelfNodes || len(a.order) != len(a.groups) || len(a.order) > maxGroups {
+		return invalid
+	}
+	if len(d.Airports) != 2 && !slices.ContainsFunc(px, func(n *policy.BoundedNode) bool {
+		return scalar(get(n, "type")) == "naive"
+	}) {
 		return invalid
 	}
 	front := ""
@@ -97,7 +102,18 @@ func (a *adoptCtx) inlineApply(d *adDoc, px []*policy.BoundedNode) string {
 		name := scalar(get(node, "name"))
 		region := regionOf(name)
 		dialer := scalar(get(node, "dialer-proxy"))
-		fields := inlineFields(node, name, dialer)
+		var fields map[string]string
+		if scalar(get(node, "type")) == "naive" {
+			var reason string
+			if fields, reason = naiveFields(node); reason != "" {
+				return reason
+			}
+			if dialer != "" && (a.groups[dialer] == nil || dialer == name) {
+				return "naive_dialer"
+			}
+		} else {
+			fields = inlineFields(node, name, dialer)
+		}
 		if fields == nil || region == "" || ids[name] != "" || a.groups[name] != nil || name == "REJECT" || name == "DIRECT" {
 			return "inline_relay_endpoint"
 		}
@@ -115,17 +131,34 @@ func (a *adoptCtx) inlineApply(d *adDoc, px []*policy.BoundedNode) string {
 		creds = append(creds, intent.NewCred{Ref: n.Ref, Cred: vault.Cred{Type: vault.TypeNode, Fields: fields}})
 		d.Nodes = append(d.Nodes, n)
 	}
-	// Only a two-subscription automatic template maps to our built-in
-	// standard and low-cost fronts. Order comes from references, never
-	// YAML map order, similarity of labels or the current selected node.
-	root := a.members(gProxies)
-	if len(root) != 2 {
-		return invalid
+	// The standard and low-cost fronts are derived from references, never
+	// from labels. A self-only template must have no dialer or providers.
+	if len(d.Airports) == 0 && front != "" {
+		return "naive_dialer"
 	}
-	global := root[1]
-	rename := map[string]string{global: gGlobal}
-	subs := a.members(global)
-	if len(subs) != 2 || len(a.rep.Subscriptions) != 2 || a.groups[front] == nil || front == global {
+	if front == "" {
+		// A direct-only template still has the standard front as the
+		// low-cost group's final fallback. Verify all edges below.
+		if low := a.members(gLow); len(low) > 0 {
+			front = low[len(low)-1]
+		}
+	}
+	root := a.members(gProxies)
+	rename := map[string]string{}
+	var subs []string
+	if len(d.Airports) > 0 {
+		if len(root) != 2 || a.groups[front] == nil || front == root[1] {
+			return invalid
+		}
+		subs = []string{root[1]}
+		if len(d.Airports) == 2 {
+			rename[root[1]] = gGlobal
+			subs = a.members(root[1])
+		}
+	} else {
+		d.Airports = []adAirport{}
+	}
+	if len(subs) != len(d.Airports) || len(a.rep.Subscriptions) != len(subs) {
 		return invalid
 	}
 	d.Airports = slices.Clone(d.Airports)
@@ -134,7 +167,7 @@ func (a *adoptCtx) inlineApply(d *adDoc, px []*policy.BoundedNode) string {
 		if len(use) != 1 {
 			return invalid
 		}
-		if i == 0 && a.seeds[d.Airports[1].ID] == use[0] {
+		if i == 0 && len(d.Airports) == 2 && a.seeds[d.Airports[1].ID] == use[0] {
 			d.Airports[0], d.Airports[1] = d.Airports[1], d.Airports[0]
 		}
 		sub := &d.Airports[i]
@@ -189,7 +222,7 @@ func (a *adoptCtx) inlinePools(d *adDoc, ids, rename map[string]string) bool {
 	d.Sensitive = map[string]any{}
 	for i, name := range []string{gProxies, gCost, gAI, gHQ} {
 		members := a.members(name)
-		if len(members) != 2 {
+		if len(members) != 2 && !(i == 0 && len(d.Airports) == 0 && len(members) == 1) {
 			return false
 		}
 		source := members[0]
@@ -281,7 +314,7 @@ func (a *adoptCtx) inlineGraph(d *adDoc, ids, rename map[string]string) bool {
 		}
 	}
 	for _, k := range []string{gGlobal, gStd, gLow, gProxies, gCost, gAI, gHQ} {
-		if !seen[k] {
+		if _, exists := expected.gidx[k]; exists && !seen[k] {
 			return false
 		}
 	}

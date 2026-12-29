@@ -3,6 +3,8 @@
 """Assemble the single offline VPS script. Only --write changes the tree."""
 from __future__ import annotations
 import argparse
+import io
+import tokenize
 from pathlib import Path
 import re
 import sys
@@ -11,7 +13,7 @@ import sys
 SOURCE = Path(__file__).resolve().parent
 TARGET = SOURCE.parent / "node-manager.sh"
 PARTS = (
-    "base", "state", "containers", "host", "front", "firewall", "docker_install",
+    "base", "state", "naive", "artifacts", "containers", "host", "front", "firewall", "docker_install",
     "owners", "exports", "changes", "transactions", "actions", "upgrade", "main",
 )
 # Strip the per-module preamble before joining sections. Future imports
@@ -39,6 +41,13 @@ def assemble():
     body = "\n\n".join(sections)
     if "PY" in body.splitlines():
         raise SystemExit("Unexpected end of Python block")
+    # Keep the upload readable and under the fixed router limit. Only
+    # full-line, indented comments are omitted from the deployed copy.
+    if re.search(r"[^\t\n -~]", body):
+        raise SystemExit("Invalid source character")
+    comments = {t.start[0] for t in tokenize.generate_tokens(io.StringIO(body).readline)
+                if t.type == tokenize.COMMENT and t.start[1] and not t.line[:t.start[1]].strip()}
+    body = "".join(line for i, line in enumerate(body.splitlines(True), 1) if i not in comments)
     compile(body, str(TARGET), "exec")  # never run the node manager during a build
     data = wrapper.replace(MARKER, body).encode("ascii")
     # Keep the same upload bounds as internal/nezha.scriptOK.

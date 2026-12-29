@@ -401,7 +401,7 @@ class TestLuci1ViewsLua(unittest.TestCase):
         self.assertEqual(self._homenet_calls(res), ["status", "audit_v4"])
         self.assertIn("运行中", res["page"])
         self.assertIn(WEB_DENIED_TEXT, res["page"])
-        self.assertNotIn("opkg install", res["page"])
+        self.assertNotIn("sh install-openwrt.sh", res["page"])
 
     def test_backend_failure_after_authorisation(self) -> None:
         for view in VIEWS:
@@ -469,7 +469,7 @@ class TestLuci1ViewsLua(unittest.TestCase):
                     self.assertNotIn("http://192.", page)
                 if case == "web_denied":
                     self.assertNotIn(NO_WEB_TEXT, page)
-                    self.assertNotIn("opkg install", page)
+                    self.assertNotIn("sh install-openwrt.sh", page)
                     self.assertEqual(page.count(WEB_DENIED_TEXT), 1)
                     self.assertIn("运行中", page)  # basic status still shows
                 else:

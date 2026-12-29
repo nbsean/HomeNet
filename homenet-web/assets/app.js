@@ -489,6 +489,7 @@
     const rows = [
       ['HomeNet 版本', st.version || '未知'],
       ['代理内核', st.core || (st.device ? st.device.replace(/^内核 /, '') : '未知')],
+      ['Naive', st.capabilities?.naive_outbound ? ['https','quic','uot'].map(k=>k.toUpperCase()+' '+({yes:'支持',no:'不支持'}[st.naive?.[k]]||'未检查')).join(' · ') : '需要升级后端'],
       ['控制台连接', routeB() ? '经独立服务' : '经路由器管理接口' + (HOST ? '（同一登录会话）' : '')],
       ['接口版本', st.contract >= 4 ? '与后端匹配' : '需要升级后端'],
       ['当前生效版本', appliedLabel()],

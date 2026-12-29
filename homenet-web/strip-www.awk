@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # homenet-web build-time strip of the staged www/ *.js and *.css (POSIX awk;
-# the www/ sources in git are never rewritten). Shared by build-ipk.sh and
+# the www/ sources in git are never rewritten). Shared by packaging/common/files.py and
 # the SDK/feed Makefile; a build tool only, never installed.
 #   awk -v mode=js|css -v rel=<www path> -f strip-www.awk <src> > <dst>
 # Removes only what is certainly a comment or blank, keeping every remaining
@@ -22,7 +22,7 @@
 # automatic semicolon insertion and error line numbers stay as in the source.
 # A regex literal that does not close on its line fails the build.
 function fail(msg) {
-	printf "[build-ipk] ERROR: strip-www guard (%s) %s:%d: %s\n", mode, rel, FNR, msg | "cat 1>&2"
+	printf "[package] ERROR: strip-www guard (%s) %s:%d: %s\n", mode, rel, FNR, msg | "cat 1>&2"
 	bad = 1
 	exit 2
 }

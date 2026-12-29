@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 from scripts import release_notes
+from scripts.packages import catalog
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WF = os.path.join(ROOT, ".github", "workflows", "release.yml")
@@ -55,21 +56,35 @@ class TestReleaseWorkflow(unittest.TestCase):
         paths = re.findall(r"^      - '([^']+)'$", pr, re.M)
         for path in ("internal/compiler/public_sweep.go", "internal/business/business.go",
                      "cmd/homenet/main.go", "cmd/homenet-access/main.go", "cmd/homenet-keeper/main.go",
-                     "packaging/homenet/build-ipk.sh", "packaging/homenet-access/Makefile",
+                     "packaging/common/files.py", "packaging/homenet-access/Makefile",
                      "scripts/check-core-size.sh", "scripts/size_limits.py", "scripts/size-limits.conf",
                      "scripts/build-rule-keeper.sh", "scripts/check-keeper.sh", "scripts/audit-release.py",
                      "homenet-web/www/app.js", "go.mod", "go.sum"):
             self.assertTrue(any(fnmatchcase(path, pattern) for pattern in paths), path)
         self.assertIn('ACCESS_PACKAGE_PINS="$access_pins" sh scripts/build-core.sh', self.sh)
         self.assertIn('sh scripts/check-core-size.sh', self.sh)
-        self.assertIn('if [ "$GITHUB_EVENT_NAME" = pull_request ] ||', self.wf)
+        self.assertIn('if [ "$EVENT" = pull_request ]; then', self.wf)
+        signer, other = self.wf.split("\n  build:\n", 1)
+        self.assertNotIn("secrets.", other)
+        self.assertNotIn("environment: Release", other)
+        self.assertIn("github.ref_type == 'tag'", signer)
+        self.assertIn("environment: Release", signer)
+        self.assertNotIn("contents: write", signer)
+        self.assertEqual(signer.count("secrets.HN_APK_SIGNING_KEY"), 2)
+        self.assertIn("vars.HN_KEY_SHA256", signer)
+        steps = ["stage.sh access", "sign.sh access", "stage.sh remaining", "sign.sh remaining"]
+        self.assertEqual(sorted(steps, key=signer.index), steps)
+        self.assertIn("cmp input/unsigned.txt A/out/unsigned.txt", other)
+        self.assertEqual(other.count("contents: write"), 1)
+        self.assertIn("export HN_SIGNED_INPUTS=/input", self.wf)
+        self.assertIn("export HN_APK_TEST_KEY=/input/test", self.wf)
         section = self.wf.split('name: Build A and B offline')[1].split("name: A == B")[0]
         for marker in ('--network none', 'sh scripts/build-rule-keeper.sh /keeper',
                        'cmp A/keeper/keeper.sha256 B/keeper/keeper.sha256',
                        'cmp "A/keeper/rule-keeper-$arch" "B/keeper/rule-keeper-$arch"',
                        'sh scripts/check-keeper.sh /tmp/A/keeper /tmp/A/out', 'test_size_limits.py'):
             self.assertIn(marker, section)
-        smoke = section.split('tar -cf - src.tar A/keeper A/out |')[1]
+        smoke = section.split('tar -cf - src.tar A/keeper A/out tools/bin tools/lib keys |')[1]
         self.assertIn('--network none', smoke)
         self.assertIn('--read-only --cap-drop ALL --security-opt no-new-privileges', smoke)
         self.assertNotIn('--privileged', smoke)
@@ -110,23 +125,19 @@ class TestReleaseWorkflow(unittest.TestCase):
     def test_draft_matches_release_inputs(self):
         root = Path(ROOT)
         v = (root / "VERSION").read_text().strip()
-        suffixes = ["x86_64", "aarch64_cortex-a53", "aarch64_cortex-a53_neon-vfpv4", "aarch64_generic"]
-        files = [f"{pkg}_{v}-1_{a}.ipk" for pkg in ("homenet", "homenet-access") for a in suffixes]
-        files.extend([f"homenet-web_{v}-1_all.ipk", f"luci-app-homenet_{v}-1_all.ipk",
-                      "THIRD_PARTY_NOTICES.md", "LICENSE"])
+        files = list(catalog.assets())
+        suffixes = {a.arch for a in catalog.matrix() if a.package == "homenet"}
         def draft(names):
             return release_notes.render(root, "example/project", "".join("0" * 64 + "  " + n + "\n" for n in names))
         text = draft(files)
-        if "-rc." in v:
-            for other in ("~rc", ".rc"):
-                with self.assertRaises(ValueError):
-                    draft([f.replace("-rc.", other) for f in files])
+        with self.assertRaises(ValueError):
+            draft(files + [files[0]])
         for arch in suffixes:
             self.assertIn(arch, text)
         self.assertNotIn("](docs/", text)
         self.assertIn(f"/example/project/blob/v{v}/docs/getting-started.md", text)
         self.assertIn("GPL-3.0-or-later", text)
-        for missing in ("LICENSE", f"homenet-access_{v}-1_x86_64.ipk", f"homenet-web_{v}-1_all.ipk"):
+        for missing in files:
             with self.assertRaises(ValueError):
                 draft([n for n in files if n != missing])
 
@@ -154,13 +165,11 @@ class TestReleaseWorkflow(unittest.TestCase):
         self.assertRegex(self.wf, r"permissions:\n  contents: read")
 
     def test_all_router_packages_built(self) -> None:
-        for arch in ("aarch64_cortex-a53", "aarch64_generic", "aarch64_cortex-a53_neon-vfpv4", "x86_64"):
-            self.assertIn("build-ipk.sh " + arch, self.sh)
-        self.assertIn("homenet-web && sh build-ipk.sh", self.sh)
-        self.assertIn("luci-app-homenet && sh build-ipk.sh", self.sh)
-        self.assertIn('PKG_RELEASE=1 sh packaging/homenet-access/build-ipk.sh "$arch"', self.sh)
-        access_build = Path(__file__).resolve().parents[1] / "packaging/homenet-access/build-ipk.sh"
-        self.assertIn('rel=${PKG_RELEASE:-0}', access_build.read_text(encoding="utf-8"))
+        self.assertLess(self.sh.index("build.py access"), self.sh.index("scripts/build-core.sh"))
+        self.assertLess(self.sh.index("scripts/build-core.sh"), self.sh.index("build.py remaining"))
+        self.assertEqual(len(set(catalog.assets())), len(catalog.assets()))
+        for name in catalog.BACKENDS:
+            self.assertEqual({a.package for a in catalog.matrix() if a.backend == name}, set(catalog.PACKAGES))
         self.assertIn("audit-release.py --local A/out", self.wf)
 
 

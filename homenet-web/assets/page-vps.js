@@ -21,7 +21,28 @@
      one-click deploy). It reads the proxies already running there (third-party scripts, hand-made
      services, Docker containers) and exports only their client side; private keys never leave the
      VPS. The nodes found appear in the node list below; importing them is a separate, explicit step. */
-  const NODE_PROTO_ZH = { 'vless-reality': 'VLESS-Reality', anytls: 'AnyTLS', hysteria2: 'Hysteria2', 'vless-ws-tls': 'VLESS + TLS（WS / XHTTP）', vmess: 'VMess', 'vmess-ws': 'VMess（WS）', ss2022: 'Shadowsocks 2022' };
+  // The server validates local custom artifact capabilities again on apply.
+  H.naiveOptions = idp => {
+    const get=k=>$(idp+k),backend=get('backend');
+    if(!backend) return;
+    backend.onchange=()=>{
+      const b=backend.value, u=get('uot_version');
+      if(u){
+        u.disabled=b==='caddy'||idp==='mnF_'&&b!=='custom';
+        if(u.disabled)u.value='off';
+      }
+      for(const key of ['site','artifact']){
+        const el=get(key);
+        if(el){
+          el.disabled=key==='site'?b==='sing-box':b!=='custom';
+          el.closest('.field').hidden=el.disabled;
+          if(key==='artifact'&&el.disabled)el.value='';
+        }
+      }
+    };
+    backend.onchange();
+  };
+  const NODE_PROTO_ZH = { naive:'Naive', 'vless-reality': 'VLESS-Reality', anytls: 'AnyTLS', hysteria2: 'Hysteria2', 'vless-ws-tls': 'VLESS + TLS（WS / XHTTP）', vmess: 'VMess', 'vmess-ws': 'VMess（WS）', ss2022: 'Shadowsocks 2022' };
   function openDiscover(vpsId) {
     patModal('识别已有节点 · 服务器 ' + '#' + vpsId,
       '在服务器上运行一次只读识别：查找第三方脚本、手工部署和 Docker 容器里正在运行的 Xray / sing-box 节点，只导出客户端连接信息（服务端私钥不离开服务器），不修改服务器上的任何服务、容器或防火墙。识别后再选择要导入的节点。',
@@ -160,6 +181,7 @@
       /* v2.4.x: meta on the left, actions on the right (below on narrow screens) */
       return '<div class="item-meta mn-row" data-name="' + esc(n.name) + '"><div class="mn-meta"><span class="pill ' + (v.fresh===false?'amber':ok?'green':STATE_RED[n.state]?'red':'amber') + '">' + (v.fresh===false?'上次缓存 · ':'') + esc(STATE_ZH[n.state] || n.state) + '</span> ' +
         '<span class="pill">' + esc(SRC_ZH[n.source] || n.source) + '</span> <span class="mono">' + esc(n.name) + '</span> · ' + esc(NODE_PROTO_ZH[n.protocol] || n.protocol) +
+        (n.protocol==='naive'?' · '+esc(n.backend)+' · '+esc(n.naive_transport)+' · UoT '+esc(n.uot_version):'') +
         ' · ' + esc(n.port) + '/' + esc(n.transport) + (n.shared ? ' · 共享' : '') +
         (n.version ? ' · ' + esc(n.engine) + ' ' + esc(n.version === 'outdated' ? '待升级' : n.version) : '') +
           (remaining!==null?'<span class="pill '+(remaining<0?'red':remaining<=14?'amber':'green')+'">证书 · '+(remaining<0?'已过期':remaining+' 天')+'</span>':'') +
@@ -180,7 +202,8 @@
     }).join('')+'</details>':'';
     const delta=v.changes;
     const changes=delta?'<details><summary>同步变化</summary>'+[['新增',delta.added],['变化',delta.updated],['不再列出',delta.missing]].filter(x=>x[1].length).map(x=>'<div class="item-meta">'+x[0]+' · '+esc(x[1].join(' / '))+'</div>').join('')+'</details>':'';
-    return reconcile(v,s)+riskBlock+changes+'<div class="item-meta mn-head">节点（共享端口 ' + esc(s.front_port) + '/tcp，防火墙 ' + esc(s.firewall) + '）</div>' + exportHint(v,s) + rows +
+    const observations=(s.observations||[]).map(o=>'<div class="field-hint">'+esc(o.engine)+' · '+esc(o.kind)+' · 仅展示，无法导入</div>').join('');
+    return reconcile(v,s)+observations+riskBlock+changes+'<div class="item-meta mn-head">节点（共享端口 ' + esc(s.front_port) + '/tcp，防火墙 ' + esc(s.firewall) + '）</div>' + exportHint(v,s) + rows +
       '<div class="item-meta mn-actions"><button type="button" class="btn sm btn-mn-add" data-id="' + esc(v.id) + '">+ 新建节点</button>' +
       ['export','discovered'].map(from=>s.nodes.filter(n=>!n.imported&&n.import_from===from).length>1?
         '<button type="button" class="btn sm batchImport" data-v="'+v.id+'" data-src="'+from+'">'+(from==='export'?'批量导入':'批量导入第三方')+'</button>':'').join('') +
@@ -312,7 +335,7 @@
     const o = {};
     for (const f of fields) {
       const el = $(idp + f.key);
-      if (!el) continue;
+      if (!el || el.disabled) continue;
       const v = f.type === 'flag' ? (el.checked ? 'yes' : '') : String(el.value || '').trim();
       if (!v) { if (f.required && !(edit && f.type === 'region')) return { ok: false, err: '请填写' + T(f.label), focus: idp + f.key }; continue; }
       if (f.type === 'port') {                       /* the router accepts decimal integer 443 or 1024-65535 */
@@ -329,7 +352,7 @@
   function openNodeAdd(vpsId) {
     const v = (S.nezha.vps || []).find(x => x.id === vpsId);
     const s = v && nodeView(v);
-    const methods = s && s.forms ? s.forms.methods : [];
+    const methods = s && s.forms ? s.forms.methods.map(m=>({...m,protocols:m.protocols.filter(p=>p.id!=='naive'||hasCap('naive_outbound'))})).filter(m=>m.protocols.length) : [];
     if (!methods.length) {
       /* v2.4.0: a VPS that node management never ran on has no status file yet, so no form: run
          the read-only `list` action there with the one-time PAT (it writes the status file and
@@ -357,10 +380,11 @@
           '<div class="field-hint">' + esc(T(m.note)) + '</div></div>' +
         H.fieldLabel('mnProto', '协议') + '<select class="select" id="mnProto">' +
           m.protocols.map((x, i) => '<option value="' + i + '"' + (i === pi ? ' selected' : '') + '>' + esc(T(x.label)) + '</option>').join('') + '</select></div>' +
-        exportHint(v,s,p.id) + '<div id="mnFields">' + fieldsHtml(p.fields, 'mnF_') + '</div>';
+        exportHint(v,s,p.id) + (p.id==='naive'?'<div class="field-hint">新建 sing-box 节点禁用 UoT。标准 Caddy 仅支持 TCP 目标。自定义版本需在服务器本机登记制品和 UoT 能力。QUIC 需要放行 UDP。</div>':'') + '<div id="mnFields">' + fieldsHtml(p.fields, 'mnF_') + '</div>';
     }
     function rebind() {
       const key=$('mnF_name'),region=$('mnF_region');
+      if(methods[mi].protocols[pi].id==='naive')H.naiveOptions('mnF_');
       if(key&&region){
         if(last && REGION_CODES.includes(last.region))region.value=last.region;
         key.insertAdjacentHTML('afterend','<button type="button" class="btn ghost sm" id="suggestNode">按地区和协议命名</button>');
@@ -378,6 +402,7 @@
       const m = methods[mi], p = m.protocols[pi];
       const r = readFields(p.fields, 'mnF_');
       if (!r.ok) return r;
+      if(p.id==='naive'&&r.options.backend==='custom'&&!r.options.artifact)return {ok:false,err:'请填写必填字段',focus:'mnF_artifact'};
       (S.nodeDefaults ||= {})[vpsId]={method:m.id,proto:p.id,region:r.options.region};
       return { ok: true, options: Object.assign({ method: m.id, proto: p.id }, r.options) };
     }, (o, pat) => runNodes(vpsId, '新建节点', 'add', o, pat), { bind: rebind });

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Gate 1 shared by scripts/g2-final-gates.sh and scripts/g3-final-gates.sh:
-# stripped static linux build for amd64 and arm64 (the IPK flags), each
+# stripped static linux build for amd64 and arm64 (the release flags), each
 # checked against scripts/size-limits.conf (hard limit fails, warning line
 # warns), statically linked and CGO_ENABLED=0.
 #   size-gate.sh <out-dir> [version]

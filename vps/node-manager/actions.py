@@ -34,7 +34,14 @@ def act_add(st, o, vps_id):
     n["port"] = port_number(o.get("port", st["front_port"]))
     if n["name"] in discovered_nodes():
         die("a node with this name exists")
-    if p == "vless-reality":
+    if p == "naive":
+        n.update(backend=o.get("backend", "sing-box"), sni=o.get("sni", ""),
+                 transport=o.get("transport", "https"), uot_version=o.get("uot_version", "off"))
+        if "site" in o or n["backend"] != "sing-box":
+            n["site"] = o.get("site", "static")
+        if "artifact" in o:
+            n["artifact"] = o["artifact"]
+    elif p == "vless-reality":
         n["sni"] = o.get("sni", "")
         n["dest"] = o.get("dest") or (n["sni"] + ":443")
     elif p in ("vless-ws-tls", "vmess-ws"):
@@ -44,7 +51,7 @@ def act_add(st, o, vps_id):
     elif p in ("anytls", "hysteria2"):
         n.update({k: o[k] for k in ("sni", "host") if o.get(k)})
     check_node(st, n)
-    if not host and p in TLS_SHARED and n["port"] == st["front_port"]:
+    if shares_front(st, n):
         n["private_port"] = free_private(st)
     n["creds"] = new_creds(n)
     if p == "anytls" and not n.get("sni") and not n.get("host"):
@@ -67,7 +74,7 @@ def act_add(st, o, vps_id):
         export_check(st, n)
         edit_files(n)
         if host:
-            n["unit_version"] = VERSIONS[ENGINE[p]]
+            n["unit_version"] = node_version(n)
         tx["new"] = n
         save_state(st)
         st["nodes"].append(n)
@@ -76,6 +83,8 @@ def act_add(st, o, vps_id):
                 run(["docker", "logs", "--tail", "3", container(n)])
             die("node %s did not start (port check failed)" % n["name"], 6)
         update_front(st)
+        verify_naive(n)
+        stage_firewall(st, n, before)
         commit_change(st, vps_id, before)
     node_started(n)
 
@@ -91,6 +100,8 @@ def act_edit(st, o, vps_id):
         n = find(st, name)
         if not n:
             die("no such node", 3)
+    if n["proto"] == "naive" and ("dest" in o or not was_running(n)):
+        die("invalid edit or inactive Naive node", 4)
     before = ports_in_use(st)
     m = json.loads(json.dumps(n))
     if "port" in o:
@@ -104,14 +115,21 @@ def act_edit(st, o, vps_id):
         if m.get("cert") in ("self", "own_copy"):
             m.pop("pin", None)
             m["cert"] = ""
-    if not is_host(m) and m["proto"] in TLS_SHARED and m["port"] == st["front_port"]:
+    if shares_front(st, m):
         m.setdefault("private_port", free_private(st))
     else:
         m.pop("private_port", None)
         m.pop("sni_route", None)
+    policy = "unless-stopped"
+    if n["proto"] == "naive":
+        check_managed(n)
+        if not is_host(n):
+            policy = restart_policy(container(n))
+            if not policy:
+                die("cannot verify restart policy", 4)
     files = edit_files(edit_target(st, name), snapshot=True)
     front = bool(n.get("sni_route") or m.get("private_port"))
-    with changing(st, vps_id, "edit", edit=name, front=front, files=files, digest=edit_digest(name, files)):
+    with changing(st, vps_id, "edit", edit=name, front=front, files=files, digest=edit_digest(name, files), policy=policy):
         candidate = dict(st, nodes=[m if x is n else x for x in st["nodes"]])
         write_config(candidate, m)
         if m.get("private_port"):
@@ -120,10 +138,12 @@ def act_edit(st, o, vps_id):
         edit_files(m)
         st["owner_change"]["restart"] = True
         save_state(st)  # still describes the original node
-        if not start_node(m) or not healthy(candidate, m):
+        if not start_node(m, policy=policy, enable=m["proto"] != "naive") or not healthy(candidate, m):
             die("node %s did not start with the new settings" % name, 6)
         if front:
             front_ready(candidate)
+        verify_naive(m)
+        stage_firewall(st, m, before)
         st["nodes"] = candidate["nodes"]
         commit_change(st, vps_id, before)
     node_started(m)

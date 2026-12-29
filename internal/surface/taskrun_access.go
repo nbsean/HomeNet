@@ -3,6 +3,7 @@ package surface
 
 import (
 	"context"
+	"github.com/nbsean/HomeNet/internal/pkgmgr"
 	"io"
 	"os"
 	"runtime/debug"
@@ -42,9 +43,7 @@ func (h *accessWorker) stage(name string) {
 // Only transport failures qualify for one retry. Never retry an HTTP,
 // certificate, file size, local I/O or digest error using another route.
 func (h *accessWorker) download(pkg accessPackage, path string) string {
-	assetVersion := strings.Replace(pkg.version, "~rc", "-rc.", 1)
-	file := "homenet-access_" + assetVersion + "_" + pkg.arch + ".ipk"
-	url := "https://github.com/nbsean/HomeNet/releases/download/v" + strings.TrimSuffix(assetVersion, "-1") + "/" + file
+	url := "https://github.com/nbsean/HomeNet/releases/download/v" + pkg.release + "/" + pkg.file
 	fetch := func(route []string, auth []byte) int {
 		ctx, stop := context.WithTimeout(h.ctx, 25*time.Second)
 		defer stop()
@@ -113,7 +112,9 @@ func (h *accessWorker) install(pkg accessPackage) string {
 	if reason := h.resources(pkg); reason != "" {
 		return reason
 	}
-	if _, ok := h.command("opkg", "--noaction", "install", path); !ok {
+	driver := h.driver()
+	keys := pkgmgr.Keys(h.etc)
+	if driver == nil || !driver.Preflight(path, keys, h.command) {
 		return "preflight"
 	}
 	unlock, err := intent.Lock(h.etc)
@@ -142,7 +143,8 @@ func (h *accessWorker) install(pkg accessPackage) string {
 		return "space"
 	}
 	h.stage("install")
-	_, _, rc, e := h.run.Run(context.Background(), "opkg", []string{"install", path}, nil)
+	bin, args := driver.Command(path, keys)
+	_, _, rc, e := h.run.Run(context.Background(), bin, args, nil)
 	if e != nil || rc != 0 {
 		return "package"
 	}

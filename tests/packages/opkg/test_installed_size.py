@@ -16,7 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = str(Path(__file__).resolve().parents[3])
 ACCESS = "packaging/homenet-access/build-ipk.sh"
 WEB = ("homenet-web/build-ipk.sh", "luci-app-homenet/build-ipk.sh")
 SCRIPTS = ("packaging/homenet/build-ipk.sh", ACCESS, *WEB)
@@ -36,13 +36,10 @@ def _member(tar: tarfile.TarFile, name: str) -> bytes:
 class TestInstalledSize(unittest.TestCase):
     def test_scripts_follow_ipkg_build(self) -> None:
         for rel in SCRIPTS:
-            with self.subTest(script=rel):
-                s = Path(ROOT, rel).read_text(encoding="utf-8")
-                self.assertNotIn("du -s", s)
-                data = s.find('pack "$work_dir/data.tar.gz"')
-                size = s.find('installed_size=$(gzip -dc "$work_dir/data.tar.gz" | wc -c')
-                control = s.find('pack "$work_dir/control.tar.gz"')
-                self.assertTrue(0 <= data < size < control, "data.tar.gz, then its size, then control.tar.gz")
+            self.assertIn("packaging/opkg/build.sh", Path(ROOT, rel).read_text())
+        src = Path(ROOT, "scripts/packages/opkg/release.py").read_text()
+        self.assertIn('["gzip", "-n", "-9", "-c"]', src)
+        self.assertNotIn("du -s", src)
 
     def test_embedded_acl_matches_lf_contract(self) -> None:
         attrs = Path(ROOT, ".gitattributes").read_text(encoding="utf-8").splitlines()

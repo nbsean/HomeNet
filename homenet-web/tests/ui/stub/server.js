@@ -24,7 +24,7 @@ const NOW = '2026-01-01T00:00:00Z';
 const GEN = 'g4-20260101T000000Z-0000000a';
 const SUB = 'airports'; // intent.json data-layer key
 const CAPS = { acme: true, ca_fingerprint: true, ca_fingerprint_protocols: ['anytls', 'vless-ws-tls'], network_preset: true,
-  probe_scope: true, smart_toggle: true, web_config: true, adopt: true, rule_sets: true, data_refresh: true, smart_lightgbm: true, rule_sets_inline: true, via_auto: true, service_routes: true, fast_recovery:true, dns_evidence:true, dns_aaaa:true,recovery_traffic:true,service_trace:true, rule_switches:true,media_exits:true,path_groups:true,business_rules:true, layered_rules:true, network_review:true, rule_inspection: true, inbound_quick: true, tailscale_exit: true, public_tasks: true, access_status: true, sub_update: true, vps_discover: true, vps_nodes: true, vps_protocols: ['hysteria2', 'vless-reality', 'vless-ws-tls'] };
+  probe_scope: true, smart_toggle: true, web_config: true, adopt: true, rule_sets: true, data_refresh: true, smart_lightgbm: true, rule_sets_inline: true, via_auto: true, service_routes: true, fast_recovery:true, dns_evidence:true, dns_aaaa:true,recovery_traffic:true,service_trace:true, rule_switches:true,media_exits:true,path_groups:true,business_rules:true, layered_rules:true, network_review:true, rule_inspection: true, inbound_quick: true, tailscale_exit: true, public_tasks: true, access_status: true, sub_update: true, vps_discover: true, vps_nodes: true, naive_outbound:true, vps_protocols: ['hysteria2', 'vless-reality', 'vless-ws-tls','naive'] };
 // intent_get enums: the backend's closed value tables (subset used by the console forms)
 const ENUMS = { find_process_mode: ['off', 'strict', 'always'], geodata_loader: ['memconservative', 'standard'],
   rule_profile: ['standard', 'no_adblock', 'minimal'], listener_modes: ['local', 'public'],
@@ -240,7 +240,10 @@ const FPATH = { key: 'path', type: 'path', required: true, label: L2('路径', '
 const STUB_FORMS = {
   methods: [
     { id: 'docker', label: L2('Docker（推荐）', 'Docker (recommended)'), note: L2('每个节点一个容器；TLS 节点可共用端口；自动放行防火墙；可一键升级内核。', 'One container per node; TLS nodes can share a port; firewall opened automatically; one-click core upgrade.'),
-      protocols: [{ id: 'vless-reality', label: L2('VLESS-Reality', 'VLESS-Reality'), fields: [FN, FR, FP, FS] }, { id: 'vmess-ws', label: L2('VMess（WS）', 'VMess (WS)'), fields: [FN, FR, FPR, FPATH] }] },
+      protocols: [{ id: 'vless-reality', label: L2('VLESS-Reality', 'VLESS-Reality'), fields: [FN, FR, FP, FS] }, { id: 'vmess-ws', label: L2('VMess（WS）', 'VMess (WS)'), fields: [FN, FR, FPR, FPATH] },
+        { id:'naive',label:L2('Naive','Naive'),fields:[FN,FR,FP,{...FS,label:L2('SNI','SNI')},
+          ...Object.entries({backend:['sing-box','caddy','custom'],transport:['https','quic'],uot_version:['off','1','2'],site:['static','local']}).map(([key,options])=>({key,type:'enum',label:L2(key,key),options})),
+          {...FN,key:'artifact',required:false}]}] },
     { id: 'host', label: L2('宿主机', 'Host'), note: L2('直接安装在系统里，不需要 Docker；每个节点单独端口；升级需重新部署。', 'Installed on the system, no Docker needed; one port per node; upgrade by redeploying.'),
       protocols: [{ id: 'hysteria2', label: L2('Hysteria2', 'Hysteria2'), fields: [FN, FR, FPR] }] }
   ],

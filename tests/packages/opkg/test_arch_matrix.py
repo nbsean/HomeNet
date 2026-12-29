@@ -13,7 +13,9 @@ import os
 import re
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from scripts.packages.catalog import matrix, BACKENDS
+from pathlib import Path
+ROOT = str(Path(__file__).resolve().parents[3])
 WANT = ["aarch64_cortex-a53", "aarch64_cortex-a53_neon-vfpv4", "aarch64_generic", "x86_64"]
 
 
@@ -23,20 +25,18 @@ def read(p):
 
 
 class TestIpkArchMatrix(unittest.TestCase):
-    def test_ci_build_and_repro_loops(self):
-        wf = read(".github/workflows/validate-go.yml")
-        loops = re.findall(r"for pair in ([^;]+); do", wf)
-        self.assertEqual(len(loops), 2, loops)
-        for loop in loops:
-            self.assertEqual(sorted(p.split(":")[1] for p in loop.split()), WANT, loop)
-
-    def test_g3_gate(self):
-        g3 = read("scripts/g3-final-gates.sh")
-        self.assertEqual(sorted(re.findall(r"^build_and_check (\S+) ", g3, re.M)), WANT)
+    def test_backend_matrix(self):
+        self.assertIn("opkg", BACKENDS)
+        for pkg in ("homenet", "homenet-access"):
+            actual = sorted(a.arch for a in matrix() if a.backend == "opkg" and a.package == pkg)
+            self.assertEqual(actual, WANT)
+        for pkg in ("homenet-web", "luci-app-homenet"):
+            actual = [a.arch for a in matrix() if a.backend == "opkg" and a.package == pkg]
+            self.assertEqual(actual, ["all"])
 
     def test_readmes(self):
         for f in ("README.md", "README.en.md"):
-            line = [l for l in read(f).splitlines() if l.startswith("| 架构") or l.startswith("| Architectures")][0]
+            line, = [l for l in read(f).splitlines() if "(`opkg`)" in l]
             self.assertEqual(sorted(set(re.findall(r"`(aarch64[\w-]*|x86_64)`", line))), WANT, f)
 
     def test_planted_missing_arch_is_detected(self):

@@ -243,11 +243,20 @@ func probeOutbounds(ctx context.Context, probe CoreProbe, features []string) map
 // probed once with `-t`; the result feeds the compiler core gate.
 func CompileEnvProbe(ctx context.Context, run platform.Runner, probe CoreProbe, md compiler.Mode, coreBin string, coreOK bool, warn func(string)) (compiler.Env, error) {
 	env := compiler.Env{CoreChecked: coreOK}
+	var flavor string
+	profiles := compiler.NaiveProfiles(md)
+	if p, ok := probe.(*featureProbe); coreOK && ok && len(profiles) > 0 && !p.memory() {
+		env.Naive = map[string]string{profiles[0]: "memory"}
+		return env, nil
+	}
 	if coreOK {
 		if p, ok := probe.(*featureProbe); ok && p.bin == coreBin && p.dir != "" {
-			env.Core, env.CoreSmart = p.version(ctx, run)
+			env.Core, env.CoreSmart, flavor = p.versionInfo(ctx, run)
 		} else {
-			env.Core, env.CoreSmart = coreVersionSmart(ctx, run, coreBin)
+			env.Core, env.CoreSmart, flavor = coreVersionDetails(ctx, run, coreBin)
+		}
+		if len(profiles) > 0 && env.CoreSmart != "" {
+			env.Naive = probeNaive(ctx, probe, env.Core, flavor, profiles)
 		}
 		// read-only, and only when the Smart guard can fire (non-Smart core,
 		// intent leaves smart_core to the router settings)

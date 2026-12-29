@@ -34,7 +34,7 @@ async function capture() {
     browser = await chromium.launch({ args: ['--disable-gpu', '--disable-skia-runtime-opts', '--force-color-profile=srgb'] });
     if (browser.version() !== expected) throw Error('Chromium runtime '+browser.version()+', expected '+expected);
     if (process.argv[2] === '--check-runtime') return;
-    const version = fs.readFileSync('/repo/VERSION', 'utf8').trim().replace('-rc.', '~rc') + '-1';
+    const version = fs.readFileSync('/repo/VERSION', 'utf8').trim().replace('-rc.', '_rc') + '-r1';
     stub = spawn(process.execPath, ['/repo/homenet-web/tests/ui/stub/server.js'], {
       env: { ...process.env, QA_PACKAGE_VERSION: version }, stdio: 'inherit'
     });

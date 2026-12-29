@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """homenet-web package contract.
 
-Pins the IPK layout (paths, modes, deps, conffiles, reproducibility), the
-Makefile <-> build-ipk.sh parity, the init-script guarantees (no -a / -X,
+Pins the package layout (paths, modes, deps, conffiles, reproducibility), the
+Makefile <-> the common staging helper parity, the init-script guarantees (no -a / -X,
 no wildcard bind, procd respawn, reload trigger), the ACL split and the UCI /
 port rules against contracts/ (the only path read outside the package), the
 shipped SPA hygiene
@@ -44,7 +44,10 @@ def _contracts_dir() -> str:
 CONTRACTS = _contracts_dir()
 WWW = os.path.join(PKG, "www")
 ROOT = os.path.join(PKG, "root")
-BUILD = os.path.join(PKG, "build-ipk.sh")
+import sys
+sys.path.insert(0, os.path.dirname(PKG))
+from packaging.common import files
+BUILD = files.__file__
 MAKEFILE = os.path.join(PKG, "Makefile")
 INIT = os.path.join(ROOT, "etc", "init.d", "homenet-web")
 HOTPLUG = os.path.join(ROOT, "etc", "hotplug.d", "iface", "90-homenet-web")
@@ -62,7 +65,7 @@ EXPECTED_PAYLOAD = {
     "usr/share/doc/homenet-web/NOTICE.md": "0644",
     **{"usr/share/homenet/www/" + f: "0644" for f in SPA_FILES},
 }
-# Source files include comments. test_strip_www.py and build-ipk.sh
+# Source files include comments. test_strip_www.py and the common staging helper
 # independently enforce the smaller limit on the stripped payload.
 SIZE_TARGET = 400 * 1024
 SIZE_CAP = 480 * 1024
@@ -119,14 +122,10 @@ def _gnu_tar() -> bool:
 
 
 def _manifest() -> dict[str, tuple[str, str]]:
-    text = _read(BUILD)
-    m = re.search(r'^MANIFEST="\n(.*?)^"', text, re.S | re.M)
-    assert m, "MANIFEST block missing"
     out = {}
-    for line in m.group(1).splitlines():
-        if line.strip():
-            mode, dst, src = line.split()
-            out[dst] = (mode, src)
+    for line in files.catalog.spec("homenet-web")["files"]:
+        mode, dst, src = line.split()
+        out[dst] = mode, src.removeprefix("homenet-web/")
     return out
 
 
@@ -141,15 +140,15 @@ class TestHomenetWebPackage(unittest.TestCase):
     def test_makefile_contract(self) -> None:
         mk = _read(MAKEFILE)
         self.assertIn("PKG_NAME:=homenet-web", mk)
-        self.assertIn("PKG_VERSION:=1.0.0~rc3", mk)
-        self.assertIn("PKG_RELEASE:=1", mk)
+        self.assertIn("PKG_VERSION:=$(word 1,$(HN_VERSION))", mk)
+        self.assertIn("PKG_RELEASE:=$(word 2,$(HN_VERSION))", mk)
         self.assertIn("PKG_LICENSE:=GPL-3.0-or-later", mk)
         self.assertIn("DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +homenet", mk)
-        self.assertIn("EXTRA_DEPENDS:=homenet (>= $(if $(findstring ~rc,$(PKG_VERSION)),$(PKG_VERSION),$(firstword $(subst ., ,$(PKG_VERSION))).0.0))", mk)
+        self.assertIn("EXTRA_DEPENDS:=homenet (>= $(HN_CORE_MIN))", mk)
         self.assertIn("PKGARCH:=all", mk)
         self.assertRegex(mk, r"define Package/homenet-web/conffiles\n/etc/config/homenet_web\nendef")
         installed = set(re.findall(r"\$\(INSTALL_(?:BIN|DATA|CONF)\) \S+ \$\(1\)/(\S+)\n", mk))
-        self.assertEqual(installed, set(EXPECTED_PAYLOAD), "Makefile install list differs from build-ipk.sh")
+        self.assertEqual(installed, set(EXPECTED_PAYLOAD), "Makefile install list differs from the common staging helper")
         self.assertIn("$(INSTALL_BIN) ./root/etc/init.d/homenet-web", mk)
         self.assertIn("$(INSTALL_CONF) ./root/etc/config/homenet_web", mk)
         for f in SPA_FILES:  # js / css installed from the stripped PKG_BUILD_DIR copy
@@ -157,16 +156,16 @@ class TestHomenetWebPackage(unittest.TestCase):
             self.assertIn(src + f + " $(1)/usr/share/homenet/www/" + f, mk)
 
     def test_maintainer_scripts_identical(self) -> None:
-        mk, sh = _read(MAKEFILE), _read(BUILD)
+        mk = _read(MAKEFILE)
+        scripts = files.hooks("homenet-web")
         for name in ("postinst", "prerm"):
             m = re.search(r"define Package/homenet-web/%s\n(.*?)\nendef" % name, mk, re.S)
-            s = re.search(r'cat > "\$ctrl_dir/%s" <<\'EOF\'\n(.*?)\nEOF' % name, sh, re.S)
-            self.assertTrue(m and s, name)
-            self.assertEqual(m.group(1).replace("$$", "$"), s.group(1), name)
-        self.assertIn("/etc/init.d/rpcd reload", sh)
+            self.assertIsNotNone(m)
+            self.assertEqual(m.group(1).replace("$$", "$") + "\n", scripts[name].decode())
+        self.assertIn(b"/etc/init.d/rpcd reload", scripts["postinst"])
 
     def test_package_hooks_follow_service_state(self) -> None:
-        build = _read(BUILD)
+        build = files.hooks("homenet-web")
         for hook, present, failed, expected, code in (
             ("postinst", False, "", "reload enable status start", 0),
             ("postinst", True, "", "reload enable status restart", 0),
@@ -177,8 +176,7 @@ class TestHomenetWebPackage(unittest.TestCase):
             ("prerm", True, "stop", "status stop", 7),
         ):
             with self.subTest(hook=hook, present=present, failed=failed):
-                start = build.index('cat > "$ctrl_dir/%s" <<\'EOF\'\n' % hook)
-                body = build[start:].split("\n", 1)[1].split("\nEOF", 1)[0]
+                body = build[hook].decode()
                 # Run the shipped hook with init commands recording actions on stderr.
                 body = body.replace("/etc/init.d/homenet-web", "service_cmd").replace("/etc/init.d/rpcd", "service_cmd")
                 stub = """service_cmd() {
@@ -444,68 +442,6 @@ class TestHomenetWebPackage(unittest.TestCase):
         proc = subprocess.run([node, "--test", *(os.path.join(TEST_DIR, f) for f in suites)],
                               capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(proc.returncode, 0, proc.stdout[-3000:] + proc.stderr[-2000:])
-
-    # ---------------------------------------------------------------- IPK build
-    def test_ipk_build(self) -> None:
-        sh = _sh()
-        if not sh or not _gnu_tar() or not shutil.which("gzip"):
-            self.skipTest("POSIX sh, GNU tar and gzip are required for the IPK build check")
-        env = dict(os.environ, SOURCE_DATE_EPOCH="1767225600")
-        with tempfile.TemporaryDirectory() as base:
-            digests = []
-            for sub in ("a", "b"):
-                out = os.path.join(base, sub)
-                proc = subprocess.run([sh, BUILD, out], capture_output=True, text=True, timeout=120, env=env)
-                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-                ipk = os.path.join(out, "homenet-web_1.0.0-rc.3-1_all.ipk")
-                with open(ipk, "rb") as payload:
-                    digests.append(payload.read())
-            self.assertEqual(digests[0], digests[1], "IPK build is not reproducible")
-            with tarfile.open(fileobj=io.BytesIO(digests[0]), mode="r:gz") as outer:
-                names = sorted(n[2:] if n.startswith("./") else n for n in outer.getnames())
-                self.assertEqual(names, ["control.tar.gz", "data.tar.gz", "debian-binary"])
-                control_bytes = outer.extractfile("./control.tar.gz").read()
-                data_bytes = outer.extractfile("./data.tar.gz").read()
-            with tarfile.open(fileobj=io.BytesIO(control_bytes), mode="r:gz") as control:
-                ctl = control.extractfile("./control").read().decode()
-                conff = control.extractfile("./conffiles").read().decode()
-                self.assertEqual(control.getmember("./postinst").mode & 0o777, 0o755)
-                self.assertEqual(control.getmember("./prerm").mode & 0o777, 0o755)
-            self.assertIn("Package: homenet-web\n", ctl)
-            pin = "Version: 1.0.0~rc3-1"
-            self.assertEqual([line for line in ctl.splitlines() if line.startswith("Version:")], [pin])
-            version = pin.removeprefix("Version: ").rsplit("-", 1)[0]
-            core_min = version if "~rc" in version else version.split(".", 1)[0] + ".0.0"
-            self.assertEqual([line for line in ctl.splitlines() if line.startswith("Depends:")],
-                             [f"Depends: uhttpd, uhttpd-mod-ubus, rpcd, homenet (>= {core_min})"])
-            self.assertIn("Architecture: all\n", ctl)
-            self.assertIn("License: GPL-3.0-or-later\n", ctl)
-            self.assertEqual(conff, "/etc/config/homenet_web\n")
-            payload = {}
-            with tarfile.open(fileobj=io.BytesIO(data_bytes), mode="r:gz") as data:
-                for m in data.getmembers():
-                    rel = m.name[2:] if m.name.startswith("./") else m.name
-                    self.assertEqual((m.uid, m.gid), (0, 0), rel)
-                    if m.isfile():
-                        payload[rel] = format(m.mode & 0o777, "04o")
-                        body = data.extractfile(m).read()
-                        if rel == "usr/share/doc/homenet-web/NOTICE.md":
-                            self.assertEqual(body, _read(os.path.join(PKG, "assets", "NOTICE.md")).encode())
-                            self.assertIn(b"MIT License", body)
-                        if rel.startswith("usr/share/homenet/www/"):
-                            src = os.path.join(WWW, os.path.basename(rel))
-                            if rel.endswith((".js", ".css")):  # shipped = strip-www.awk output
-                                want = subprocess.run(["awk", "-v", "mode=" + rel.rsplit(".", 1)[1], "-v", "rel=www/" + os.path.basename(rel),
-                                                       "-f", os.path.join(PKG, "strip-www.awk"), src], capture_output=True, check=True).stdout
-                            else:
-                                with open(src, "rb") as source:
-                                    want = source.read()
-                            self.assertEqual(body, want, rel)
-                            self.assertNotRegex(body, rb"(?i)createMockTransport|mock=1|hn-mock")
-                    else:
-                        self.assertTrue(m.isdir(), rel)
-            self.assertEqual(payload, EXPECTED_PAYLOAD)
-
 
 if __name__ == "__main__":
     unittest.main()

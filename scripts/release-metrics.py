@@ -5,20 +5,21 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
+import sys
 import json
 import os
 from pathlib import Path
 import re
 import statistics
 import subprocess
-import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", re.ASCII)
 TASKS = ("sync", "list", "audit_v4")
-ARCHES = ("aarch64_generic", "aarch64_cortex-a53", "aarch64_cortex-a53_neon-vfpv4", "x86_64")
+sys.path.insert(0, str(ROOT))
+from scripts.packages import catalog
+from scripts.size_limits import package_limits, limits
 
 
 def check(ok, why):
@@ -36,43 +37,41 @@ def stable(version, tags):
     return "v" + max(candidates, key=key) if candidates else ""
 
 
-def read_build(folder, exe):
+def read_build(folder, exe, version=catalog.VERSION):
     # This runs after the full package and license audit, never on downloads.
-    version, = [p.name.split("_")[1].removesuffix("-1") for p in folder.glob("homenet-web_*-1_all.ipk")]
-    base, sep, rc = version.partition("-rc.")
-    check(VERSION.fullmatch(base) and (not sep or re.fullmatch("[1-9][0-9]*", rc)), "invalid package version")
     hashes = {}
     for line in (folder / "sha256sums").read_text().splitlines():
         digest, name = line.split("  ")
         check(name not in hashes, "duplicate manifest entry")
         hashes[name] = digest
     sizes = {}
-    for pkg, arches in (("homenet", ARCHES), ("homenet-access", ARCHES),
-                        ("homenet-web", ("all",)), ("luci-app-homenet", ("all",))):
-        for arch in arches:
-            name = f"{pkg}_{version}-1_{arch}.ipk"
-            path = folder / name
-            check(not path.is_symlink() and 0 < path.stat().st_size <= 16 << 20, "invalid package")
-            raw = path.read_bytes()
-            check(hashlib.sha256(raw).hexdigest() == hashes.get(name), "package checksum mismatch")
-            sizes[f"{pkg} {arch} IPK"] = len(raw)
-            if arch in ("aarch64_cortex-a53", "aarch64_cortex-a53_neon-vfpv4") or pkg == "luci-app-homenet":
-                continue
-            with tarfile.open(fileobj=io.BytesIO(raw)) as outer:
-                blob = outer.extractfile("./data.tar.gz").read()
-            with tarfile.open(fileobj=io.BytesIO(blob)) as data:
-                if pkg == "homenet-web":
-                    size = sum(x.size for x in data if x.isfile() and x.name.startswith("./usr/share/homenet/www/"))
-                    check(size > 0, "missing web assets")
-                    sizes["Web www"] = size
-                else:
-                    entry = data.getmember("./usr/bin/" + pkg)
-                    check(entry.isfile() and 0 < entry.size <= 16 << 20, "bad binary")
-                    sizes[f"{pkg} {'arm64' if arch == ARCHES[0] else arch}"] = entry.size
-                    if pkg == "homenet" and arch == "x86_64":
-                        exe.write_bytes(data.extractfile(entry).read())
-                        exe.chmod(0o700)
+    for asset in catalog.matrix(version):
+        pkg, arch, name = asset.package, asset.arch, asset.filename
+        path = folder / name
+        check(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= 16 << 20, "invalid package")
+        raw = path.read_bytes()
+        check(hashlib.sha256(raw).hexdigest() == hashes.get(name), "package checksum mismatch")
+        sizes[f"{pkg} {arch} {catalog.backend(asset.backend).FORMAT}"] = len(raw)
+        if arch not in ("x86_64", "aarch64_generic") and pkg != "homenet-web":
+            continue
+        files = asset.handler.inspect(asset, path)[0]
+        if pkg == "homenet-web":
+            size = sum(len(v) for k, (_, _, v) in files.items() if k.startswith("usr/share/homenet/www/"))
+            check(size > 0, "missing web assets")
+            sizes["Web www"] = size
+        else:
+            binary = files["usr/bin/" + pkg][2]
+            sizes[f"{pkg} {'arm64' if arch == 'aarch64_generic' else arch}"] = len(binary)
+            if pkg == "homenet" and arch == "x86_64":
+                exe.write_bytes(binary)
+                exe.chmod(0o700)
     return {"version": version, "bytes": sizes}
+
+
+def package_budget(name):
+    if name.startswith("homenet ") and len(name.split()) == 3:
+        return "HOMENET_" + name.split()[-1] + "_MAX"
+    return ""
 
 
 def stats(data):
@@ -97,13 +96,13 @@ def markdown(report, caps):
     lines = [f"## 发布对照 · {prev} → v{current['version']}", "",
              "| 项目 | 上版 B | 本版 B | 变化 B | 硬上限余量 B |", "|---|---:|---:|---:|---:|"]
     for k, n in current["bytes"].items():
-        prior = old["bytes"][k] if old else None
+        prior = old["bytes"].get(k) if old else None
         cap = ("WWW_SHIPPED_CAP" if k == "Web www" else
-               "HOMENET_IPK_MAX" if k.startswith("homenet ") and k.endswith("IPK") else
+               package_budget(k) if package_budget(k) else
                "GO_BIN_HARD" if k in ("homenet arm64", "homenet x86_64") else "")
         slack = f"{caps[cap]-n:,}" if cap else "—"
-        diff = f"{n-prior:+,}" if old else "—"
-        lines.append(f"| {k} | {prior if old else '—'} | {n} | {diff} | {slack} |")
+        diff = f"{n-prior:+,}" if prior is not None else "—"
+        lines.append(f"| {k} | {prior if prior is not None else '—'} | {n} | {diff} | {slack} |")
     # Use the verified previous build when available. Keep an offline
     # fallback for the first release and size-gate.sh without tag history.
     for key, value in current["bytes"].items():
@@ -113,8 +112,8 @@ def markdown(report, caps):
             budget = "GO_BIN_HARD"
         elif key == "Web www":
             budget = "WWW_SHIPPED_CAP"
-        elif key.startswith("homenet ") and key.endswith("IPK"):
-            budget = "HOMENET_IPK_MAX"
+        elif package_budget(key):
+            budget = package_budget(key)
         else:
             continue
         if caps[budget] - value < caps["WARN_FREE_BYTES"]:
@@ -167,6 +166,7 @@ def main():
     p.add_argument("--base-tag", action="store_true")
     p.add_argument("--current", type=Path)
     p.add_argument("--previous", type=Path)
+    p.add_argument("--previous-tag")
     p.add_argument("--output", type=Path)
     args = p.parse_args()
     version = (ROOT / "VERSION").read_text().strip()
@@ -180,16 +180,17 @@ def main():
         builds = {"current": read_build(args.current, work / "current")}
         check(builds["current"]["version"] == version, "wrong package version")
         if args.previous:
-            builds["previous"] = read_build(args.previous, work / "previous")
-            base = "v" + builds["previous"]["version"]
-            check(stable(version, [base]) == base, "invalid comparison version")
+            base = args.previous_tag or base_tag(version)
+            check(base and stable(version, [base]) == base, "invalid comparison version")
+            builds["previous"] = read_build(args.previous, work / "previous", base[1:])
         subprocess.run(["go", "test", "-count=1", "-run", "^TestReleaseSample$", "./internal/compiler"],
                        cwd=ROOT, env=dict(os.environ, HOMENET_RELEASE_BENCH=tmp, CGO_ENABLED="0",
                                           GOTOOLCHAIN="local", GOPROXY="off", GOFLAGS="-mod=readonly"),
                        check=True, timeout=180)
         result = summarize(builds, json.loads((work / "samples.json").read_bytes()))
-    from size_limits import limits
     caps = limits()
+    for name in catalog.BACKENDS:
+        caps["HOMENET_" + catalog.backend(name).FORMAT + "_MAX"] = package_limits(name)
     summary = markdown(result, caps)
     args.output.mkdir(parents=True, exist_ok=True)
     save(args.output / "metrics.json", json.dumps(result, indent=2, sort_keys=True) + "\n")

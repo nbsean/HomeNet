@@ -1,0 +1,27 @@
+{
+  "go": "1.27.4",
+  "builder": "golang@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+  "entry_generator": {
+    "module": "github.com/caddyserver/xcaddy",
+    "version": "v0.4.7",
+    "commit": "e0e8f68a0f4bef11bfd04c4fb3091052ad36132f"
+  },
+  "server": {
+    "module": "github.com/caddyserver/caddy/v2",
+    "version": "v2.11.9",
+    "commit": "0d98caea58f794f88e709b1bef2880996a471bca"
+  },
+  "plugin": {
+    "module": "github.com/klzgrad/forwardproxy",
+    "version": "v0.0.0-20261022172731-e747854e7874",
+    "commit": "e747854e78743dba85c039b38ed185fb11d93667"
+  },
+  "placeholder": "github.com/caddyserver/forwardproxy@v0.0.0-20260321230143-0aab84dad4fc",
+  "patches": [],
+  "sha256": {
+    "caddy-linux-amd64": "fcb050ee60dc4711afec6d9f12706da3a391b241b7ca5b6437f4919cc8bda15e",
+    "caddy-linux-arm64": "7066217303dd2b67f940e0ddc658d99fd50fb85048dce0f92b9e9df92f1b713b",
+    "naive-check-linux-amd64": "d326f66eb6323d0ffbdd399eb012be2ae9e1cae76c80789111af92cb12d3cea2",
+    "naive-check-linux-arm64": "445d2a9d7e4588eaace2badf5db9e1a98083ea9acb6570e4866913907088bef0"
+  }
+}

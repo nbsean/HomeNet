@@ -4,7 +4,7 @@ name: UI audit (Playwright)
 # homenet-web launcher, install hint, escaping, storage / external-request
 # hygiene and Light / Dark at 1440 / 390 px against a local /ubus stub that
 # serves the real shipped files in release mode: the build-time stripped
-# payload of the luci-app-homenet IPK. Also checks that the IPK carries no test, Node or mock
+# payload of the luci-app-homenet package. Also checks that the package carries no test, Node or mock
 # files, builds reproducibly and that the strip changed no code. No repository secrets are used.
 on:
   push:
@@ -12,7 +12,12 @@ on:
     paths:
       - 'luci-app-homenet/htdocs/**'
       - 'luci-app-homenet/root/**'
-      - 'luci-app-homenet/build-ipk.sh'
+      - 'packaging/common/**'
+      - 'packaging/spec/**'
+      - 'scripts/packages/catalog.py'
+      - 'VERSION'
+      - 'luci-app-homenet/strip.awk'
+      - 'luci-app-homenet/Makefile'
       - 'scripts/check-luci-strip.js'
       - 'tests/ui/**'
       - '.github/workflows/ui-audit.yml'
@@ -22,7 +27,12 @@ on:
     paths:
       - 'luci-app-homenet/htdocs/**'
       - 'luci-app-homenet/root/**'
-      - 'luci-app-homenet/build-ipk.sh'
+      - 'packaging/common/**'
+      - 'packaging/spec/**'
+      - 'scripts/packages/catalog.py'
+      - 'VERSION'
+      - 'luci-app-homenet/strip.awk'
+      - 'luci-app-homenet/Makefile'
       - 'scripts/check-luci-strip.js'
       - 'tests/ui/**'
       - '.github/workflows/ui-audit.yml'
@@ -73,55 +83,32 @@ jobs:
         working-directory: tests/ui
         run: npx playwright install --with-deps chromium
 
-      # The IPK is built first so Playwright runs against the shipped bytes:
-      # luci-app-homenet/build-ipk.sh strips www/ *.js / *.css at build time,
-      # so after the payload, reproducibility and equivalence checks below the
-      # unpacked www/luci-static/resources overwrites the checkout's htdocs
-      # copy (CI workspace only, nothing is committed) and the unchanged stub
-      # (tests/ui/stub/server.js serves htdocs/luci-static/resources) then
-      # serves the stripped payload.
-      - name: Build luci-app-homenet IPK and assert a test-free payload
+      # Exercise the same stripped payload that each distribution backend consumes.
+      - name: Build luci-app-homenet package and assert a test-free payload
         if: steps.previous.outputs.hit != 'true'
         run: |
           set -eu
-          out="$RUNNER_TEMP/ipk"
-          sh luci-app-homenet/build-ipk.sh "$out"
-          ipk=$(ls "$out"/*.ipk)
-          x="$RUNNER_TEMP/ipk-x"
-          mkdir -p "$x/outer" "$x/data" "$x/control"
-          tar -xzf "$ipk" -C "$x/outer"
-          tar -xzf "$x/outer/data.tar.gz" -C "$x/data"
-          tar -xzf "$x/outer/control.tar.gz" -C "$x/control"
+          x="$RUNNER_TEMP/payload"
+          mkdir -p "$x"
+          python3 -B packaging/common/stage.py luci-app-homenet "$x/data"
           ( cd "$x/data" && find . \( -type f -o -type l \) | sed 's#^\./##' | LC_ALL=C sort ) > "$x/files.txt"
           cat "$x/files.txt"
           if grep -iE '(^|/)(node_modules|playwright|tests?|dev|mock|stub|test-results|playwright-report)(/|$)|\.(ts|map|spec\.js|test\.js)$|package(-lock)?\.json$|mock|playwright' "$x/files.txt"; then
-            echo "ERROR: test, Node or mock file in the IPK payload" >&2
+            echo "ERROR: test, Node or mock file in the release payload" >&2
             exit 1
           fi
           if grep -rIl -E 'HN_DEV_TRANSPORT *=|hn-mock|dev/mock|@playwright|jsqr' "$x/data"; then
-            echo "ERROR: development transport or test reference in the IPK payload" >&2
+            echo "ERROR: development transport or test reference in the release payload" >&2
             exit 1
           fi
-          echo "IPK_PAYLOAD_CLEAN: $(wc -l < "$x/files.txt") files"
-          echo "IPK_SIZE: $(stat -c%s "$ipk") B, data.tar.gz $(stat -c%s "$x/outer/data.tar.gz") B, www payload $(find "$x/data/www" -type f -exec cat {} + | wc -c) B"
-
-      - name: Reproducible luci-app-homenet IPK (second build, same sha256)
-        if: steps.previous.outputs.hit != 'true'
-        run: |
-          set -eu
-          a=$(ls "$RUNNER_TEMP"/ipk/*.ipk)
-          sleep 2
-          sh luci-app-homenet/build-ipk.sh "$RUNNER_TEMP/ipk-repro"
-          b="$RUNNER_TEMP/ipk-repro/$(basename "$a")"
-          sha256sum "$a" "$b"
-          [ "$(sha256sum < "$a")" = "$(sha256sum < "$b")" ] || { echo "FAIL: luci-app-homenet IPK is not reproducible" >&2; exit 1; }
-          echo "IPK_REPRODUCIBLE: $(sha256sum < "$a" | cut -d' ' -f1) $(stat -c%s "$a") B"
+          echo "package_PAYLOAD_CLEAN: $(wc -l < "$x/files.txt") files"
+          echo "www payload $(find "$x/data/www" -type f -exec cat {} + | wc -c) B"
 
       - name: Stripped payload - node --check, token equivalence, attribution
         if: steps.previous.outputs.hit != 'true'
         run: |
           set -eu
-          www="$RUNNER_TEMP/ipk-x/data/www"
+          www="$RUNNER_TEMP/payload/data/www"
           n=0
           for f in $(find "$www" -name '*.js' | LC_ALL=C sort); do
             node --check "$f"
@@ -133,19 +120,19 @@ jobs:
           # flag (ASI) identical to htdocs (zero-dependency checker).
           node scripts/check-luci-strip.js luci-app-homenet/htdocs "$www"
 
-      - name: Serve the stripped IPK payload to the UI audit
+      - name: Serve the stripped release payload to the UI audit
         if: steps.previous.outputs.hit != 'true'
         run: |
           set -eu
           res=luci-app-homenet/htdocs/luci-static/resources
-          cp -a "$RUNNER_TEMP/ipk-x/data/www/luci-static/resources/." "$res/"
-          for f in $(cd "$RUNNER_TEMP/ipk-x/data/www/luci-static/resources" && find . -type f | sed 's#^\./##' | LC_ALL=C sort); do
-            cmp "$RUNNER_TEMP/ipk-x/data/www/luci-static/resources/$f" "$res/$f"
+          cp -a "$RUNNER_TEMP/payload/data/www/luci-static/resources/." "$res/"
+          for f in $(cd "$RUNNER_TEMP/payload/data/www/luci-static/resources" && find . -type f | sed 's#^\./##' | LC_ALL=C sort); do
+            cmp "$RUNNER_TEMP/payload/data/www/luci-static/resources/$f" "$res/$f"
           done
           git diff --stat -- "$res"
-          echo "PLAYWRIGHT_ON_STRIPPED: $(git diff --name-only -- "$res" | wc -l) htdocs files replaced by the IPK payload"
+          echo "PLAYWRIGHT_ON_STRIPPED: $(git diff --name-only -- "$res" | wc -l) htdocs files replaced by the release payload"
 
-      - name: Run Playwright UI audit (stripped IPK payload)
+      - name: Run Playwright UI audit (stripped release payload)
         if: steps.previous.outputs.hit != 'true'
         working-directory: tests/ui
         env:

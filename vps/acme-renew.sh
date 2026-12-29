@@ -345,7 +345,7 @@ read_state() {
 # Select only registered native nodes using this certificate. Hold the same
 # lock as node-manager throughout installation or verification.
 load_consumers() {
-	CONSUMERS="" PENDING="$STATE_DIR/verify-$HOST"
+	NAIVE="" CONSUMERS="" PENDING="$STATE_DIR/verify-$HOST"
 	[ ! -e "$UNIT_DIR/homenet-xray-wstls.service" ] || die "migrate the old one-click node with v3.0.3 before renewing"
 	[ -e "$R/etc/homenet-nodes/nodes.json" ] || return 0
 	exec 9<"$STATE_DIR/nodes.lock"
@@ -358,8 +358,17 @@ from pathlib import Path
 
 root, host = Path(sys.argv[1]), sys.argv[2]
 state = json.loads((root / "etc/homenet-nodes/nodes.json").read_bytes())
+if state.get("owner_change"):
+    raise ValueError("node transaction pending")
 for node in state["nodes"]:
-    if node.get("runtime") != "host" or node.get("cert") != "own" or node.get("cert_host") != host:
+    if node.get("cert") != "own" or node.get("cert_host") != host:
+        continue
+    if node.get("proto") == "naive" and node.get("cleanup") != "failed":
+        if not re.fullmatch("[a-z0-9_]{1,24}", node["name"]) or node.get("sni") != host:
+            raise ValueError("invalid managed node")
+        print("naive", node["name"])
+        continue
+    if node.get("runtime") != "host":
         continue
     name, port = node["name"], node["port"]
     if not re.fullmatch(r"[a-z0-9_]{1,24}", name) or type(port) is not int or not 1 <= port <= 65535:
@@ -376,6 +385,10 @@ PY
 	) || die "cannot verify managed certificate consumers; nothing changed"
 	while read -r unit port; do
 		[ -n "$unit" ] || continue
+		if [ "$unit" = naive ]; then
+			NAIVE="$NAIVE $port"
+			continue
+		fi
 		if systemctl is-active --quiet "$unit"; then
 			CONSUMERS="${CONSUMERS}${unit}:$port "
 		else
@@ -385,6 +398,78 @@ PY
 	done <<EOF
 $registered
 EOF
+	[ -z "$NAIVE" ] || naive_consumers inspect || die "cannot verify managed Naive consumers"
+}
+
+# Only inventory members are eligible. Check ownership again on each pass.
+naive_consumers() {
+	[ -n "$NAIVE" ] || return 0
+	python3 - "$R/" "$HOST" "$1" "$NAIVE" 2>/dev/null <<'PY'
+import json, os, subprocess, sys, time
+from pathlib import Path
+root, host, action, names = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4].split()
+state = json.loads((root / "etc/homenet-nodes/nodes.json").read_bytes())
+probe = root / "usr/local/lib/homenet-nodes/naive-check"
+if (probe.resolve() != probe or not probe.is_file() or probe.stat().st_mode & 0o022
+        or probe.stat().st_uid != os.geteuid() or not os.access(probe, os.X_OK)):
+    sys.exit(1)
+
+def call(args, data=None):
+    return subprocess.run(args, input=data, capture_output=True, timeout=40, check=True).stdout.decode().strip()
+
+def verify(n):
+    try:
+        call([str(probe)], json.dumps(n).encode())
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+bad = False
+for name in names:
+    n, = [v for v in state["nodes"] if v["name"] == name and v["proto"] == "naive"
+          and v["cert"] == "own" and v["cert_host"] == v["sni"] == host]
+    if n.get("runtime") == "host":
+        service = "homenet-node-" + name + ".service"
+        path = root / "etc/systemd/system" / service
+        engine = "sing-box" if n["backend"] == "sing-box" else "caddy"
+        flag = "-c" if engine == "sing-box" else "--config"
+        binary = "/usr/local/lib/homenet-nodes/%s-%s/%s" % (engine, n["bin_version"], engine)
+        expected = "ExecStart=%s run %s /etc/homenet-nodes/%s/config.json" % (binary, flag, name)
+        if (path.is_symlink() or [l for l in path.read_text().splitlines() if l.startswith("ExecStart=")] != [expected]
+                or call(["systemctl", "show", "-p", "FragmentPath", "--value", service]) != str(path)
+                or call(["systemctl", "show", "-p", "DropInPaths", "--value", service])):
+            sys.exit(1)
+        live = call(["systemctl", "show", "-p", "ActiveState", "--value", service])
+        if live == "inactive" or (live == "failed" and action != "restore"):
+            continue
+        if live not in ("active", "failed"):
+            sys.exit(1)
+        restart = ["systemctl", "restart", service]
+    else:
+        service = "hn-" + name.replace("_", "-")
+        fmt = '{{.Id}} {{.State.Status}} {{.Config.Image}} {{index .Config.Labels "homenet.node"}} {{index .Config.Labels "homenet.cert"}}'
+        cid, live, image, label, domain = call(["docker", "inspect", "-f", fmt, service]).split()
+        if (image, label, domain) != (n["image"], name, host):
+            sys.exit(1)
+        if live in ("created", "exited", "paused"):
+            continue
+        if live != "running":
+            sys.exit(1)
+        restart = ["docker", "restart", cid]
+    if action == "inspect" or verify(n):
+        continue
+    try:
+        call(restart)
+        for i in range(4):
+            time.sleep(1)
+            if verify(n):
+                break
+        else:
+            bad = True
+    except (OSError, subprocess.SubprocessError):
+        bad = True
+sys.exit(int(bad))
+PY
 }
 listening() { ss "$SSF" 2>/dev/null | awk -v p=":$PORT" '$4 ~ p"$" {f=1} END {exit !f}'; }
 owned() {
@@ -479,6 +564,9 @@ verify_renewal() {
 		broken=1
 		say "verify: installed key and certificate do not match; checking rollback"
 	fi
+	if [ "$broken" = 0 ] && [ -n "$NAIVE" ]; then
+		if naive_consumers verify; then checked=1; else broken=1; fi
+	fi
 	for target in $CONSUMERS; do
 		WS_UNIT=${target%:*} PORT=${target##*:}
 		if [ "$broken" = 1 ]; then
@@ -516,6 +604,7 @@ verify_renewal() {
 	fi
 	restore_pair
 	unconfirmed=0
+	naive_consumers restore || unconfirmed=1
 	for target in $failed; do
 		WS_UNIT=${target%:*} PORT=${target##*:}
 		# A failed restart may leave a unit failed. An operator may instead
@@ -637,7 +726,12 @@ apply() {
 		cp -p "$DST_CRT" "$PREV_CRT"
 		cp -p "$DST_KEY" "$PREV_KEY"
 	fi
-	if [ -n "$CONSUMERS" ]; then
+	if [ -n "$NAIVE" ]; then
+		openssl verify -purpose sslserver -verify_hostname "$HOST" -untrusted "$NEW_CRT" "$NEW_CRT" >/dev/null 2>&1 &&
+			openssl x509 -in "$NEW_CRT" -noout -ext subjectAltName 2>/dev/null | grep -q 'DNS:' ||
+			die "invalid managed TLS chain or name"
+	fi
+	if [ -n "$CONSUMERS$NAIVE" ]; then
 		install_verifier
 		schedule_verify
 		mark_verify "$NEW_CRT" "$result"
@@ -656,12 +750,20 @@ apply() {
 	fi
 	NEW_CRT="" NEW_KEY=""
 	say "certificate for $HOST installed at /etc/homenet-xray/tls/$HOST.crt"
+	if [ -n "$NAIVE" ] && ! naive_consumers verify; then
+		restore_pair
+		write_state rolled_back
+		naive_consumers restore || die "Naive rollback verification pending"
+		mark_verify "$DST_CRT" rolled_back
+		die "Naive verification failed; previous pair restored"
+	fi
 	if [ -n "$CONSUMERS" ]; then
 		say "managed services not restarted: TLS verification scheduled ($VTMR, in $VERIFY_AFTER)"
 		report_docker_nodes
 		write_state "$result"
 		return 0
 	fi
+	if [ -n "$NAIVE" ]; then HANDSHAKE=verified; rm -f "$PENDING"; fi
 	report_docker_nodes
 	rm -f "$PREV_CRT" "$PREV_KEY"
 	write_state "$result"
@@ -676,7 +778,7 @@ report_docker_nodes() {
 	command -v docker >/dev/null 2>&1 || return 0
 	n=$(docker ps -q --filter "label=homenet.cert=$HOST" 2>/dev/null | wc -l)
 	[ "$n" -gt 0 ] || return 0
-	say "$n Docker node(s) use this certificate; they load it without a restart (sing-box at once, Xray within an hour)"
+	say "$n Docker node(s) use this certificate; managed Naive consumers have a separate verification step"
 }
 
 # ---- systemd timer ----

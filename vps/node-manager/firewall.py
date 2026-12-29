@@ -48,6 +48,7 @@ def fw_open(port, proto):
         if "%d/%s" % (port, proto) in out.split():
             return k, "already_open"
         run(["firewall-cmd", "--permanent", "--add-port=%d/%s" % (port, proto)], check=True)
+        atomic_write(fw_marker(port, proto), "opened by homenet\n")
         run(["firewall-cmd", "--reload"], check=True)
     elif k == "nft":
         run(["nft", "add", "table", "inet", "homenet"])
@@ -113,12 +114,21 @@ def transport(proto):
     return "udp" if proto in UDP else "tcp"
 
 
+def is_udp(n):
+    return n["proto"] in UDP or (n["proto"] == "naive" and n["transport"] == "quic")
+
+
+def shares_front(st, n):
+    return (not is_host(n) and n["proto"] in TLS_SHARED and not is_udp(n)
+            and n["port"] == st["front_port"])
+
+
 def ports_in_use(st):
-    return {(n["port"], transport(n["proto"])) for n in st["nodes"]}
+    return {(n["port"], "udp" if is_udp(n) else "tcp") for n in st["nodes"]}
 
 
 def sni_route(n):
-    if n["proto"] == "vless-reality":
+    if n["proto"] in ("vless-reality", "naive"):
         return n["sni"]
     if n["proto"] == "vless-ws-tls":
         return n["host"]
@@ -127,16 +137,28 @@ def sni_route(n):
     return ""
 
 
-def listening(port, udp=False):
+def listening(port, udp=False, active=False):
     if FAKE:
         return False
     rc, out = run(["ss", "-Hlun" if udp else "-Hltn"])
-    return bool(re.search(r"[:\]]%d\s" % port, out + " "))
+    if rc:
+        die("cannot inspect listeners", 5)
+    if any(line.split()[3].endswith(":" + str(port)) for line in out.splitlines() if len(line.split()) >= 4):
+        return True
+    # Docker can publish a port through NAT without a userspace listener.
+    if not active and shutil.which("docker"):
+        rc, out = run(["docker", "ps", "--format", "{{.Ports}}"])
+        if rc:
+            die("cannot inspect Docker port mappings", 5)
+        for lo, hi, kind in re.findall(r":(\d+)(?:-(\d+))?->[\d-]+/(udp|tcp)", out):
+            if (kind == "udp") == udp and int(lo) <= port <= int(hi or lo):
+                return True
+    return False
 
 
 def wait_listening(port, udp=False, tries=10):
     for _ in range(tries):
-        if FAKE or listening(port, udp):
+        if FAKE or listening(port, udp, active=True):
             return True
         time.sleep(1)
     return False
@@ -145,11 +167,11 @@ def wait_listening(port, udp=False, tries=10):
 def our_listener(st, port, udp):
     if not udp and port == st["front_port"] and front_routes(st):
         return True
-    return any(n["port"] == port and (n["proto"] in UDP) == udp for n in st["nodes"])
+    return any(n["port"] == port and is_udp(n) == udp for n in st["nodes"])
 
 
 def free_private(st):
-    used = {n.get("private_port") for n in st["nodes"]}
+    used = {n.get("private_port") for n in st["nodes"]} | {st["front_port"]} | {n["port"] for n in st["nodes"] if not is_udp(n)}
     for p in range(PRIVATE_BASE, PRIVATE_BASE + 1000):
         if p not in used and not listening(p):
             return p
@@ -160,7 +182,7 @@ def check_node(st, n, editing=None):
     p = n["proto"]
     if p not in ENGINE:
         die("unsupported protocol")
-    if not NAME.match(n["name"]) or n["region"] not in REGIONS:
+    if not NAME.fullmatch(n["name"]) or n["region"] not in REGIONS:
         die("invalid name or region")
     if not port_ok(n["port"]):
         die("invalid port")
@@ -174,19 +196,22 @@ def check_node(st, n, editing=None):
         die("invalid path")
     if p in ("vmess-ws", "ss2022") and n["port"] == st["front_port"]:
         die("this protocol has no SNI and cannot share the front port; choose another --port")
-    if is_host(n) and n["port"] == st["front_port"]:
+    if p != "naive" and is_host(n) and n["port"] == st["front_port"]:
         die("host nodes use their own port, not the shared port %d; choose another --port" % st["front_port"])
-    udp = p in UDP
+    if p == "naive":
+        check_naive(n)
+    udp = is_udp(n)
     for o in st["nodes"]:
         if editing and o["name"] == editing:
             continue
         if o["name"] == n["name"] and editing is None:
             die("a node with this name exists")
-        same = o["port"] == n["port"] and (o["proto"] in UDP) == udp
+        if not udp and n["port"] == o.get("private_port"):
+            die("port conflicts with a managed backend")
+        same = o["port"] == n["port"] and is_udp(o) == udp
         if not same:
             continue
-        shared = (n["port"] == st["front_port"] and p in TLS_SHARED and o["proto"] in TLS_SHARED
-                  and not is_host(n) and not is_host(o))
+        shared = shares_front(st, n) and shares_front(st, o)
         if not shared:
             die("port %d/%s is used by node %s" % (n["port"], "udp" if udp else "tcp", o["name"]))
         if sni_route(o) == sni_route(n):

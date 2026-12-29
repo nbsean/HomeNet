@@ -79,6 +79,16 @@ func (e *Engine) Adopt(ctx context.Context, req AdoptReq) int {
 	case e.windowRequired() && !e.WindowConfirmed:
 		return e.adoptFail(ReasonWindowRequired, "请先确认维护窗口，未切换配置")
 	}
+	md := compiler.Mode{Kind: compiler.ModeV4, Vault: vault.New()}
+	md.Intent.Doc = ad.Doc
+	for _, c := range ad.Creds {
+		if c.Cred.Fields["protocol"] == "naive" && md.Vault.Put(c.Ref, c.Cred, "") != nil {
+			return e.adoptFail("credential_invalid", "节点凭据无效")
+		}
+	}
+	if !e.naivePreflight(ctx, md) {
+		return e.adoptFail("naive_preflight", "Naive 预检未通过，未切换配置")
+	}
 	dir, ok := e.adoptBackup(ctx, req)
 	if !ok {
 		return e.adoptFail("backup_failed", "接管前备份失败，未做任何修改")

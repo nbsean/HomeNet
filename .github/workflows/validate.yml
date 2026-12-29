@@ -33,8 +33,9 @@ jobs:
       - name: Exercise the installer offline with BusyBox
         run: |
           if ! command -v busybox >/dev/null; then sudo apt-get update && sudo apt-get install -y busybox; fi
-          BUSYBOX="$(command -v busybox)" busybox ash tests/test-installer-fallback.sh
+          python3 -B scripts/packages/assemble.py --check
           busybox ash tests/test-access-boot.sh
+          busybox ash tests/test-console-upgrade.sh
 
       - name: Verify package versions, install examples, ACLs and feature versions
         run: python3 scripts/release-version.py
@@ -123,7 +124,7 @@ jobs:
             echo "ERROR: Private key header detected!" >&2
             exit 1
           fi
-          if git grep -lI -iE -e '(vless|vmess|trojan|ssr?|hysteria2?|tuic|anytls)://[^[:space:]<]+' -- ':!.github/workflows/validate.yml' ':!internal/redact/testdata/corpus.txt' ':!internal/redact/redact_test.go'; then
+          if git grep -lI -iE -e '(vless|vmess|trojan|ssr?|hysteria2?|tuic|anytls|naive(\+(https|quic))?)://[^[:space:]<]+' -- ':!.github/workflows/validate.yml' ':!internal/redact/testdata/corpus.txt' ':!internal/redact/redact_test.go'; then
             echo "ERROR: Proxy protocol URI detected!" >&2
             exit 1
           fi

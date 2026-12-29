@@ -1,7 +1,7 @@
 # luci-app-homenet build-time conservative strip of the staged www/ *.js and
 # *.css (POSIX awk, no other dependency; the htdocs/ sources in git are never
-# rewritten). Shared by build-ipk.sh and the SDK/feed Makefile; a build-time
-# tool only, never installed into the IPK.
+# rewritten). Shared by packaging/common/files.py and the SDK/feed Makefile; a build-time
+# tool only, never installed into the package.
 #   awk -v mode=js|css -v rel=<www path> -f strip.awk <src> > <dst>
 #   js : drop whole-line // comments, leading/trailing blanks and empty lines;
 #        every other line keeps its own line break (no ASI change), inline
@@ -15,7 +15,7 @@
 # does not open/close a comment occupying whole lines (comment/string
 # interleaving), a nested /* or an unterminated comment.
 function fail(msg) {
-	printf "[build-ipk] ERROR: strip guard (%s) %s:%d: %s\n", mode, rel, FNR, msg | "cat 1>&2"
+	printf "[package] ERROR: strip guard (%s) %s:%d: %s\n", mode, rel, FNR, msg | "cat 1>&2"
 	bad = 1
 	exit 2
 }

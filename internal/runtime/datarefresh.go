@@ -4,9 +4,9 @@ package runtime
 
 import (
 	"encoding/json"
+	"github.com/nbsean/HomeNet/internal/pkgmgr"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/nbsean/HomeNet/internal/platform"
@@ -57,23 +57,5 @@ func dataRefreshObject() map[string]any {
 	return out
 }
 
-// PackageVersion (v2.1.0) is the installed homenet package version from the
-// opkg control file ("" when unknown). Seam: HOMENET_OPKG_INFO.
-func PackageVersion() string {
-	dir := os.Getenv("HOMENET_OPKG_INFO")
-	if dir == "" {
-		dir = "/usr/lib/opkg/info"
-	}
-	b, err := platform.ReadRegularFile(platform.JoinPath(dir, "homenet.control"), 8192)
-	if err != nil {
-		return ""
-	}
-	for _, ln := range strings.Split(string(b), "\n") {
-		if v, ok := strings.CutPrefix(ln, "Version: "); ok && reVersion.MatchString(strings.TrimSpace(v)) {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-var reVersion = regexp.MustCompile(`^[0-9]+(\.[0-9]+){1,3}(~rc[1-9][0-9]*)?(-[0-9]+)?$`)
+// PackageVersion is the installed native package version, empty when unknown.
+func PackageVersion() string { return pkgmgr.Version("") }

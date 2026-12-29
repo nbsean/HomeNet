@@ -4,7 +4,7 @@
 本指南带你从零完成 **HomeNet** 在 OpenWrt 路由器上的安装、接管现有配置（或全新创建）以及日常运维。
 
 ::: warning 安装范围
-当前为 HomeNet 预发布版本，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。使用同一版本的完整组件。安装前先确认有独立的管理通道，备份原包、配置与凭据，并按[冲突包处理](./legacy-migration.md)卸载冲突包。接管 OpenClash 不会转换其他软件的意图或凭据。
+当前为 HomeNet 预发布版本，仓库尚无稳定版。推荐 OpenWrt 25.12.7 与 `apk`。24.10.8 和 23.05 仅作历史兼容测试，厂商固件须另行核实补丁和包架构。使用同一版本的完整组件。安装前先确认有独立的管理通道，备份原包、配置与凭据，并按[冲突包处理](./legacy-migration.md)卸载冲突包。接管 OpenClash 不会转换其他软件的意图或凭据。
 :::
 
 ::: warning 安全边界说明
@@ -15,22 +15,26 @@ HomeNet 依赖 OpenClash 和 Mihomo。常规安装不改路由器防火墙。可
 
 | 项 | 要求 |
 |---|---|
-| **OpenWrt** | 23.05 / 24.10，使用 `opkg` |
-| **支持架构** | `aarch64_cortex-a53` · `aarch64_cortex-a53_neon-vfpv4`· `aarch64_generic` · `x86_64`（不提供 armv7 / mipsel） |
-| **OpenClash & Mihomo** | 必需。`/etc/openclash` 与 `/etc/openclash/core/clash_meta`（最低 `v1.19.2`，Trojan 入站需 `v1.19.3`，AnyTLS 需 `v1.19.34`） |
+| **OpenWrt** | 推荐 25.12.7，使用原生 `apk` |
+| **支持架构** | `aarch64_cortex-a53` · `aarch64_generic` · `x86_64`。旧版格式另见下方清单，不提供 armv7 / mipsel。 |
+| **OpenClash & Mihomo** | 必需。`/etc/openclash` 与 `/etc/openclash/core/clash_meta`（最低 `v1.19.2`，Trojan 入站需 `v1.19.3`，AnyTLS 需 `v1.19.34`，Naive 出站建议正式版 `v1.19.36` 起且需通过能力检测） |
 | **系统工具** | HomeNet 需要 `curl`，自身无需 Python、Node.js、Ruby 或 bash。OpenClash 另有[运行依赖](./bootstrap-openclash.md)，包括 Ruby 和 bash。 |
 
 ## 2. 安装软件包
 
 ### 方式 A：使用自动选包与校验脚本（推荐）
 
-从同一版本源码取得 `scripts/install-openwrt.sh` 并复制到路由器。在路由器上用 SSH 执行下列命令。安装器按 `opkg print-architecture` 选包并核对 `sha256sums`。仅查看选包结果时加 `--dry-run`，此时不会核验包摘要或依赖。
+从相同候选版本的可信源码取得 `scripts/install-openwrt.sh`，复制到路由器。脚本会核对工具、包数据库和已安装组件的归属。架构不明、包状态异常或归属冲突时请先排查，勿混装或切换工具重试。
+
+1. 在 25.12.7 上用 `apk --print-arch` 核对架构，并确认兼容的 OpenClash、Mihomo 和所需系统依赖已经就绪。OpenClash 包的下载摘要不能证明本机信任其签名。未通过验签时停止安装，勿关闭签名检查或导入来源不明的密钥。
+2. 从可信来源取得同版安装器。它会将内置的 [HomeNet 公钥](../packaging/apk/keys/homenet.pub) 写入临时目录，核对 SHA-256 后交给 apk 验签，无需手动导入，也不改动系统信任库。可下载同版附件并执行 `sha256sum homenet.pub` 独立复核。当前公钥文件的 SHA-256 为 `2b9d3ca5296e156fd4d6e2fd977ffc379792f44b249d469995dc0a9ea8c836b3`。请通过独立可信渠道确认摘要，发现不符时停止。主包另将公钥安装到 `/etc/homenet/keys.d/homenet.pub`，供接入包验签使用。保留旧公钥和旧安装器以备恢复。
+3. 确认同版附件已提供，在路由器上用 SSH 执行下列命令。可先加 `--dry-run` 预览选包，这一步不会验签、核对摘要或解析依赖。实际安装需要清单、包摘要、签名及依赖检查全部通过。
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.3
+sh install-openwrt.sh --version v1.0.0-rc.4
 ```
 
-发布标签和安装器参数使用语义版本。以 `v1.0.0-rc.2` 为例，附件名使用 `1.0.0-rc.2-1`，请保留原名以便核对 `sha256sums`。包内版本、`opkg` 和状态接口的 `homenet_version` 均为 `1.0.0~rc2-1`，早于 `1.0.0-1`。IPK 中的 `~rc2` 表示候选版，末尾 `-1` 是打包修订号。Schema v5 是配置格式。没有发布附件时，先用可信源码构建整套产物，再按[离线步骤](#独立备份和离线续装)安装。
+发布标签使用语义版本。请保留原始文件名以核对 `sha256sums`。状态字段 `homenet_version` 返回已安装包的原生版本。以 APK 的 `1.0.0_rc4-r1` 为例，`_rc4` 表示第 4 个候选版，`-r1` 表示修订号 1，排序早于 `1.0.0-r1`。Schema v5 仅标识配置格式。没有发布附件时，先用可信源码构建整套产物，再按[离线步骤](#独立备份和离线续装)安装。
 
 | 设备当前状态 | 操作 |
 | --- | --- |
@@ -55,7 +59,7 @@ sh install-openwrt.sh --version v1.0.0-rc.3
 
 如果版本已登记但程序文件损坏，同版本续装会停止。取得更高正式版本及其完整 `sha256sums` 文件的可信 SHA-256 后，可保留原 `--resume` 参数、指定新的 `--version` 并加 `--forward <新清单摘要>`。组件和架构必须与第一次升级相同。不要强制重装、清空配置或执行未经核实的降级。若系统本身不能启动、包管理器损坏或没有可信新版本，请保留备份并走设备救援流程。
 
-如果当前安装的是没有线上附件的本地构建包，可同时指定 `--protect /mnt/private --previous /mnt/verified-old <清单的SHA256>`。旧包目录中应有原始 `sha256sums` 和全部已装组件对应的原始 IPK。最后一个参数填写可信构建记录中事先留存的清单摘要（64 位小写十六进制）。不要仅根据待安装机器上收到的文件推断可信摘要。安装器会核对清单、软件包摘要、包名、版本、架构、已安装文件、链接和安装脚本。任何一项不符时停止，不会改用未核实的旧包。此选项只指定恢复材料。目标包默认从发布页下载，也可用 `--offline` 指定。
+如果当前安装的是没有线上附件的本地构建包，可同时指定 `--protect /mnt/private --previous /mnt/verified-old <清单的SHA256>`。旧包目录中应有原始 `sha256sums` 和全部已装组件对应的原始包，旧版 APK 还需原始 `payloads.tsv` 和预先核验的旧公钥。最后一个参数填写可信构建记录中事先留存的清单摘要（64 位小写十六进制）。不要仅根据待安装机器上收到的文件推断可信摘要。安装器会核对清单、软件包摘要、包名、版本、架构、已安装文件、链接和安装脚本。任何一项不符时停止，不会改用未核实的旧包。此选项只指定恢复材料。目标包默认从发布页下载，也可用 `--offline` 指定。
 
 安装脚本会在写入前检查包版本。若设备上已有更高的修订号，或相同版本的程序文件与下载包不同，脚本会停止并保留原安装。使用过候选包时，请核对完整版本号（含末尾修订号）。安装器按指定的发布标签选取修订号为 `-1` 的配套包。如需升级，请选择更高的配套发布版本，不要自行改成 `-2` 或强制覆盖。
 
@@ -63,7 +67,7 @@ sh install-openwrt.sh --version v1.0.0-rc.3
 
 #### 独立备份和离线续装
 
-需要离线操作时，先把安装脚本、目标版本的 `sha256sums` 原件和所需 IPK 复制到设备。升级还需要旧包及对应清单。提前从可信发布记录核实两份清单的 SHA-256，使用绝对路径，勿在传输过程中转换换行符。平台依赖须已装好。缺件或核验失败就停止，离线模式不会转到公网补包。
+需要离线操作时，先把安装脚本、目标版本的 `sha256sums` 原件、`payloads.tsv` 和对应原生包 复制到设备。升级还需要旧包及对应清单。提前从可信发布记录核实两份清单的 SHA-256，使用绝对路径，勿在传输过程中转换换行符。平台依赖须已装好。缺件或核验失败就停止，离线模式不会转到公网补包。
 
 以下示例中的变量需按实际记录填写。`TAG` 为明确的目标标签，`OLD_SUM` 和 `NEW_SUM` 为各自完整清单的摘要。目录 `/mnt/private` 需事先建好并仅允许管理员访问。
 
@@ -116,23 +120,25 @@ sh install-openwrt.sh --check-rollback "$RECOVERY" "$RESUME_SUM"
 
 需要公网验证时，单独运行 `sh install-openwrt.sh --check-only --check-network`。它按当前策略查询一次 www.youtube.com 的 IPv4 地址，并经现有代理尝试一次 HTTPS 请求，分别报告 DNS 和 HTTP 204。缓存可能影响 DNS 观察，一次成功只代表这条测试请求可用。失败或内存保护触发时不会更改策略、自动降级或持续重试。
 
-### 方式 B：手动下载 IPK 安装
+### 方式 B：手动下载并离线安装
 
-从 [GitHub Releases](https://github.com/nbsean/HomeNet/releases) 下载同一版本的主程序、Web、LuCI 和 `sha256sums`，放在路由器的同一个空目录。先运行 `opkg print-architecture`，再将示例中的 `ARCH` 改成设备支持的架构。以下命令会逐个核对文件名和校验和，缺项、重复或不匹配时停止安装。
+从 [GitHub Releases](https://github.com/nbsean/HomeNet/releases) 选择同一版本和格式的主程序、Web、LuCI 及清单，放在路由器的同一个空目录，例如 `/mnt/new`。已安装接入组件时还需同版的 `homenet-access`。正式 APK 使用安装器内置的公钥。仅在隔离的离线测试中用 `--keys-dir DIR` 指定其他公钥，该选项会替换默认信任。预览只能展示选包结果，实际安装时才会逐项检查。
 
 <!-- release:install -->
 
+以下是 x86_64 的离线示例。选择与设备架构和包管理器匹配的一组文件，另备 `sha256sums` 与 `payloads.tsv`。将独立核实的清单 SHA-256 赋给 `NEW_SUM`。安装 APK 时，安装器自动核对内置公钥 `homenet.pub` 的 SHA-256，无需手动导入。先核对预演结果，再去掉 `--dry-run`。
+
+- **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
+  - `homenet-1.0.0_rc4-r1-x86_64.apk`
+  - `homenet-web-1.0.0_rc4-r1-noarch.apk`
+  - `luci-app-homenet-1.0.0_rc4-r1-noarch.apk`
+- **[IPK](./legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
+  - `homenet_1.0.0-rc.4-1_x86_64.ipk`
+  - `homenet-web_1.0.0-rc.4-1_all.ipk`
+  - `luci-app-homenet_1.0.0-rc.4-1_all.ipk`
+
 ```sh
-(
-  set -eu
-  ARCH=aarch64_cortex-a53
-  set -- "homenet_1.0.0-rc.3-1_${ARCH}.ipk" homenet-web_1.0.0-rc.3-1_all.ipk luci-app-homenet_1.0.0-rc.3-1_all.ipk
-  for pkg do
-    hash=$(awk -v name="$pkg" '$2 == name { n++; h=$1 } END { if (n != 1) exit 1; print h }' sha256sums)
-    printf '%s  %s\n' "$hash" "$pkg" | sha256sum -c -
-  done
-  opkg install "./$1" "./$2" "./$3"
-)
+sh install-openwrt.sh --version v1.0.0-rc.4 --offline /mnt/new "$NEW_SUM" --dry-run
 ```
 
 <!-- /release:install -->
@@ -180,10 +186,13 @@ homenet tidy --json         # 只预览规则整理，检查 drop_rules、drop_s
 下列升级步骤适用于同系列配套包。系统升级时保留的配置仍须通过当前版本的校验。
 
 ::: danger 切勿使用 `--force-*`
-推荐使用上文的[受保护升级](#受保护升级)。手动使用 `opkg install` 前请先检查空间和备份。一次安装同一版本的所有已用组件，遇到依赖报错时先核对包版本。
+推荐使用上文的[受保护升级](#受保护升级)。离线安装前请先检查空间和备份。一次安装同一版本的所有已用组件，遇到依赖报错时先核对包版本。
 :::
 
 - 安装前备份意图和凭据，已安装接入组件时一并升级。升级后刷新控制台，重新同步并检查预览和断联策略，再确认生效。
 - 若存在包冲突或要更换同名组件，先阅读[冲突包与恢复](./legacy-migration.md)。
-- **sysupgrade**：`homenet` 安装了 `/lib/upgrade/keep.d/homenet`，选择保留配置升级时会保留 `/etc/homenet/` 中的意图与凭据库。
+- **固件升级**。运行 `sysupgrade -l` 核实 `/lib/upgrade/keep.d/homenet` 覆盖的 `/etc/homenet/`、`/etc/config/homenet_web` 和所有待合并的 `.apk-new`。卸载包后保留规则可能消失。另存独立加密备份，核对意图、草稿、生效配置、vault、权限和回连标记。跨固件系列时在干净目标系统上原生重装并恢复兼容配置，不迁移旧包数据库。HomeNet 不执行刷机。
+- **脚本失败**。包数据库可能已写入版本，`broken-script` 表示安装脚本失败。请停止写入、保留恢复目录和原公钥，排查包锁、依赖、可写空间及冲突配置。待原生预演和恢复核验通过后再继续，勿盲目强制回装。
+- **控制台恢复**。部分旧版 procd 需要按实例名查询。安装器分别记录 Web 服务的开机自启动和当前运行状态，升级后按原状态恢复。若控制台开关已关闭，安装器不会强行启动它。
+- **旧版本恢复**。使用 Naive 前请保存旧程序可读的完整加密备份。回退时还原匹配的程序、意图、凭据库和生效配置，切勿让旧程序直接读取含新协议的凭据库。
 - 遇到异常或需要深度排查，请参阅 [故障排查与诊断](./troubleshooting.md)。

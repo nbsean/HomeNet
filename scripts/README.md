@@ -3,10 +3,10 @@
 
 CI、发布与路由器端辅助脚本：
 
-- `install-openwrt.sh` 在路由器上识别架构，解析显式指定的候选版或稳定版标签，核对 `sha256sums` 后调用 `opkg install`。支持 `--dry-run`、`--version`、`--no-luci`、`--proxy` 和 `--with-access`，不会向 opkg 传递 `--force-*`。
+- `install-openwrt.sh` 核对路由器架构、包管理器和发布标签。安装时核对清单和原生包，支持 `--dry-run`、`--version`、`--no-luci`、`--proxy` 与 `--with-access`。安装 APK 时自动校验内置公钥，不改动系统信任库，勿强制覆盖。
 - [独立备份和离线续装](../docs/getting-started.md#独立备份和离线续装)支持 `--backup-only`、`--offline` 和 `--prepare-only`。单独执行 `--check-only` 复核本机，按需加 `--check-network` 复核 DNS 和 HTTPS。
 - [受保护升级](../docs/getting-started.md#受保护升级)使用 `--protect`，可配合 `--previous` 指定已核验的旧包。请在设备外保存目标版本、组件选项、恢复目录和首次打印的摘要。中断后用明确的 `--version vX.Y.Z` 和 `--resume` 续装。同版文件损坏时，只有另行核验更高版本的完整清单摘要后，才能用 `--forward` 向前修复。
-- `bootstrap-openclash.sh`：干净 OpenWrt（21.02 / fw3 及以上 / fw4）上检查并安装 OpenClash 依赖，默认只检查（`--check`）。只用于干净环境，GL.iNet 固件上拒绝（`--force` 可越过），其中一款厂商衍生固件机型上永远拒绝。见 [docs/bootstrap-openclash.md](../docs/bootstrap-openclash.md)。
+- `bootstrap-openclash.sh` 仅用于干净的 OpenWrt 环境，默认只检查依赖。厂商固件受额外限制，APK 系统须另行准备可信的 OpenClash。详见[初始化说明](../docs/bootstrap-openclash.md)。
 - `release_notes.py` 使用版本、更新记录、文档安装示例和已审核的清单生成发布草稿，核对相对链接和标题锚点。
 - `release-build.sh`：离线可复现发布构建脚本（由 `.github/workflows/release.yml` 与本地发布共用）。
 - `g2-final-gates.sh` / `g3-final-gates.sh` / `size-gate.sh` / `size-limits.conf`：CI 门禁、二进制与前端体积上限统一配置。
@@ -33,19 +33,28 @@ python3 scripts/prepare-mihomo-core.py ./clash_meta ./mihomo.unpacked --sha256 "
 
 修改仓库根目录的 `VERSION` 后，运行 `python3 scripts/release-version.py --write`。准备环境需要 Python 3.9 或更高版本、Node.js 22 和 Docker。脚本同步版本引用，刷新服务关系，并通过 Docker 中固定版本的 Chromium 打开本地模拟控制台，生成总览与查询（浅色和深色）、业务分流、出口与线路、系统与回连和更新与体检六张模拟截图。首次运行需要下载镜像和锁定的测试依赖，截图阶段仅使用容器内的回环网络。
 
+### 离线构建与签名
+
+包规格位于 `packaging/spec/`，公共载荷位于 `packaging/common/`。执行 `python3 scripts/packages/catalog.py matrix` 查看各格式的包名、架构和原生版本。独立 Web 和 LuCI 与 SDK 使用同一份剥离规则，静态文件、RPC 链接、安装脚本和权限由发布审计复核。
+
+1. 准备与标签一致的源码归档、提交时间和按 `go.sum` 验证的只读模块缓存。使用固定的 `golang:1.26.11-bookworm` 镜像摘要。先在具备 GNU tar、zstd 和 curl 的 Linux x86_64 构建机上运行 `sh packaging/apk/fetch.sh /work/tools`，按 `toolchain.lock` 核对 25.12.7 ImageBuilder 及解出的工具。
+2. 正式标签使用 GitHub 的 `Release` Environment。将签名私钥配置为机密 `HN_APK_SIGNING_KEY`，用变量 `HN_KEY_SHA256` 固定[公钥文件](../packaging/apk/keys/homenet.pub)的 SHA-256（当前为 `2b9d3ca5296e156fd4d6e2fd977ffc379792f44b249d469995dc0a9ea8c836b3`）。公钥随版本发布为 `homenet.pub`。不要把正式私钥写入源码、日志、缓存或附件。
+3. 使用相同的 `SOURCE_DATE_EPOCH`、工具和只读模块缓存，在无网环境下分别解包并使用独立构建缓存和输出目录。先比对两轮未签名的 `homenet-access`，一致后签署接入 APK。两轮主程序都绑定对应接入包最终字节的 SHA-256，再比对其余未签名产物。只有比对通过后才能签署剩余 APK。
+4. 复核原生包签名、载荷和清单，保留 `release-proof.json`。本地和 PR 测试使用一次性测试密钥，测试公钥只在隔离的离线环境使用。测试结束后销毁测试私钥，勿将测试包作为正式附件分发。
+
+`payloads.tsv` 每行包含资产文件名、类型、路径或钩子名、四位八进制权限和 SHA-256。链接以无换行的绝对目标文本计算摘要。安装的文件和目录属主均为 root。最终 `sha256sums` 覆盖全部交付件，包括 `homenet.pub` 和 `release-proof.json`。发布草稿仍需人工核对。
+
 ### 路由器体积预算
 
-两个架构均使用原始模块路径执行 `go build`。核心 IPK 使用 GNU tar 固定顺序、属主与时间戳，各层均用 `gzip -n -9` 压缩。相同源码、工具链和构建时间应得到相同的校验清单。
+两个架构均按原始模块路径执行 `go build`。共享预算见 `scripts/size-limits.conf`，各包格式的独立上限见 `scripts/packages/<后端>/limits.conf`。每种架构的静态主程序不超过 7 MiB，每件压缩核心包不超过 3 MiB，实际安装的 Web 文件合计不超过 472 KiB。任一超限均停止。设备内存预检独立执行。
 
-以 `scripts/size-limits.conf` 为唯一数值来源。固定上限为两个架构各 7.0 MiB 的静态主程序、四个架构包分别 3.0 MiB 的压缩 `homenet` IPK，以及 472 KiB 的安装后 Web 文件。任何一项超限都停止。设备可用内存的预检标准独立执行。
+生成目录和实际安装分别计量。`WWW_SOURCE_CAP` 限制生成后、剥离前的 `homenet-web/www/`，为 480 KiB。生成目录超过 400 KiB 提醒复查，达到 480 KiB 仍可通过。`WWW_SHIPPED_CAP` 限制解包后安装到 `/usr/share/homenet/www/` 的文件，为 472 KiB。公共封装读取同一预算，边界值由 `tests/test_size_limits.py` 核对。配置缺项、重名或数字格式有歧义时停止检查并报错。
 
-生成目录和实际安装分别计量。`WWW_SOURCE_CAP` 限制生成后、剥离前的 `homenet-web/www/`，为 480 KiB。生成目录超过 400 KiB 提醒复查，达到 480 KiB 仍可通过。`WWW_SHIPPED_CAP` 限制解包后安装到 `/usr/share/homenet/www/` 的文件，为 472 KiB。独立 Web 构建无需访问仓库脚本，内置的数值由 `tests/test_size_limits.py` 核对。配置缺项、重名或数字格式有歧义时停止检查并报错。
-
-改动核心源码、包脚本、预算或相关工作流的 PR 走两次独立的离线正式构建。`scripts/audit-release.py --local` 校验四种核心 IPK、配套的 accessPins、静态程序和 Web 体积。按需维护工具在单独目录构建两次并逐字节比较，`scripts/check-keeper.sh` 在断网容器中用实际 x86_64 包和工具运行合成轮换。构建仍使用普通用户。仅模拟应用需要容器内 UID 0，该容器丢弃全部能力，根文件系统只读，不挂载主机目录，测试数据通过标准输入传入，写入仅限临时内存盘。原始文件达到 4 MiB 时单独提示复评。gzip 字节数仅模拟传输，不改变安装或分发，不与核心额度合并。
+改动核心、包脚本、预算或相关工作流的 PR 执行双轮离线构建和独立审核。按需维护工具单独构建并比对。`scripts/check-keeper.sh` 在断网、只读根文件系统、无宿主目录挂载的容器中使用实际 x86_64 包和工具运行合成轮换。测试数据通过标准输入传入，写入限临时内存盘。维护工具原始文件达到 4 MiB 时单独提示复评。gzip 字节数仅用于估算传输量。
 
 09f 增加了按生效代复核个人修改的能力。原上限下，带安装校验的 x86_64 主程序超出 8354 B。当时为业务调序、草稿合并及后台任务增加主程序 160 KiB、核心压缩包 64 KiB。R3 本版本按上述总量封顶，预警线内的 32 KiB 不分配给功能开发。后续增量优先复用校验和拆分职责，禁止随批次自动调整。
 
-每次候选构建都要检查实际带接口校验信息的产物。x86_64 主程序超过 6 MiB，或 x86_64、单个核心 IPK 或 Web 剩余不足 32 KiB，或 ARM64 超过增长预警线时，要复查模块增量、同机任务耗时、峰值内存和重复构建。新增规则数据由规则文件和构建流程维护。硬上限不随版本滚动，调整需单独说明收益和代价。
+每次候选构建都要检查实际带接口校验信息的产物。x86_64 主程序超过 6 MiB，或 x86_64、单个压缩核心包 或 Web 剩余不足 32 KiB，或 ARM64 超过增长预警线时，要复查模块增量、同机任务耗时、峰值内存和重复构建。新增规则数据由规则文件和构建流程维护。硬上限不随版本滚动，调整需单独说明收益和代价。
 
 版本准备还会从本地标签选择上一正式版，按该版 ARM64 主程序大小加 32 KiB 更新 `scripts/size-limits.conf` 的预警线，硬上限不变。请先确保本地标签和主线历史完整。切换基线时默认只读取上版通用 ARM64 安装包和校验清单。已有核验产物可用 `python3 scripts/release-version.py --write --previous-build /path/to/previous`，避免重复下载。校验失败时停止更新。缺少版本历史时保留原基线。
 
@@ -61,7 +70,7 @@ python3 scripts/prepare-mihomo-core.py ./clash_meta ./mihomo.unpacked --sha256 "
 
 同一命令也会生成文档。只想在本地刷新文档时用 `python3 scripts/release-version.py --write-docs`，无需联网或 Docker。生成器仅写入有变化的文件，手写说明保留在 `<!-- release:... -->` 标记外。
 
-- 安装示例使用根目录的 `VERSION`，包名、发布序号和通用架构来自各包的 `build-ipk.sh`。中英文 README、快速上手和网站使用同一版本。
+- 安装示例使用根目录的 `VERSION`。后端、修订号和架构由 `scripts/packages/catalog.py` 及后端版本模块渲染。中英文 README、快速上手和网站使用同一版本。修改模板后用 `python3 scripts/packages/assemble.py --write` 重生安装器、初始化脚本和 Go 注册表。
 - Web 权限表、接口数和契约号取自 `contracts/acl-groups.json`。会话权限单列。接口重复或权限组异常会中止生成。
 - 功能首次支持的版本记在 `scripts/doc-features.json`。每项填写名称、关联接口，以及已确定的 `since` 或待发布的 `after`，两者只能选一个。新功能随下一版发布时，`after` 填当前基线。首次准备更高版本会将其改为对应的 `since`，以后不再跟随版本递增。仅为确实会随该版交付的功能添加记录，审核时将清单和文档一起核对。
 

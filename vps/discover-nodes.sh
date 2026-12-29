@@ -175,6 +175,8 @@ def config_args(argv):
 
 def kind_of(argv, exe):
     names = " ".join([os.path.basename(exe)] + [os.path.basename(argv[0])] if argv else [os.path.basename(exe)]).lower()
+    if os.path.basename(exe) == "caddy" or (argv and os.path.basename(argv[0]) == "caddy"):
+        return "caddy"
     if "sing-box" in names or "singbox" in names:
         return "sing-box"
     if "xray" in names:
@@ -248,6 +250,8 @@ def sources():
         if not kind:
             continue
         cfgs = config_args(argv)
+        if not cfgs and kind == "caddy":
+            cfgs = ["/etc/caddy/Caddyfile"]
         if not cfgs and kind == "sing-box":
             continue
         if not cfgs:
@@ -532,13 +536,60 @@ SHORT = {"vless-reality": "vr", "vless-ws-tls": "vw", "vmess": "vm", "hysteria2"
 # process), lists them before a takeover / disable and reads the original
 # inbound from cfg when it takes a node over.
 owners = {"schema": "homenet.discovered-owners", "version": 1, "nodes": {}, "groups": {}}
+
+def observe(engine, kind):
+    rows = owners.setdefault("observations", [])
+    row = {"engine": engine, "kind": kind}
+    if row not in rows:
+        rows.append(row)
+        say("observation", engine, kind)
+
+
+def caddy_observation(base, cfgs):
+    # Never invoke Caddy, follow imports, inspect the API or export headers.
+    if len(cfgs) != 1 or not cfgs[0].startswith("/") or ".." in cfgs[0].split("/"):
+        return "detected"
+    path = base + cfgs[0]
+    try:
+        if not (path.endswith(".json") or os.path.basename(path) == "Caddyfile"):
+            return "detected"
+        if not os.path.isfile(path) or os.path.islink(path) or os.stat(path).st_size > 1 << 20:
+            return "detected"
+        with open(path, encoding="utf8") as f:
+            text = f.read(1 << 20)
+        if "{$" in text or "{env." in text or re.search(r"(?m)^\s*import\s", text):
+            return "detected"
+        if path.endswith(".json"):
+            doc = json.loads(text)
+            servers = doc["apps"]["http"]["servers"]
+            for server in servers.values():
+                for route in server.get("routes", []):
+                    for h in route.get("handle", []):
+                        if h.get("handler") == "forward_proxy":
+                            return "naive" if len(h.get("auth_credentials", [])) == 1 else "plugin"
+        elif re.search(r"(?m)^\s*forward_proxy\s*\{", text):
+            return "plugin"
+    except (OSError, ValueError, AttributeError, TypeError, KeyError, RecursionError):
+        pass
+    return "detected"
+
+
 for kind, cont, base, cfgs, binary, pid, owner in sources():
+    if kind == "caddy":
+        observe(kind, caddy_observation(base, cfgs))
+        continue
+    docs = load_json_files(base, cfgs)
+    if kind == "sing-box" and any(isinstance(i, dict) and i.get("type") == "naive"
+            for _, d in docs for i in (d.get("inbounds") or [])):
+        # The whole service is read-only, including sibling inbounds.
+        observe(kind, "naive")
+        continue
     src = ("docker" if cont else "host") + ":" + kind
     ot, oi, oinfo = owner
     gid = "g" + hashlib.sha256(("%s:%s" % (ot, oi)).encode()).hexdigest()[:10]
     grp = owners["groups"].setdefault(gid, {"type": ot, "id": oi, "pid": pid, "kind": kind, "members": [], "others": []})
     grp.update(oinfo)
-    for path, doc in load_json_files(base, cfgs):
+    for path, doc in docs:
         gen = singbox_inbounds(doc, base, binary) if kind == "sing-box" else xray_inbounds(doc, base, binary, kind)
         for f, skip in gen:
             if skip:

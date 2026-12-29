@@ -355,7 +355,9 @@ func TestEncodeRejectsOversizeDocument(t *testing.T) {
 func TestProtocolRegistryAndCapabilities(t *testing.T) {
 	names := []string{}
 	for _, p := range Protocols() {
-		names = append(names, p.Name())
+		if p.Inbound() {
+			names = append(names, p.Name())
+		}
 	}
 	if strings.Join(names, ",") != strings.Join(ListenerProtocols, ",") {
 		t.Fatalf("registry %v != listener protocols", names)

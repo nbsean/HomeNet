@@ -3,7 +3,7 @@ from __future__ import annotations
 # --- args
 ALLOWED = {
     "list": set(), "upgrade": set(), "front": {"port"},
-    "add": {"method", "proto", "name", "region", "port", "sni", "dest", "host", "path", "transport"},
+    "add": {"method", "proto", "name", "region", "port", "sni", "dest", "host", "path", "transport", "backend", "site", "artifact", "uot_version"},
     "edit": {"name", "port", "sni", "dest", "region", "rotate"},
     "remove": {"name"}, "takeover": {"name"}, "restore": {"name"},
 }
@@ -26,6 +26,12 @@ def parse(argv):
         die("invalid --vps-id")
     if set(opts) - ALLOWED[act] - {"vps-id"}:
         die("unknown option for " + act)
+    if act == "add":
+        if opts.get("proto") == "naive":
+            if set(opts) & {"path", "dest", "host"}:
+                die("invalid Naive option")
+        elif set(opts) & {"backend", "site", "artifact", "uot_version"} or opts.get("transport") in ("https", "quic"):
+            die("Naive options on another protocol")
     return act, opts
 
 
@@ -38,7 +44,11 @@ def load_state():
         st = {"schema": "homenet.nodes", "version": 1, "front_port": 443, "nodes": []}
     # Older managers must stop rather than finish an unfamiliar publish.
     tx = st.get("owner_change")
-    if st.get("version") == 3:
+    if st.get("version") == 4:
+        if st.pop("journal_hash", None) != journal_hash(st):
+            die("invalid node inventory", 4)
+        st["version"] = 1
+    elif st.get("version") == 3:
         digest = st.pop("journal_hash", None)
         if (not isinstance(tx, dict) or tx.get("operation") not in ("add", "remove", "upgrade")
                 or digest != journal_hash(st)):
@@ -59,7 +69,10 @@ def journal_hash(st):
 
 
 def save_state(st):
-    if st.get("owner_change", {}).get("operation"):
+    if any(n["proto"] == "naive" for n in st["nodes"]) or st.get("owner_change", {}).get("new", {}).get("proto") == "naive":
+        st = dict(st, version=4)
+        st["journal_hash"] = journal_hash(st)
+    elif st.get("owner_change", {}).get("operation"):
         st = dict(st, version=3)
         st["journal_hash"] = journal_hash(st)
     elif st.get("owner_change"):
@@ -131,6 +144,8 @@ def new_creds(n):
         c["short_id"] = secrets.token_hex(8)
     if p in ("anytls", "hysteria2"):
         c["password"] = secrets.token_urlsafe(24)
+    if p == "naive":
+        c.update(username=secrets.token_hex(12), password=secrets.token_hex(24))
     if p == "ss2022":
         c["password"] = base64.b64encode(secrets.token_bytes(16)).decode()
     return c

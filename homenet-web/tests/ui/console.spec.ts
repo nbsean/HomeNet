@@ -635,6 +635,51 @@ test('A3 via: direct -> relay without a prior via writes the auto front (pinning
   expect(Object.keys(n1.via)).toEqual(['role']);
 });
 
+test('Naive self node preserves credentials and forbids Caddy UoT', async ({page}) => {
+  const sent=homenetCalls(page);
+  await login(page,{hash:'#/maintenance'});
+  await openMore(page,'nodes');
+  await page.click('#btnCaReplace');
+  await page.selectOption('#nfProto','naive');
+  await expect(page.locator('#nf_transport')).toHaveValue('https');
+  await expect(page.locator('#nf_uot_version')).toHaveValue('off');
+  await page.selectOption('#nf_uot_version','2');
+  await page.selectOption('#nf_backend','caddy');
+  await expect(page.locator('#nf_uot_version')).toBeDisabled();
+  await expect(page.locator('#nf_uot_version')).toHaveValue('off');
+  await page.selectOption('#nf_transport','quic');
+  const fields={server:'dial.invalid',port:'443',sni:'name.invalid',username:'user-sentinel',password:' padded-sentinel ',ca_pem:'synthetic-CA-sentinel'};
+  for(const [key,value] of Object.entries(fields)) await page.fill('#nf_'+key,value);
+  await page.click('#nfSave');
+  await expect(page.locator('#modalHost')).toBeEmpty();
+  expect(sent.find(x=>x.m==='secret_set')?.p).toMatchObject({type:'node',fields:{...fields,protocol:'naive',transport:'quic',backend:'caddy',uot_version:'off'}});
+  await expect(page.locator('body')).not.toContainText('sentinel');
+  await openMore(page,'nodes');
+  await page.click('#btnCaReplace');
+  await page.selectOption('#nfProto','naive');
+  for(const key of Object.keys(fields)) await expect(page.locator('#nf_'+key)).toHaveValue('');
+});
+test('Naive VPS backend controls at mobile width',async({page})=>{
+  await login(page,{hash:'#/maintenance'});
+  await page.setViewportSize({width:360,height:760});
+  await openMore(page,'nodes');
+  await page.locator('.btn-mn-add').first().click();
+  await page.selectOption('#mnProto',{label:'Naive'});
+  await expect(page.locator('#mnF_site')).toBeHidden();
+  await expect(page.locator('#mnF_uot_version')).toBeDisabled();
+  await page.selectOption('#mnF_backend','custom');
+  await expect(page.locator('#mnF_artifact')).toBeVisible();
+  await expect(page.locator('#mnF_uot_version')).toBeEnabled();
+  await page.selectOption('#mnF_uot_version','2');
+  await page.selectOption('#mnF_backend','sing-box');
+  await expect(page.locator('#mnF_uot_version')).toHaveValue('off');
+  await expect(page.locator('#mnF_uot_version')).toBeDisabled();
+  await page.selectOption('#mnF_backend','caddy');
+  await expect(page.locator('#mnF_artifact')).toBeHidden();
+  await expect(page.locator('#mnF_uot_version')).toBeDisabled();
+  await expect(page.locator('#mnF_site')).toBeVisible();
+});
+
 test('CA fingerprint: write-only ca_sha256 on anytls / vless-ws-tls, hidden for hysteria2 / reality', async ({ page }) => {
   const sent = homenetCalls(page);
   await login(page, { hash: '#/maintenance' });

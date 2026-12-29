@@ -42,7 +42,8 @@ def undo_edit(st, tx, interrupted):
     sync_dir(d)
     # A reboot may have loaded the candidate even before our explicit restart.
     if interrupted or tx.get("restart"):
-        if not start_node(n, n.get("image")) or not healthy(st, n):
+        if not start_node(n, n.get("image"), policy=tx.get("policy", "unless-stopped"),
+                          enable=n["proto"] != "naive") or not healthy(st, n):
             die("cannot verify previous settings; retry recovery", 6)
         if tx["front"]:
             front_ready(st)
@@ -116,6 +117,9 @@ def undo_change(st, interrupted=False):
     # working configuration. The intent to undo survives another interruption.
     tx = st["owner_change"]
     g, gid = tx.get("owner"), tx.get("gid")
+    pair = tx.get("opening")
+    if pair and os.path.exists(fw_marker(*pair)):
+        fw_close(*pair)
     if tx["phase"] == "add":
         undo_add(st, tx, interrupted)
     elif tx["phase"] == "remove":

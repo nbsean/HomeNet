@@ -38,7 +38,6 @@ const (
 	DefaultEnvCheckCache = "/tmp/homenet/envcheck.json"
 	HostOverlayDir       = "/overlay"
 	HostTmpDir           = "/tmp"
-	HostOpkgInfo         = "/usr/lib/opkg/info"
 	HostCABundle         = "/etc/ssl/certs/ca-certificates.crt"
 	HostUCIOpenClash     = "/etc/config/openclash"
 	HostSysModule        = "/sys/module"

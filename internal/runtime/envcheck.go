@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/nbsean/HomeNet/internal/pkgmgr"
 	"io"
 	"os"
 	"path/filepath"
@@ -46,7 +47,7 @@ const (
 // envTable is the frozen closed set of checks[].code, one row per code in
 // byte order (checks come out sorted): fixed level, code and an optional
 // rule ("t" every listed tool missing on PATH, "f" host file missing, "d"
-// host directory missing, "p" opkg package missing). Codes without a rule
+// host directory missing, "p" host package missing). Codes without a rule
 // are computed in EnvCheck by row index (constants below). Compact info
 // rows name their code by a prefix ending in "_" ("_" = none): prefix +
 // the argument with "-" and "|" as "_" + "_missing", e.g. "info dep_ p
@@ -76,7 +77,7 @@ fatal openclash_init_missing
 fatal openclash_not_installed
 info openclash_version_untested
 warn overlay_space_low
-info pkg_db_unreadable d ` + platform.HostOpkgInfo + `
+info pkg_db_unreadable db
 warn ruby_missing p ruby
 warn ruby_yaml_missing p ruby-yaml
 warn smart_enabled_unsupported
@@ -115,18 +116,19 @@ const (
 	rMem
 	rVer
 	rFlavor
-	rCaps // smart, anytls_out, anytls_in, trojan_in, hysteria2, direct_nameserver
-	rFW   = rCaps + 6
-	rMask = rFW + 1
-	rSize = rMask + 1
-	rTime = rSize + 1
-	rScan = rTime + 1
-	rCore = rScan + 1
-	rN    = rCore + 1
+	rCaps  // smart, anytls_out, anytls_in, trojan_in, hysteria2, direct_nameserver
+	rNaive = rCaps + 6
+	rFW    = rNaive + 4
+	rMask  = rFW + 1
+	rSize  = rMask + 1
+	rTime  = rSize + 1
+	rScan  = rTime + 1
+	rCore  = rScan + 1
+	rN     = rCore + 1
 )
 
 // envRecord is the record format (rSource .. rCore, one space between
-// fields, 18 fields = the record layout version): closed sets, canonical
+// fields, 22 fields = the record layout version): closed sets, canonical
 // integers (at most 16 digits), null or vX.Y.Z, a UTC timestamp, the 33-bit
 // code mask in hex and last the core path (any bytes but control bytes,
 // never emitted). A separator, control byte or out-of-set value anywhere
@@ -140,7 +142,7 @@ const envRecordCap = ` (supported|unsupported|unknown)`
 const envRecordTail = ` (fw3|fw4|none) (0|[1-9a-f][0-9a-f]{0,7}|1[0-9a-f]{8}) (null|0|[1-9][0-9]{0,15}) (null|0|[1-9][0-9]{0,15}) (-|supported|unsupported) ([^\x00-\x1f\x7f]*)$`
 
 // envRecordRe is the compiled record gate (compiled once, not per render).
-var envRecordRe = regexp.MustCompile(envRecord + strings.Repeat(envRecordCap, 6) + envRecordTail)
+var envRecordRe = regexp.MustCompile(envRecord + strings.Repeat(envRecordCap, 6) + strings.Repeat(` (yes|no|unknown)`, 4) + envRecordTail)
 
 // envRecordOf joins the record fields; envRender(envRecordOf(a), ...) is the
 // writer-side gate.
@@ -151,14 +153,14 @@ func envRecordOf(a []string) string { return strings.Join(a, " ") }
 const envTpl = `{"schema_version":1,"state":"%s","cache_state":"present","stale":%t,"source":"${1}",` +
 	`"probe_state":"${2}","checked_at":"${3}","mem_available_kib":${4},"core":{"version":"${5}","flavor":"${6}"},` +
 	`"capabilities":{"smart":"${7}","anytls_out":"${8}","anytls_in":"${9}","trojan_in":"${10}","hysteria2":"${11}",` +
-	`"direct_nameserver":"${12}"},"firewall":"${13}","counts":{"fatal":%d,"warn":%d,"info":%d},"checks":[%s]}`
+	`"direct_nameserver":"${12}","naive_out":"${13}","naive_https":"${14}","naive_quic":"${15}","naive_uot":"${16}"},"firewall":"${17}","counts":{"fatal":%d,"warn":%d,"info":%d},"checks":[%s]}`
 
 // envMissing is the constant not_checked shape; corrupt differs only in
 // cache_state.
 const envMissing = `{"schema_version":1,"state":"not_checked","cache_state":"missing","stale":false,"source":null,` +
 	`"probe_state":"not_run","checked_at":null,"mem_available_kib":null,"core":{"version":null,"flavor":"unknown"},` +
 	`"capabilities":{"smart":"unknown","anytls_out":"unknown","anytls_in":"unknown","trojan_in":"unknown",` +
-	`"hysteria2":"unknown","direct_nameserver":"unknown"},"firewall":"unknown","counts":{"fatal":0,"warn":0,"info":0},"checks":[]}`
+	`"hysteria2":"unknown","direct_nameserver":"unknown","naive_out":"unknown","naive_https":"unknown","naive_quic":"unknown","naive_uot":"unknown"},"firewall":"unknown","counts":{"fatal":0,"warn":0,"info":0},"checks":[]}`
 
 // envRender is the one record gate of both sides: the record line matches
 // envRecord (format only: field count, separators, bounded lexical tokens)
@@ -394,22 +396,29 @@ func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
 // unchanged core binary).
 func EnvCheck(ctx context.Context, run platform.Runner, probe CoreProbe, e *platform.CLIEnv, root string, prev []string, now time.Time) []string {
 	u := "unknown"
-	a := strings.Fields("sync not_run T null null unknown unknown unknown unknown unknown unknown unknown none M S Z - P")
+	a := strings.Fields("sync not_run T null null unknown unknown unknown unknown unknown unknown unknown unknown unknown unknown unknown none M S Z - P")
 	a[rAt], a[rCore] = now.UTC().Format(envLayout), e.CoreBin
 	if probe != nil {
 		a[rSource] = "doctor_env"
 	}
 	a[rSize], a[rTime] = fileStamp(e.CoreBin)
 	var m envMask
-	info := root + platform.HostOpkgInfo + "/"
+	names := []string{"luci-app-openclash"}
+	for _, row := range strings.Split(envTable, "\n") {
+		if f := strings.Fields(row); len(f) >= 4 && f[2] == "p" {
+			names = append(names, f[3])
+		}
+	}
+	meta, dbOK := pkgmgr.Metadata(root, names)
 	for i, row := range strings.Split(envTable, "\n") {
 		f := append(strings.Fields(row), "", "")
+		_, present := meta[f[3]]
 		bad := f[2] == "t"
 		for _, n := range strings.Split(f[3], "|") {
 			bad = bad && !look(n)
 		}
 		m.add(i, bad || (f[2] == "f" && !isRegular(root+f[3])) || (f[2] == "d" && !isDir(root+f[3])) ||
-			(f[2] == "p" && isDir(info) && !isRegular(info+f[3]+".control")))
+			(f[2] == "db" && !dbOK) || (f[2] == "p" && dbOK && !present))
 	}
 	if m.has(cRuby) { // ruby-yaml only matters with ruby present
 		m &^= 1 << cRubyYAML
@@ -436,15 +445,14 @@ func EnvCheck(ctx context.Context, run platform.Runner, probe CoreProbe, e *plat
 	m.add(cOCConfig, (ocDir || initOK) && !isRegular(root+platform.HostUCIOpenClash))
 	m.add(cOverlayLow, freeLow(root+platform.HostOverlayDir, e.MinFreeMiB+8))
 	m.add(cTmpLow, freeLow(root+platform.HostTmpDir, 16))
-	b, _ := platform.ReadRegularFile(info+"luci-app-openclash.control", 8<<10)
-	_, ocv, _ := strings.Cut(string(b), "\nVersion: ")
+	ocv := meta["luci-app-openclash"]
 	ov := reCoreVersion.FindStringSubmatch("v" + ocv) // 0.48.002 -> 0, 48, 002
 	m.add(cOCVersion, ov != nil && !intent.CoreAtLeast("v"+ov[1]+"."+ov[2]+"."+strconv.Itoa(atoi(ov[3])), "v0.48.2"))
 	busy := exists(e.BackupDir+"/pending") || exists(e.BackupDir+"/tx-state.json")
 
 	// Core: -v, the version table, the direct-nameserver scan (only without
 	// a version) and, for doctor --env, the serial -t probes.
-	caps := a[rCaps:rFW]
+	caps := a[rCaps:rNaive]
 	m.add(cCoreMissing, a[rSize] == "null" || !isExecutable(e.CoreBin))
 	// A known MemAvailable below envProbeMinKiB skips every core child, -v
 	// included: its start-up peak is that of a -t probe (the core runtime,
@@ -520,6 +528,7 @@ func EnvCheck(ctx context.Context, run platform.Runner, probe CoreProbe, e *plat
 					caps[i] = capOf(code == 0)
 				}
 			}
+			copy(a[rNaive:rFW], probeNaiveReport(ctx, probe, ver, flavor))
 		}
 	}
 	m.add(cSmart, caps[0] == "unsupported" && (e.RuntimeCoreSmart == "1" || (e.RuntimeCoreSmart != "0" &&
@@ -540,7 +549,16 @@ func EnvCheck(ctx context.Context, run platform.Runner, probe CoreProbe, e *plat
 	if code == "outbound_core_version" {
 		ci = 1 // anytls_out
 	}
-	m.add(cIntentProto, md.V4() && code != "" && caps[ci] == "unsupported")
+	badProto := code != "" && caps[ci] == "unsupported"
+	if need == "v1.19.36" {
+		if root == "" && probe == nil && !lowMem && !m.has(cCoreMissing) && !m.has(cCoreExec) {
+			p := SyncFeatureProbe(e.CoreBin, true).(*featureProbe)
+			p.test = nil
+			cachedNaiveReport(ctx, p, a[rVer], a[rFlavor], compiler.NaiveProfiles(md), a[rNaive:rFW])
+		}
+		badProto = a[rNaive] == "no"
+	}
+	m.add(cIntentProto, md.V4() && badProto)
 	// A5(e): UCI ipv6_dns (never ipv6_enable) against the running dns.ipv6,
 	// only without a transaction, with a located running config and both
 	// values parsable; v4 also compares ipv6_dns with the intent derivation.

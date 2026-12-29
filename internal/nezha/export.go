@@ -157,6 +157,9 @@ func parseNode(x any) (Node, map[string]string, string) {
 			fields[k] = v
 		}
 	}
+	if proto == "naive" && (fields["ca_pem"] != "" || fields["backend"] == "" || fields["transport"] == "" || fields["uot_version"] == "" || fields["sni"] == "") {
+		return Node{}, nil, RejectSchema
+	}
 	c, errs := vault.Validate(vault.TypeNode, nil, fields)
 	if len(errs) > 0 {
 		return Node{}, nil, RejectSchema

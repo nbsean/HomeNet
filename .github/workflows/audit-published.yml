@@ -16,8 +16,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ format('refs/tags/{0}', github.event.release.tag_name || inputs.tag) }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the repository public key and prepare pinned tools
+        run: |
+          set -eu
+          echo '2b9d3ca5296e156fd4d6e2fd977ffc379792f44b249d469995dc0a9ea8c836b3  packaging/apk/keys/homenet.pub' | sha256sum -c -
+          sh packaging/apk/fetch.sh "$RUNNER_TEMP/tools"
       - name: Verify downloads against the tag
         env:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -25,7 +31,12 @@ jobs:
         run: |
           set -eu -o pipefail
           [[ "$TAG" =~ ^v(0|[1-9][0-9]*)([.](0|[1-9][0-9]*)){2}(-rc[.][1-9][0-9]*)?$ ]]
-          # Every published release must match its build proof.
-          args=()
-          if [ "$GITHUB_EVENT_NAME" = release ]; then args=(--match-build "$GITHUB_SHA"); fi
+          test "v$(cat VERSION)" = "$TAG"
+          export HN_APK="$RUNNER_TEMP/tools/bin/apk"
+          # A manual dispatch can run on a branch unrelated to the requested tag.
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            args=(--match-build "$GITHUB_SHA")
+          else
+            args=(--match-build "$(git rev-parse "refs/tags/$TAG^{commit}")")
+          fi
           python3 scripts/audit-release.py "$GITHUB_REPOSITORY" "$TAG" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

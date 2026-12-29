@@ -43,6 +43,8 @@ type srcFile struct {
 	fset    *token.FileSet
 }
 
+const caddyModule = "github.com/nbsean/HomeNet/vps/caddy"
+
 func collect(t *testing.T) []srcFile {
 	t.Helper()
 	root := moduleRoot(t)
@@ -54,6 +56,14 @@ func collect(t *testing.T) []srcFile {
 			return nil
 		}
 		if info.IsDir() {
+			// The separately built VPS artifact is outside the router module.
+			// Only this exact path can be excluded, and only with a module boundary.
+			if path == filepath.Join(root, "vps", "caddy") {
+				mod, err := os.ReadFile(filepath.Join(path, "go.mod"))
+				if err == nil && strings.Contains("\n"+string(mod), "\nmodule "+caddyModule+"\n") {
+					return filepath.SkipDir
+				}
+			}
 			if info.Name() == ".git" || info.Name() == "vendor" || info.Name() == "dist" {
 				return filepath.SkipDir
 			}
@@ -310,21 +320,22 @@ const modPath = "github.com/nbsean/HomeNet"
 // packages) may import only the listed internal packages. Anything else
 // (reverse, same-level, unknown) fails.
 var internalDeps = map[string][]string{
-	"surface": {"business", "task", "txn", "runtime", "policy", "platform", "redact", "intent", "vault", "compiler", "inbound", "nezha"}, // T-C V2-2: + compiler  // T-C V2-3: + inbound  // T-C V2-4: + nezha
+	"surface": {"pkgmgr", "business", "task", "txn", "runtime", "policy", "platform", "redact", "intent", "vault", "compiler", "inbound", "nezha"}, // T-C V2-2: + compiler  // T-C V2-3: + inbound  // T-C V2-4: + nezha
 	// v4 domain packages (T-C, V2-1): one-way, never back into the v3 core.
 	"intent":       {"business", "vault", "platform", "redact", "accesspolicy"},
 	"business":     {}, // Pure policy decisions, no platform or I/O dependencies.
 	"accesspolicy": {}, // Address boundaries shared with the optional adapter.
 	"vault":        {"policy", "platform", "redact"},
-	"compiler":     {"business", "intent", "vault", "policy", "platform", "redact", "inbound"}, // T-C V2-2  // T-C V2-3: + inbound
-	"txn":          {"runtime", "policy", "platform", "redact", "compiler", "intent", "vault"}, // T-C V2-2: + compiler, intent, vault
-	"runtime":      {"policy", "platform", "redact", "intent", "compiler", "inbound", "nezha"}, // T-C V2-2: + intent, compiler  // T-C V2-3: + inbound  // T-C V2-4: + nezha
-	"inbound":      {"intent", "vault", "platform", "redact", "accesspolicy"},                  // T-C V2-3
-	"nezha":        {"intent", "vault", "platform", "redact"},                                  // T-C V2-4: never txn
+	"compiler":     {"business", "intent", "vault", "policy", "platform", "redact", "inbound"},           // T-C V2-2  // T-C V2-3: + inbound
+	"txn":          {"runtime", "policy", "platform", "redact", "compiler", "intent", "vault"},           // T-C V2-2: + compiler, intent, vault
+	"runtime":      {"pkgmgr", "policy", "platform", "redact", "intent", "compiler", "inbound", "nezha"}, // T-C V2-2: + intent, compiler  // T-C V2-3: + inbound  // T-C V2-4: + nezha
+	"inbound":      {"intent", "vault", "platform", "redact", "accesspolicy"},                            // T-C V2-3
+	"nezha":        {"intent", "vault", "platform", "redact"},                                            // T-C V2-4: never txn
 	"policy":       {"platform", "redact"},
 	"task":         {"platform", "redact"},
 	"redact":       {},
 	"platform":     {},
+	"pkgmgr":       {},
 	"serve":        {}, // v1.4 B4 Route B: HTTP front end, no internal deps (forwards to the router binary by exec)
 }
 

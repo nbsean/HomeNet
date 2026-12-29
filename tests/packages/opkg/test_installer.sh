@@ -13,6 +13,7 @@ export TMPDIR="$work/tmp" FIXTURE="$work"
 # shellcheck disable=SC2016
 sed -e 's|/etc/init.d/homenet-media|"$FIXTURE/root/etc/init.d/homenet-media"|g' \
     -e 's|"${member#.}"|"$FIXTURE/root${member#.}"|' \
+    -e 's|^web_init=/etc/init.d/homenet-web$|web_init="$FIXTURE/root/etc/init.d/homenet-web"|' \
     -e 's|^run_dir=/var/run/homenet$|run_dir="$FIXTURE/run"|' \
     -e 's|^tx_dir=/root/openclash_backups$|tx_dir="$FIXTURE/tx"|' \
     -e 's|^cfg_dir=/etc/homenet$|cfg_dir="$FIXTURE/root/etc/homenet"|' \

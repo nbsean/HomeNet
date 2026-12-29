@@ -63,7 +63,7 @@ def check_managed(n, new=False):
             with open(unit) as f:
                 cmd = [s.strip() for s in f if s.startswith("ExecStart=")]
             if (len(cmd) != 1 or not cmd[0].startswith("ExecStart=/usr/local/lib/homenet-nodes/")
-                    or not cmd[0].endswith(" run -c /etc/homenet-nodes/" + name + "/config.json")):
+                    or not cmd[0].endswith(tuple(" run %s /etc/homenet-nodes/%s/config.json" % (f, name) for f in ("-c", "--config")))):
                 die("managed service identity changed", 4)
     elif not FAKE and managed_present(n) and new:
         die("container name in use", 4)
@@ -151,15 +151,35 @@ def was_running(n):
 
 
 def update_front(st, upgrade=False):
+    tx = st.get("owner_change") or {}
+    if tx.get("operation") in ("add", "remove") and not tx.get("front"):
+        return
     if write_front(st, upgrade):
         if not wait_listening(st["front_port"]):
             die("the SNI front did not start on tcp/%d" % st["front_port"], 6)
         say("front", "tcp/%d" % st["front_port"], "routes=%d" % len(front_routes(st)))
 
 
+def stage_firewall(st, n, before):
+    if n["proto"] != "naive":
+        return
+    pair = [n["port"], "udp" if is_udp(n) else "tcp"]
+    if tuple(pair) in before or os.path.exists(fw_marker(*pair)):
+        return
+    # Journal the candidate port against the original inventory, never the
+    # partially updated in-memory nodes. Only our own marker permits undo.
+    old = load_state()
+    old["owner_change"]["opening"] = st["owner_change"]["opening"] = pair
+    save_state(old)
+    k, what = fw_open(*pair)
+    say("firewall", what, "%d/%s" % tuple(pair), k)
+
+
 def fw_sync(st, before):
     after = ports_in_use(st)
     for port, proto in sorted(after - before):
+        if st.get("owner_change", {}).get("opening") == [port, proto]:
+            continue
         k, what = fw_open(port, proto)
         say("firewall", "%s %d/%s %s" % (what, port, proto, k))
     for port, proto in sorted(before - after):

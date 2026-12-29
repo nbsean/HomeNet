@@ -1,5 +1,19 @@
 # HomeNet · 更新记录 / Changelog
 
+## 1.0.0-rc.4
+
+- 新增 Naive 出站、接管和表单。Mihomo 正式版从 v1.19.36 起检查实际能力，Smart 按探针结果放行。支持 HTTPS、QUIC、独立 SNI 与受限 CA，拒绝明文、跳过证书校验或有损转换。
+- [受管 Naive 节点](docs/vps-nodes.md#naive-部署)默认使用 sing-box 1.14.11，可选 HTTPS 或 QUIC 传输。为确保逐目标检查保留地址，受管 sing-box 和标准 Caddy 只代理 TCP，禁止 UoT。自定义制品和外部节点默认关闭 UoT。自定义制品需固定摘要，启用 UoT 还须声明能力并通过 UDP 回显检查。
+- 推荐 OpenWrt 25.12.7，主程序、Web、LuCI 和可选接入包提供签名 APK。安装器默认校验并使用同版公钥 `homenet.pub`。[旧系统](docs/legacy-opkg.md)保留 opkg/IPK 兼容。跨系统请按目标格式重装，降级需恢复与旧程序匹配的配置和凭据。
+- 修复旧版 procd 实例状态误判。安装器分别记录 Web 自启动和运行状态，升级时按原状态恢复，并尊重控制台的停用设置。
+
+### English
+
+- Adds Naive profiles, import and capability checks for standard Mihomo from v1.19.36 and compatible Smart builds. TLS verification is required.
+- Managed sing-box supports HTTPS or QUIC transport. Both managed sing-box and standard Caddy carry TCP only. UoT defaults to off on custom and external nodes. Custom artifacts require a pinned digest, explicit UDP support and a successful UDP echo test to enable UoT.
+- Recommends OpenWrt 25.12.7 with signed APKs and automatic public key verification. Legacy opkg/IPK support remains available. Keep matching backups for rollback.
+- Fixes service detection on older procd versions and restores Web startup and runtime settings separately during upgrades.
+
 ## 1.0.0-rc.3
 
 - 通用接管根据规则和代理组关系还原业务分流与服务出口，支持可等价重建的直出、中转混合拓扑和 Smart 策略。预览列出已吸收的规则、保留的专属规则、优先级冲突与手动补配项。展开表超限默认阻断，适用时可二次确认按默认分流纯净接管。

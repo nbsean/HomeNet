@@ -96,10 +96,11 @@ func (b *envBox) healthy() {
 	b.put("etc/config/openclash", "config openclash 'config'\n", 0o600)
 	b.put("etc/ssl/certs/ca-certificates.crt", "x", 0o600)
 	os.MkdirAll(filepath.Join(b.root, "sys", "module", "nft_tproxy"), 0o700)
-	for _, p := range []string{"dnsmasq-full", "ip-full", "kmod-tun", "unzip", "jsonfilter", "ruby", "ruby-yaml"} {
-		b.put("usr/lib/opkg/info/"+p+".control", "Package: "+p+"\nVersion: 1\n", 0o600)
+	data := ""
+	for _, n := range []string{"dnsmasq-full", "ip-full", "kmod-tun", "unzip", "jsonfilter", "ruby", "ruby-yaml"} {
+		data += "P:" + n + "\nV:1\n\n"
 	}
-	b.put("usr/lib/opkg/info/luci-app-openclash.control", "Package: luci-app-openclash\nVersion: 0.48.002-1\n", 0o600)
+	b.put("lib/apk/db/installed", data+"P:luci-app-openclash\nV:0.48.002-r1\n", 0600)
 	b.core("Mihomo Meta v1.19.34 linux arm64 with go1.24.4\n")
 }
 
@@ -420,9 +421,7 @@ func TestEnvMissingToolsAndInstall(t *testing.T) {
 	}
 	b = newEnvBox(t, allTools...)
 	b.healthy()
-	os.RemoveAll(filepath.Join(b.root, "usr/lib/opkg/info"))
-	b.put("usr/lib/opkg/info/luci-app-openclash.control", "Package: luci-app-openclash\nVersion: 0.47.9-1\n", 0o600)
-	b.put("usr/lib/opkg/info/ruby.control", "Package: ruby\n", 0o600)
+	b.put("lib/apk/db/installed", "P:luci-app-openclash\nV:0.47.9-r1\n\nP:ruby\nV:1\n", 0600)
 	if v, _ = b.check(t, nil, nil); codes(v) != "dep_dnsmasq_full_missing,dep_ip_full_missing,dep_jsonfilter_missing,dep_kmod_tun_missing,dep_unzip_missing,openclash_version_untested,ruby_yaml_missing" {
 		t.Fatalf("deps: %q", codes(v))
 	}
@@ -495,7 +494,7 @@ func TestEnvDNSIPv6Mismatch(t *testing.T) {
 	}
 }
 
-const missingShape = `{"schema_version":1,"state":"not_checked","cache_state":"missing","stale":false,"source":null,"probe_state":"not_run","checked_at":null,"mem_available_kib":null,"core":{"version":null,"flavor":"unknown"},"capabilities":{"smart":"unknown","anytls_out":"unknown","anytls_in":"unknown","trojan_in":"unknown","hysteria2":"unknown","direct_nameserver":"unknown"},"firewall":"unknown","counts":{"fatal":0,"warn":0,"info":0},"checks":[]}`
+const missingShape = `{"schema_version":1,"state":"not_checked","cache_state":"missing","stale":false,"source":null,"probe_state":"not_run","checked_at":null,"mem_available_kib":null,"core":{"version":null,"flavor":"unknown"},"capabilities":{"smart":"unknown","anytls_out":"unknown","anytls_in":"unknown","trojan_in":"unknown","hysteria2":"unknown","direct_nameserver":"unknown","naive_out":"unknown","naive_https":"unknown","naive_quic":"unknown","naive_uot":"unknown"},"firewall":"unknown","counts":{"fatal":0,"warn":0,"info":0},"checks":[]}`
 
 // envSchemaRe is the frozen schema of a present env object, byte for byte
 // (test-side oracle; production renders from envTpl).
@@ -503,7 +502,7 @@ var envSchemaRe = regexp.MustCompile(strings.ReplaceAll(`^\{"schema_version":1,"
 	`"source":"(doctor_env|sync)","probe_state":"(done|skipped_low_mem|skipped_busy|not_run)",`+
 	`"checked_at":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z","mem_available_kib":(null|0|[1-9][0-9]*),`+
 	`"core":\{"version":(null|"v[0-9]+\.[0-9]+\.[0-9]+"),"flavor":"(meta|alpha|alpha_smart|unknown)"\},`+
-	`"capabilities":\{"smart":C,"anytls_out":C,"anytls_in":C,"trojan_in":C,"hysteria2":C,"direct_nameserver":C\},`+
+	`"capabilities":\{"smart":C,"anytls_out":C,"anytls_in":C,"trojan_in":C,"hysteria2":C,"direct_nameserver":C,"naive_out":"(yes|no|unknown)","naive_https":"(yes|no|unknown)","naive_quic":"(yes|no|unknown)","naive_uot":"(yes|no|unknown)"\},`+
 	`"firewall":"(fw3|fw4|none|unknown)","counts":\{"fatal":[0-9]+,"warn":[0-9]+,"info":[0-9]+\},`+
 	`"checks":\[((\{"code":"[a-z][a-z0-9_]{1,47}","level":"(info|warn|fatal)"\},?)*)\]\}$`, "C", `"(supported|unsupported|unknown)"`))
 
@@ -554,7 +553,7 @@ func TestEnvSummaryMissingAndCorruptShapes(t *testing.T) {
 	corruptShape := strings.Replace(missingShape, `"missing"`, `"corrupt"`, 1)
 	rec := func(i int, v string) string {
 		a := []string{"sync", "not_run", "2026-12-01T00:00:00Z", "5", "v1.19.34", "meta", "unsupported", "supported",
-			"supported", "supported", "supported", "supported", "fw4", "20008", "null", "null", "-", "/nonexistent/core path"}
+			"supported", "supported", "supported", "supported", "unknown", "unknown", "unknown", "unknown", "fw4", "20008", "null", "null", "-", "/nonexistent/core path"}
 		if i >= 0 {
 			a[i] = v
 		}
@@ -590,7 +589,7 @@ func TestEnvSummaryMissingAndCorruptShapes(t *testing.T) {
 		}
 	}
 	os.WriteFile(p, []byte(rec(-1, "")+"\n"), 0o600)
-	want := `{"schema_version":1,"state":"bad","cache_state":"present","stale":false,"source":"sync","probe_state":"not_run","checked_at":"2026-12-01T00:00:00Z","mem_available_kib":5,"core":{"version":"v1.19.34","flavor":"meta"},"capabilities":{"smart":"unsupported","anytls_out":"supported","anytls_in":"supported","trojan_in":"supported","hysteria2":"supported","direct_nameserver":"supported"},"firewall":"fw4","counts":{"fatal":1,"warn":1,"info":0},"checks":[{"code":"core_missing","level":"fatal"},{"code":"mem_low","level":"warn"}]}`
+	want := `{"schema_version":1,"state":"bad","cache_state":"present","stale":false,"source":"sync","probe_state":"not_run","checked_at":"2026-12-01T00:00:00Z","mem_available_kib":5,"core":{"version":"v1.19.34","flavor":"meta"},"capabilities":{"smart":"unsupported","anytls_out":"supported","anytls_in":"supported","trojan_in":"supported","hysteria2":"supported","direct_nameserver":"supported","naive_out":"unknown","naive_https":"unknown","naive_quic":"unknown","naive_uot":"unknown"},"firewall":"fw4","counts":{"fatal":1,"warn":1,"info":0},"checks":[{"code":"core_missing","level":"fatal"},{"code":"mem_low","level":"warn"}]}`
 	if got := show(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)); got != want {
 		t.Fatalf("present:\n%s\nwant\n%s", got, want)
 	}
@@ -635,7 +634,7 @@ func TestEnvRefreshWritesPrivateCacheAndStale(t *testing.T) {
 }
 
 // Separator safety, writer side: every value parsed from outside (core -v
-// output, the opkg control file, meminfo, the previous cache record) either
+// output, the package database, meminfo, the previous cache record) either
 // lands in the record as a closed-set token / canonical number or not at
 // all, so the written record always splits back into exactly rN fields and
 // status renders schema JSON. A core path with a control byte is never
@@ -655,11 +654,11 @@ func TestEnvRejectInjectedFieldsOnWrite(t *testing.T) {
 		b := newEnvBox(t, allTools...)
 		b.healthy()
 		b.core(out)
-		b.put("usr/lib/opkg/info/luci-app-openclash.control", "Package: x\nVersion: 0.48.002 \t\"x\r\n", 0o600)
+		b.put("lib/apk/db/installed", "P:luci-app-openclash\nV:0.48.002 \t\"x\r\n", 0o600)
 		os.WriteFile(filepath.Join(b.root, "meminfo"), []byte("MemAvailable: 1 2\t\"3 kB\n"), 0o600)
 		os.MkdirAll(filepath.Dir(b.e.EnvCheckCache), 0o700)
 		size, mtime := fileStamp(b.e.CoreBin) // same core: the prev scan field would be reused if it were in its set
-		os.WriteFile(b.e.EnvCheckCache, []byte("sync not_run 2026-12-01T00:00:00Z null null meta unknown unknown unknown unknown unknown unknown fw4 0 "+size+" "+mtime+" x\"y\t "+b.e.CoreBin+"\n"), 0o600)
+		os.WriteFile(b.e.EnvCheckCache, []byte("sync not_run 2026-12-01T00:00:00Z null null meta unknown unknown unknown unknown unknown unknown unknown unknown unknown unknown fw4 0 "+size+" "+mtime+" x\"y\t "+b.e.CoreBin+"\n"), 0o600)
 		line, err := EnvRefresh(&b.e, false)
 		if err != nil {
 			t.Fatalf("%q: %v", out, err)
@@ -700,7 +699,7 @@ func TestEnvRejectInjectedFieldsOnWrite(t *testing.T) {
 func TestEnvSummaryMalformedRecordsFallBackToCorrupt(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "envcheck.json")
 	corrupt := strings.Replace(missingShape, `"missing"`, `"corrupt"`, 1)
-	good := strings.Fields("sync not_run 2026-12-01T00:00:00Z 5 v1.19.34 meta unsupported supported supported supported supported supported fw4 20008 null null - /c")
+	good := strings.Fields("sync not_run 2026-12-01T00:00:00Z 5 v1.19.34 meta unsupported supported supported supported supported supported unknown unknown unknown unknown fw4 20008 null null - /c")
 	set := func(i int, v string) string {
 		a := append([]string(nil), good...)
 		a[i] = v
@@ -743,7 +742,7 @@ func TestEnvSummaryMalformedRecordsFallBackToCorrupt(t *testing.T) {
 // yields valid JSON (fuzz over random single-field mutations).
 func TestEnvSummaryNeverEscapesSchema(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "envcheck.json")
-	good := strings.Fields("doctor_env done 2026-12-01T00:00:00Z null v0.0.0 alpha_smart unknown unsupported supported unknown unknown unsupported fw3 1ffffffff 0 0 supported /c")
+	good := strings.Fields("doctor_env done 2026-12-01T00:00:00Z null v0.0.0 alpha_smart unknown unsupported supported unknown unknown unsupported unknown unknown unknown unknown fw3 1ffffffff 0 0 supported /c")
 	seed := uint32(1)
 	for n := 0; n < 3000; n++ {
 		a := append([]string(nil), good...)

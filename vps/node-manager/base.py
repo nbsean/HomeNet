@@ -9,12 +9,12 @@ FAKE = os.environ.get("HOMENET_NODES_FAKE") == "1"
 
 IMAGES = {
     "xray": "ghcr.io/xtls/xray-core@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab",
-    "sing-box": "ghcr.io/sagernet/sing-box@sha256:8bf984a2c4e2ee61b0cb4097560ba72dac3406d2827a3b554b07ab80a3507e63",
+    "sing-box": "ghcr.io/sagernet/sing-box@sha256:bdb4ba8d3e1c1bd045600a68e9c87b2fb1e542b97685f7dfe477dabf3934cd01",
     "nginx": "docker.io/library/nginx@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236",
 }
-VERSIONS = {"xray": "26.11.9", "sing-box": "1.14.5", "nginx": "1.28"}
+VERSIONS = {"xray": "26.11.9", "sing-box": "1.14.11", "nginx": "1.28", "caddy": "2.11.9"}
 ENGINE = {"vless-reality": "xray", "vless-ws-tls": "xray", "vmess-ws": "xray", "hysteria2": "xray",
-          "anytls": "sing-box", "ss2022": "sing-box"}
+          "anytls": "sing-box", "ss2022": "sing-box", "naive": "sing-box"}
 OLD_FRAGMENT_PROTOS = ("vless-reality", "hysteria2", "vless-ws-tls")     # pre-upgrade inventory only
 # host runtime binaries (pinned like the images; sha256 of the release asset as GitHub
 # publishes it). (url, sha256, member) per engine and machine.
@@ -26,13 +26,13 @@ BIN_SRC = {
                     "64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be", "xray"),
     },
     "sing-box": {
-        "x86_64": ("https://github.com/SagerNet/sing-box/releases/download/v1.14.5/sing-box-1.14.5-linux-amd64.tar.gz",
-                   "ca57e405be6b7dc79a0efa91823a0cc4d81138cbe4a9aacbfd749c65e6fca3b2", "sing-box-1.14.5-linux-amd64/sing-box"),
-        "aarch64": ("https://github.com/SagerNet/sing-box/releases/download/v1.14.5/sing-box-1.14.5-linux-arm64.tar.gz",
-                    "1bd0560b1afd4695fb29a28f86131f8426f6cd3ac5f6e844cafae0ab6f493023", "sing-box-1.14.5-linux-arm64/sing-box"),
+        "x86_64": ("https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz",
+                   "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec", "sing-box-1.14.11-linux-amd64/sing-box"),
+        "aarch64": ("https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-arm64.tar.gz",
+                    "ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182", "sing-box-1.14.11-linux-arm64/sing-box"),
     },
 }
-TLS_SHARED = {"vless-reality", "vless-ws-tls", "anytls"}   # SNI-routable over the front port
+TLS_SHARED = {"vless-reality", "vless-ws-tls", "anytls", "naive"}   # SNI-routable over the front port
 UDP = {"hysteria2"}
 REGIONS = ("HK", "TW", "JP", "SG", "US", "KR", "GB", "DE")
 NAME = re.compile(r"^[a-z0-9_]{1,24}$")
@@ -77,7 +77,7 @@ def host_ok(s):
     if not isinstance(s, str) or len(s) > 253 or "." not in s:
         return False
     labels = s.split(".")
-    return all(LABEL.match(x) for x in labels) and not labels[-1].isdigit() and neutral(s)
+    return all(LABEL.fullmatch(x) for x in labels) and not labels[-1].isdigit() and neutral(s)
 
 
 def dest_ok(v):
@@ -85,7 +85,7 @@ def dest_ok(v):
     if not isinstance(v, str):
         return False
     host, _, port = v.rpartition(":")
-    return (3 <= len(host) <= 128 and all(DEST_LABEL.match(x) for x in host.split("."))
+    return (3 <= len(host) <= 128 and all(DEST_LABEL.fullmatch(x) for x in host.split("."))
             and re.match(r"^[1-9][0-9]{0,4}$", port or "") is not None and int(port) <= 65535)
 
 

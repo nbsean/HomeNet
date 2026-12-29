@@ -280,13 +280,13 @@ class TestNodeManager(unittest.TestCase):
         calls = self.calls()
         self.assertFalse(any(c.startswith("docker ") and "hn-front" not in c for c in calls), calls)
         self.assertFalse(any(c.startswith("deploy-node.sh") for c in calls))
-        self.assertEqual([c for c in calls if c.startswith("install ")], ["install xray 26.11.9", "install sing-box 1.14.5"])
+        self.assertEqual([c for c in calls if c.startswith("install ")], ["install xray 26.11.9", "install sing-box 1.14.11"])
         st = self.jload("etc/homenet-nodes/nodes.json")
         self.assertEqual({n["runtime"] for n in st["nodes"]}, {"host"})
         for proto, name, port, _ in specs:
             unit = Path(self.r, "etc/systemd/system/homenet-node-%s.service" % name).read_text(encoding="utf-8")
             eng = "sing-box" if proto in ("anytls", "ss2022") else "xray"
-            ver = "1.14.5" if eng == "sing-box" else "26.11.9"
+            ver = "1.14.11" if eng == "sing-box" else "26.11.9"
             self.assertIn("ExecStart=/usr/local/lib/homenet-nodes/%s-%s/%s run -c /etc/homenet-nodes/%s/config.json" % (eng, ver, eng, name), unit)
             self.assertIn("NoNewPrivileges=true", unit)
             self.assertIn("systemctl restart homenet-node-%s.service" % name, calls)
@@ -298,7 +298,7 @@ class TestNodeManager(unittest.TestCase):
                                                                      "udp" if proto == "hysteria2" else "tcp"), calls)
         status = {n["name"]: n for n in self.jload("etc/homenet-export/status.v1.json")["nodes"]}
         self.assertEqual((status["ha2"]["source"], status["ha2"]["engine"], status["ha2"]["version"], status["ha2"]["actions"]),
-                         ("host", "sing-box", "1.14.5", ["edit", "remove"]))
+                         ("host", "sing-box", "1.14.11", ["edit", "remove"]))
         exp = {n["name"] for n in self.jload("etc/homenet-export/nodes.v1.json")["nodes"]}
         self.assertEqual(exp, {"hr1", "hw1", "hv1", "hh1", "ha1", "ha2"})   # ss2022 is not a router node protocol
 
@@ -348,7 +348,7 @@ class TestNodeManager(unittest.TestCase):
         self.assertEqual(self.jload("etc/homenet-nodes/nodes.json")["nodes"][0]["bin_version"], "1.13.0")
         unit = Path(self.r, "etc/systemd/system/homenet-node-u1.service").read_text(encoding="utf-8")
         self.assertIn("/sing-box-1.13.0/sing-box run", unit)
-        self.assertFalse(os.path.exists(os.path.join(self.r, "usr/local/lib/homenet-nodes/sing-box-1.14.5")), "unused new binary pruned")
+        self.assertFalse(os.path.exists(os.path.join(self.r, "usr/local/lib/homenet-nodes/sing-box-1.14.11")), "unused new binary pruned")
 
     def test_host_method_without_docker_installs_no_docker(self) -> None:
         """the host method never needs Docker; edits of host nodes neither"""
@@ -1213,7 +1213,7 @@ with socket.socket() as listener:
         types = {fl["type"] for m in f["methods"] for p in m["protocols"] for fl in p["fields"]}
         self.assertTrue(types <= {"name", "region", "port", "host", "dest", "path", "enum", "flag"}, types)
         self.assertEqual([p["id"] for p in f["methods"][1]["protocols"]],
-                         ["vless-reality", "vless-ws-tls", "anytls", "hysteria2", "vmess-ws", "ss2022"])   # v2.4.0: every protocol
+                         ["vless-reality", "vless-ws-tls", "anytls", "hysteria2", "vmess-ws", "ss2022", "naive"])   # v2.4.0: every protocol
         self.assertTrue(all(fl["key"] != "port" or fl["required"] for p in f["methods"][1]["protocols"] for fl in p["fields"]),
                         "host nodes need their own port")
         for method in f["methods"]:
@@ -1414,7 +1414,7 @@ with socket.socket() as listener:
                 self.assertEqual([n["name"] for n in self.jload("etc/homenet-nodes/nodes.json")["nodes"]], ["r1"])
                 self.assertTrue(os.path.exists(os.path.join(self.r, "etc/homenet-nodes/r1/config.json")))
                 self.assertTrue(os.path.exists(os.path.join(self.r, "etc/systemd/system/homenet-node-r1.service")))
-                self.assertTrue(os.path.exists(os.path.join(self.r, "usr/local/lib/homenet-nodes/sing-box-1.14.5")))
+                self.assertTrue(os.path.exists(os.path.join(self.r, "usr/local/lib/homenet-nodes/sing-box-1.14.11")))
         self.ok("remove", "--vps-id", "29", "--name", "r1")      # a retry works
         self.assertEqual(self.jload("etc/homenet-nodes/nodes.json")["nodes"], [])
 
@@ -1492,9 +1492,9 @@ with socket.socket() as listener:
         self.assertNotIn("k1", exp)
         st = self.jload("etc/homenet-nodes/nodes.json")
         k1 = next(n for n in st["nodes"] if n["name"] == "k1")
-        self.assertEqual((k1.get("cleanup"), k1.get("bin_version", ""), k1.get("unit_version")), ("failed", "", "1.14.5"))
+        self.assertEqual((k1.get("cleanup"), k1.get("bin_version", ""), k1.get("unit_version")), ("failed", "", "1.14.11"))
         unit = os.path.join(self.r, "etc/systemd/system/homenet-node-k1.service")
-        sbin = os.path.join(self.r, "usr/local/lib/homenet-nodes/sing-box-1.14.5/sing-box")
+        sbin = os.path.join(self.r, "usr/local/lib/homenet-nodes/sing-box-1.14.11/sing-box")
         self.assertTrue(os.path.exists(unit) and os.path.exists(sbin))
         self.assertTrue(os.path.exists(os.path.join(self.r, "etc/homenet-nodes/k1/config.json")))
         # an action that prunes binaries (remove of the other sing-box node) keeps the one k1's unit uses

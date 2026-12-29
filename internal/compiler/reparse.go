@@ -121,6 +121,11 @@ func readProxies(m *model, n *policy.BoundedNode) bool {
 		if name == "" {
 			return false
 		}
+		if scalar(get(it, "type")) == "naive" {
+			if _, reason := naiveFields(it); reason != "" {
+				return false
+			}
+		}
 		nw := scalar(get(it, "network"))
 		bypass := scalar(get(it, "skip-cert-verify")) == "true" ||
 			scalar(get(it, "type")) == "vless" && (nw == "ws" || nw == "xhttp") && scalar(get(it, "tls")) != "true"

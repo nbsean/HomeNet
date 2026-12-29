@@ -1,0 +1,21 @@
+{
+  "name": "homenet-access",
+  "source": "packaging/homenet-access",
+  "binary": true,
+  "depends": [
+    "tailscale"
+  ],
+  "section": "net",
+  "description": "Optional Tailscale exit node controls for HomeNet",
+  "config": [],
+  "hooks": [
+    "postinst",
+    "prerm"
+  ],
+  "files": [
+    "0755 usr/bin/homenet-access @BINARY@",
+    "0755 etc/init.d/homenet-access @BOOT@",
+    "0644 usr/share/doc/homenet-access/LICENSE LICENSE",
+    "0644 usr/share/doc/homenet-access/THIRD_PARTY_NOTICES.md THIRD_PARTY_NOTICES.md"
+  ]
+}

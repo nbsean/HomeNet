@@ -1,0 +1,56 @@
+name: Signed OpenWrt packages
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      IMAGE: golang@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check driver registration and prepare isolated inputs
+        run: |
+          set -euo pipefail
+          python3 -B scripts/packages/assemble.py --check
+          sh packaging/apk/fetch.sh "$RUNNER_TEMP/tools"
+          input="$RUNNER_TEMP/input"
+          mkdir "$input" "$RUNNER_TEMP/gomod" "$RUNNER_TEMP/keys"
+          umask 077
+          openssl genrsa -out "$input/test" 2048
+          openssl rsa -in "$input/test" -pubout -out "$RUNNER_TEMP/keys/test.pub"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/gomod:/gomod" -e GOMODCACHE=/gomod -w /src "$IMAGE" go mod download
+          cd "$RUNNER_TEMP"
+          read -r sum name < "$GITHUB_WORKSPACE/scripts/packages/apk/rootfs.sha256"
+          curl --proto '=https' --fail --retry 3 -fsSL -o "$name" "https://downloads.openwrt.org/releases/25.12.7/targets/x86/64/$name"
+          sha256sum -c "$GITHUB_WORKSPACE/scripts/packages/apk/rootfs.sha256"
+          docker import "$name" hn-test:openwrt
+      - name: Build and audit without network or production keys
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/r1"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/tools:/tools:ro" -v "$RUNNER_TEMP/gomod:/gomod:ro" \
+            -v "$RUNNER_TEMP/input:/input:ro" -v "$RUNNER_TEMP/keys:/keys:ro" -v "$RUNNER_TEMP/r1:/out" \
+            -w /src -e GOMODCACHE=/gomod -e GOTOOLCHAIN=local -e GOPROXY=off -e HN_APK=/tools/bin/apk \
+            -e HN_APK_TEST_KEY=/input/test -e HN_APK_KEYS=/keys -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" sh -ec '
+              sh scripts/release-build.sh /src /out 1767225600
+              python3 scripts/audit-release.py --local /out'
+      - name: Verify native signatures, version order, installed files, scripts and recovery
+        run: |
+          docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE \
+            --security-opt no-new-privileges --tmpfs /tmp:exec,size=135m \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/keys:/keys:ro" -v "$RUNNER_TEMP/r1:/packages:ro" \
+            hn-test:openwrt /bin/ash /src/tests/packages/apk/rootfs.sh
+      - name: Discard disposable signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/input/test"

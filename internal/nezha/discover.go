@@ -125,7 +125,7 @@ func (d *deployer) discoverRead(ctx context.Context, id int, etc string) (Export
 	if reason != "" {
 		return Export{}, reason
 	}
-	e, rej := ParseExport(raw, id)
+	e, rej := parseDiscovered(raw, id)
 	if rej != "" {
 		return Export{}, "export_" + rej
 	}
@@ -152,13 +152,24 @@ func clearDiscovered(etc string, id int) {
 	_ = os.Remove(DiscoveredFile(etc, id))
 }
 
+// Third-party Naive observations never authorize an import.
+func parseDiscovered(raw []byte, id int) (Export, string) {
+	e, reason := ParseExport(raw, id)
+	for _, n := range e.Nodes {
+		if n.Fields["protocol"] == "naive" {
+			return Export{}, RejectProtocol
+		}
+	}
+	return e, reason
+}
+
 // ReadDiscovered returns the cached, re-validated discovery export.
 func ReadDiscovered(etc string, id int) (Export, string, error) {
 	b, err := platform.ReadRegularFile(DiscoveredFile(etc, id), MaxExportBytes)
 	if err != nil {
 		return Export{}, "", err
 	}
-	e, reason := ParseExport(b, id)
+	e, reason := parseDiscovered(b, id)
 	return e, reason, nil
 }
 

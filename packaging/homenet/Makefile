@@ -16,14 +16,20 @@
 #   /lib/upgrade/keep.d/homenet (0644): keeps /etc/homenet/ across sysupgrade.
 #   /usr/share/doc/homenet/{LICENSE,THIRD_PARTY_NOTICES.md} (0644): GPL text and
 #     the licences of the statically linked Go standard library and go-yaml.
-# The install list must stay identical to the MANIFEST in build-ipk.sh;
+# The install list must stay identical to the MANIFEST in the common staging helper;
 # scripts/g3-final-gates.sh enforces that parity and the per-file sha256.
 #
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=homenet
-PKG_VERSION:=1.0.0~rc3
-PKG_RELEASE:=1
+HN_VERSION:=$(shell python3 ../../scripts/packages/catalog.py sdk $(if $(CONFIG_USE_APK),modern,legacy))
+ifeq ($(words $(HN_VERSION)),3)
+  PKG_VERSION:=$(word 1,$(HN_VERSION))
+  PKG_RELEASE:=$(word 2,$(HN_VERSION))
+  HN_CORE_MIN:=$(word 3,$(HN_VERSION))
+else
+  $(error Cannot resolve HomeNet package version)
+endif
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_MAINTAINER:=HomeNet
 
@@ -60,6 +66,8 @@ define Build/Compile
 endef
 
 define Package/homenet/install
+	$(INSTALL_DIR) $(1)/etc/homenet/keys.d
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/share/packaging/apk/keys/homenet.pub $(1)/etc/homenet/keys.d/homenet.pub
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/share/packaging/homenet/recover.init $(1)/etc/init.d/homenet-recover
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/share/packaging/homenet/media.init $(1)/etc/init.d/homenet-media

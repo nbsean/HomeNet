@@ -9,7 +9,7 @@ maintainer scripts.
    + plain call, no pcall around it). Every case runs twice: on the live
    closure and on a string.dump() round-trip, which is how LuCI's
    /tmp/luci-indexcache stores index() and which drops upvalues.
-2. postinst/prerm/postrm: Makefile defines and build-ipk.sh heredocs are identical,
+2. postinst/prerm/postrm: Makefile defines and common hooks are identical,
    postinst/postrm clear /tmp/luci-indexcache* and /tmp/luci-modulecache/* only when
    IPKG_INSTROOT is empty, ship in control.tar.gz as 0755, and pass ShellCheck.
 
@@ -31,7 +31,9 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.join(REPO_ROOT, "luci-app-homenet")
 MAKEFILE = os.path.join(APP_DIR, "Makefile")
-BUILD_SCRIPT = os.path.join(APP_DIR, "build-ipk.sh")
+import sys
+sys.path.insert(0, REPO_ROOT)
+from packaging.common.files import hooks
 CONTROLLER_LUA = os.path.join(APP_DIR, "root", "usr", "lib", "lua", "luci", "controller", "homenet.lua")
 
 SH = shutil.which("sh")
@@ -251,24 +253,20 @@ def _makefile_define(name: str) -> str:
     return match.group(1).replace("$$", "$")
 
 
-def _build_heredoc(name: str) -> str:
-    build = _read(BUILD_SCRIPT)
-    match = re.search(r'^cat > "\$ctrl_dir/' + name + r"\" <<'EOF'\n(.*?)^EOF$", build, re.S | re.M)
-    if match is None:
-        raise AssertionError(f"build-ipk.sh does not write ./{name}")
-    return match.group(1)
+def _staged_hook(name: str) -> str:
+    return hooks("luci-app-homenet")[name].decode()
 
 
 class TestMaintainerScriptsClearLuciCache(unittest.TestCase):
     def test_makefile_and_build_script_are_identical(self) -> None:
         for name in ("postinst", "prerm", "postrm"):
             with self.subTest(script=name):
-                self.assertEqual(_makefile_define(name), _build_heredoc(name))
+                self.assertEqual(_makefile_define(name), _staged_hook(name))
 
     def test_scripts_clear_cache_only_outside_instroot(self) -> None:
         for name in ("postinst", "postrm"):
             with self.subTest(script=name):
-                text = _build_heredoc(name)
+                text = _staged_hook(name)
                 self.assertTrue(text.startswith("#!/bin/sh\n"))
                 self.assertNotIn("\r", text)
                 guarded = re.search(r'^if \[ -z "\$\{IPKG_INSTROOT\}" \]; then\n(.*?)^fi$', text, re.S | re.M)
@@ -277,8 +275,8 @@ class TestMaintainerScriptsClearLuciCache(unittest.TestCase):
                     self.assertIn(cmd, guarded.group(1))
                     self.assertEqual(text.count(cmd), 1, f"{name}: {cmd} outside the guard")
                 self.assertTrue(text.endswith("exit 0\n"))
-        self.assertIn('[ -n "${IPKG_INSTROOT}" ] || /etc/init.d/rpcd reload', _build_heredoc("postinst"))
-        self.assertNotIn("rpcd", _build_heredoc("postrm"))
+        self.assertIn('[ -n "${IPKG_INSTROOT}" ] || /etc/init.d/rpcd reload', _staged_hook("postinst"))
+        self.assertNotIn("rpcd", _staged_hook("postrm"))
 
     def _exec(self, name: str, instroot: str | None) -> tuple[str, list[str]]:
         base = tempfile.mkdtemp()
@@ -295,7 +293,7 @@ class TestMaintainerScriptsClearLuciCache(unittest.TestCase):
             handle.write(f'#!/bin/sh\necho "$1" >> "{reload_log}"\n')
         os.chmod(rpcd, 0o755)
         # Re-point only the absolute paths at a sandbox; logic is unchanged.
-        script = _build_heredoc(name).replace("/tmp/", tmp + "/").replace("/etc/init.d/rpcd", rpcd)
+        script = _staged_hook(name).replace("/tmp/", tmp + "/").replace("/etc/init.d/rpcd", rpcd)
         path = os.path.join(base, name)
         with open(path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(script)
@@ -316,7 +314,7 @@ class TestMaintainerScriptsClearLuciCache(unittest.TestCase):
     def test_prerm_only_unlinks_exact_owned_link(self) -> None:
         with tempfile.TemporaryDirectory() as base:
             link = os.path.join(base, "web")
-            script = _build_heredoc("prerm").replace("/www/luci-static/resources/homenet-web", link)
+            script = _staged_hook("prerm").replace("/www/luci-static/resources/homenet-web", link)
             def run(action="remove", root=""):
                 env = dict(os.environ, IPKG_INSTROOT=root)
                 return subprocess.run([SH, "-c", script, "prerm", action], env=env,
@@ -366,32 +364,11 @@ class TestMaintainerScriptsClearLuciCache(unittest.TestCase):
             for name in ("postinst", "prerm", "postrm"):
                 path = os.path.join(base, name)
                 with open(path, "w", encoding="utf-8", newline="\n") as handle:
-                    handle.write(_build_heredoc(name))
+                    handle.write(_staged_hook(name))
                 paths.append(path)
             proc = subprocess.run([SHELLCHECK, "-s", "sh", *paths], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             print(f"\nshellcheck -s sh postinst prerm postrm: rc={proc.returncode} (no findings)")
-
-    def test_ipk_ships_postinst_and_postrm_0755(self) -> None:
-        if not SH or os.name == "nt" or not shutil.which("tar") or not shutil.which("gzip"):
-            self.skipTest("sh/tar/gzip required")
-        with tempfile.TemporaryDirectory() as base:
-            out_dir = os.path.join(base, "out")
-            proc = subprocess.run([SH, BUILD_SCRIPT, out_dir], capture_output=True, text=True, timeout=120)
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            (ipk,) = [os.path.join(out_dir, f) for f in os.listdir(out_dir) if f.endswith(".ipk")]
-            with tarfile.open(ipk, "r:gz") as outer:
-                control_bytes = outer.extractfile("./control.tar.gz").read()
-            with tarfile.open(fileobj=io.BytesIO(control_bytes), mode="r:gz") as control:
-                names = sorted(m.name for m in control.getmembers() if m.isfile())
-                self.assertEqual(names, ["./control", "./postinst", "./postrm", "./prerm"])
-                for name in ("postinst", "prerm", "postrm"):
-                    member = control.getmember("./" + name)
-                    self.assertEqual(member.mode & 0o777, 0o755, name)
-                    body = control.extractfile(member).read().decode("utf-8")
-                    self.assertEqual(body, _build_heredoc(name))
-                    self.assertEqual(body, _makefile_define(name))
-
 
 if __name__ == "__main__":
     unittest.main()

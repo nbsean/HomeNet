@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
@@ -126,7 +127,13 @@ func (e *Engine) syncV4(ctx context.Context, md compiler.Mode) int {
 	}
 	v, err := compiler.CompileEnv(md, skel, env)
 	if err != nil {
-		return e.fail("意图编译未通过: " + compiler.FailCodes(compiler.ErrFindings(err)))
+		fs := compiler.ErrFindings(err)
+		for _, f := range fs {
+			if strings.HasPrefix(f.Code, "naive_") {
+				return e.fail(naiveFailure(f.Code))
+			}
+		}
+		return e.fail("意图编译未通过: " + compiler.FailCodes(fs))
 	}
 	if e.DryRun {
 		e.Log("[dry-run] 意图编译与 I-5 复验通过（未写入任何文件）")
@@ -147,8 +154,8 @@ func (e *Engine) syncV4(ctx context.Context, md compiler.Mode) int {
 	}
 	cfg := filepath.Join(compiler.PendingDir(e.v4Staging()), "generations", man.GenerationID, compiler.ConfigName)
 	e.v4 = &v4State{mode: md, target: e.v4Target()} // precheck links sub_* caches
-	if isExecutable(e.Env.CoreBin) {
-		if !e.corePrecheck(ctx, cfg) {
+	if isExecutable(e.Env.CoreBin) || len(compiler.NaiveProfiles(md)) != 0 {
+		if !isExecutable(e.Env.CoreBin) || !e.corePrecheck(ctx, cfg) {
 			compiler.Discard(e.v4Staging(), &man)
 			return e.fail("内核静态预检未通过，已丢弃暂存代际 " + man.GenerationID)
 		}

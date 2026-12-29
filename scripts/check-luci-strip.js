@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Zero-dependency proof that the luci-app-homenet build-time strip
-// (luci-app-homenet/strip.awk, run by build-ipk.sh) changed no code.
+// (luci-app-homenet/strip.awk, run by packaging/common/files.py) changed no code.
 //
 // Usage: node scripts/check-luci-strip.js <htdocs dir> <payload www dir>
 //

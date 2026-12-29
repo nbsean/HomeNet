@@ -7,7 +7,6 @@ import argparse
 import ast
 from collections import Counter
 import hashlib
-import io
 import json
 import re
 import socket
@@ -15,7 +14,6 @@ import ssl
 import struct
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import urllib.error
@@ -489,22 +487,14 @@ RELEASE = r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}(?:-rc[.][1-9][0-9]*)?"
 
 
 def targets(version):
-    # Keep filename and control pins distinct even in a single test file.
-    opkg = version.replace("-rc.", "~rc")
-    package_version = NUMBER + r"(?:~rc[1-9][0-9]*)?"
-    for package in PACKAGES:
-        yield f"{package}/Makefile", rf"(?m)(?<=^PKG_VERSION:=){package_version}$", opkg
-        yield f"{package}/build-ipk.sh", rf"(?m)(?<=^PKG_VERSION=){package_version}$", opkg
-    tests = ("tests/test_luci_app_homenet.py", "homenet-web/tests/test_homenet_web_pkg.py")
-    for name in (
-        ".github/workflows/validate-g3-rootfs-ipk.yml",
-        ".github/workflows/validate-homenet-web.yml", "scripts/g3-final-gates.sh", *tests,
-    ):
-        yield name, rf"(?:(?<=homenet_)|(?<=homenet-web_)){RELEASE}(?=-[0-9]+_)", version
-    for name in tests:
-        yield name, rf"(?:(?<=Version: )|(?<=PKG_VERSION:=)){package_version}", opkg
-    yield ".github/ISSUE_TEMPLATE/bug_report.yml", rf"(?<=homenet ){package_version}|(?<=homenet-web ){package_version}", opkg
-    yield "scripts/install-openwrt.sh", rf"(?<=latest\|v){RELEASE}|(?<=latest or v){RELEASE}", version
+    # Keep the offline rescue instructions aligned with the checked-out tag.
+    for script in ("scripts/installer/common.sh", "scripts/install-openwrt.sh",
+                   "luci-app-homenet/htdocs/luci-static/resources/view/homenet/console.js",
+                   "luci-app-homenet/root/usr/lib/lua/luci/view/homenet/overview.htm"):
+        prefix = r"(?<=v)" if script.startswith("scripts/") else r"(?<=--version v)"
+        yield script, prefix + RELEASE, version
+    # Native package metadata is rendered on demand from VERSION.
+    yield ".github/ISSUE_TEMPLATE/bug_report.yml", rf"(?<=homenet ){RELEASE}|(?<=homenet-web ){RELEASE}", version
 
 
 LIMITS = "scripts/size-limits.conf"
@@ -524,8 +514,9 @@ def arm64_limits(text, tag, previous=None):
     if tag == history[0][0] and previous is None:
         size = int(history[0][1].replace(",", ""))
     else:
-        # Read one public IPK and its manifest only on a change of baseline.
-        name = f"homenet_{tag[1:]}-1_aarch64_generic.ipk"
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from scripts.packages.catalog import matrix
+        candidates = [a for a in matrix(tag[1:]) if a.package == "homenet" and a.arch == "aarch64_generic"]
         def read(file):
             if previous is None:
                 return fetch(f"https://github.com/nbsean/HomeNet/releases/download/{tag}/{file}")
@@ -534,16 +525,16 @@ def arm64_limits(text, tag, previous=None):
                 raise SystemExit("Invalid previous build input: " + file)
             return path.read_bytes()
         manifest = read("sha256sums").decode().splitlines()
-        raw = read(name)
-        if [line for line in manifest if line.endswith("  " + name)] != [digest(raw) + "  " + name]:
+        selected = next((a for a in candidates if any(row.endswith("  " + a.filename) for row in manifest)), None)
+        if selected is None:
+            raise SystemExit("ARM64 baseline package checksum missing")
+        raw = read(selected.filename)
+        if [line for line in manifest if line.endswith("  " + selected.filename)] != [digest(raw) + "  " + selected.filename]:
             raise SystemExit("ARM64 baseline package checksum mismatch")
-        with tarfile.open(fileobj=io.BytesIO(raw)) as outer:
-            member, = [m for m in outer if m.name == "./data.tar.gz" and m.isfile()]
-            if not 0 < member.size <= 16 << 20:
-                raise SystemExit("Invalid previous package payload")
-            with tarfile.open(fileobj=io.BytesIO(outer.extractfile(member).read())) as data:
-                binary, = [m for m in data if m.name == "./usr/bin/homenet" and m.isfile()]
-                size = binary.size
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / selected.filename
+            path.write_bytes(raw)
+            size = len(selected.handler.program(path, "homenet"))
     if not 0 < size <= caps["GO_BIN_HARD"]:
         raise SystemExit("Invalid previous ARM64 size")
     updated = marker.sub(f"# {tag} shipped {size:,} B. Update the baseline only at release.", text)

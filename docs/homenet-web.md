@@ -11,11 +11,11 @@ HomeNet 的完整控制台由独立软件包 `homenet-web` 提供：一个只监
 
 按[安装与快速上手](./getting-started.md)核对架构和校验和，一起安装同版本的 `homenet` 和 `homenet-web`。不需要 LuCI 时，自动安装脚本可加 `--no-luci`。
 
-Web 需要 `uhttpd`、`uhttpd-mod-ubus`、`rpcd` 和核心包 `homenet`。例如，第二个候选版 Web 和 LuCI 的 SDK 包及独立 IPK 均声明 `homenet (>= 1.0.0~rc2)`。最低版本只用于依赖解析，安装时仍须选同一版本、同一批次的配套包。核心包提供 RPC 链接，LuCI 提供对 Web 资源的链接。安装脚本重载 rpcd，启用并启动服务。在浏览器打开 `http://<路由器 LAN 地址>:8090/`，使用路由器账户登录（默认用户名 `root`，可修改）。
+Web 需要 `uhttpd`、`uhttpd-mod-ubus`、`rpcd` 和核心包 `homenet`。Web 和 LuCI 按包格式声明核心依赖下限，例如 APK 的 `homenet>=1.0.0_rc4`。最低版本只用于依赖解析，安装时仍须选同一版本、同一批次的配套包。核心包提供 RPC 链接，LuCI 提供对 Web 资源的链接。首次安装会重载 rpcd 并启用 Web。升级后请核对服务是否仍按原设置运行。在浏览器打开 `http://<路由器 LAN 地址>:8090/`，使用路由器账户登录（默认用户名 `root`，可修改）。
 
-当前为 HomeNet 预发布版本，仓库尚无稳定版。仅支持 OpenWrt 23.05 / 24.10 的 `opkg`。OpenWrt 25.12 的 `apk` 暂不支持，计划后续适配。它使用 Schema v5 和接口契约 4。请先核对[同名包与配置](./legacy-migration.md)，备份后再处理冲突。
+当前为 HomeNet 预发布版本，仓库尚无稳定版。推荐 OpenWrt 25.12.7 与 `apk`。24.10.8 和 23.05 仅作历史兼容测试，厂商固件须另行核实补丁和包架构。请使用[同版安装器](./getting-started.md)，默认按内置公钥验证 APK。本版使用 Schema v5 和接口契约 4。请先核对[同名包与配置](./legacy-migration.md)，备份后再处理冲突。
 
-This is a HomeNet prerelease. There is no stable release yet. Only OpenWrt 23.05 and 24.10 with `opkg` are supported. Support for OpenWrt 25.12 with `apk` is planned. Use packages from the same build. Back up and [resolve package conflicts](./legacy-migration.md) before installation. The intent schema and RPC contract have separate version numbers.
+This is a HomeNet prerelease. There is no stable release yet. We recommend OpenWrt 25.12.7 with `apk`. We test 24.10.8 and 23.05 for legacy compatibility only. Check vendor patches and package architecture separately. Use packages from the same build. Back up and [resolve package conflicts](./legacy-migration.md) before installation. The intent schema and RPC contract have separate version numbers.
 
 ## 端口与 UCI
 
@@ -203,9 +203,9 @@ config login
 
 ## 独立服务模式 `homenet-serve`（Route B）
 
-提供一个可选的独立服务程序 `homenet-serve`：不经过 uhttpd 与 rpcd，直接提供同一套控制台页面，并把每个调用转给 `homenet __rpcd call <方法>`（与 rpcd 使用的同一条契约路径），因此主程序 `homenet` 无需额外监听 HTTP 端口。它**不在任何 IPK 中**，以单独的二进制随 Release 发布，适合在路由器上临时启用，或在开发机上对接测试数据。
+提供一个可选的独立服务程序 `homenet-serve`：不经过 uhttpd 与 rpcd，直接提供同一套控制台页面，并把每个调用转给 `homenet __rpcd call <方法>`（与 rpcd 使用的同一条契约路径），因此主程序 `homenet` 无需额外监听 HTTP 端口。它**不随路由器包安装**，以单独的二进制随 Release 发布，适合在路由器上临时启用，或在开发机上对接测试数据。
 
-*English summary: `homenet-serve` is an optional standalone binary (not packaged in any IPK). It serves the same console and forwards each call to `homenet __rpcd call <method>`. REST: `POST /api/v1/call/<method>` (only methods listed in `contracts/acl-groups.json`), task progress as SSE at `GET /api/v1/tasks/<id>/events`, `GET /api/v1/health` without auth. One in-memory Bearer token (generated per run and printed once to stderr, or `HOMENET_SERVE_TOKEN`), constant-time comparison, never logged. Default bind `127.0.0.1:8091`; a non-loopback address needs `--allow-remote`. No RBAC, no TLS/ACME, no database.*
+*English summary: `homenet-serve` is an optional standalone binary distributed separately from the router packages. It serves the same console and forwards each call to `homenet __rpcd call <method>`. REST: `POST /api/v1/call/<method>` (only methods listed in `contracts/acl-groups.json`), task progress as SSE at `GET /api/v1/tasks/<id>/events`, `GET /api/v1/health` without auth. One in-memory Bearer token (generated per run and printed once to stderr, or `HOMENET_SERVE_TOKEN`), constant-time comparison, never logged. Default bind `127.0.0.1:8091`; a non-loopback address needs `--allow-remote`. No RBAC, no TLS/ACME, no database.*
 
 ```sh
 homenet-serve --homenet /usr/bin/homenet --www /usr/share/homenet/www          # 默认 127.0.0.1:8091

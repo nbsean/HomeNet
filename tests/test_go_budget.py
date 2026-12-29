@@ -272,7 +272,8 @@ class TestGoNegativeExamples(unittest.TestCase):
             self.assertEqual(status["env"]["cache_state"], "missing")
             self.assertFalse(os.path.exists(os.path.dirname(cache)), "status created the cache dir")
             rec = ["sync", "not_run", "2026-12-01T00:00:00Z", "40000", "v1.19.34", "meta", "unsupported", "supported",
-                   "supported", "supported", "supported", "supported", "fw4", "20000", "null", "null", "-", "/nonexistent/core"]
+                   "supported", "supported", "supported", "supported", "no", "no", "unknown", "unknown",
+                   "fw4", "20000", "null", "null", "-", "/nonexistent/core"]
             _write(cache, " ".join(rec) + "\n", 0o600)
             mtime = os.stat(cache).st_mtime_ns
             log = os.path.join(base, "forks.log")
@@ -281,6 +282,8 @@ class TestGoNegativeExamples(unittest.TestCase):
             e = status["env"]
             self.assertEqual((e["state"], e["cache_state"], e["source"], e["mem_available_kib"], e["firewall"]),
                              ("warn", "present", "sync", 40000, "fw4"))
+            self.assertEqual([e["capabilities"]["naive_" + k] for k in ("out", "https", "quic", "uot")],
+                             ["no", "no", "unknown", "unknown"])
             self.assertEqual(e["checks"], [{"code": "mem_low", "level": "warn"}])
             self.assertEqual(e["counts"], {"fatal": 0, "warn": 1, "info": 0})
             with open(log) as f:

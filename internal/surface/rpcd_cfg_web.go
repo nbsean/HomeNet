@@ -66,7 +66,7 @@ var webAssets = [...]string{
 	"page-overview.js", "page-routes.js", "page-inbound.js", "page-vps.js", "page-maintenance.js",
 }
 
-// A modified UCI file survives opkg removal. Require the standalone
+// A modified UCI file survives package removal. Require the standalone
 // console's own runtime files, independent of the optional LuCI view.
 // This is a presence check, not a package integrity or health verdict.
 func webPresent() bool {

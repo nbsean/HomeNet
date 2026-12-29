@@ -256,6 +256,11 @@ func nodesView(id int, s *nezha.NodesStatus, have map[string]bool, export, disc 
 		node.set("protocol", n.Protocol)
 		node.set("port", n.Port)
 		node.set("transport", n.Transport)
+		if n.Protocol == "naive" {
+			node.set("backend", n.Backend)
+			node.set("naive_transport", n.NaiveTransport)
+			node.set("uot_version", n.UoTVersion)
+		}
 		node.set("shared", n.Shared)
 		node.set("source", n.Source)
 		node.set("engine", n.Engine)
@@ -281,6 +286,9 @@ func nodesView(id int, s *nezha.NodesStatus, have map[string]bool, export, disc 
 	summary.set("nodes", list)
 	summary.set("groups", s.Groups)
 	summary.set("forms", s.Forms)
+	if len(s.Observations) > 0 {
+		summary.set("observations", s.Observations)
+	}
 	summary.set("export_limit", nezha.MaxExportNodes)
 	return summary
 }

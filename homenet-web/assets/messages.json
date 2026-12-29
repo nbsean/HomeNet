@@ -49,6 +49,10 @@
     "tools_missing": "节点面板没有提供需要的工具（fs.write、server.exec；识别还需要 fs.read）"
   },
   "FINDING_ZH": {
+    "naive_unsupported": "当前内核不支持 Naive 出站，请更换支持该功能的标准核心",
+    "naive_unknown": "未能确认内核支持 Naive 出站",
+    "naive_probe_failed": "内核探测执行失败",
+    "naive_low_memory": "内存余量不足",
     "inbound_router_addrs": "无法读取路由器自身地址，已停止生成外部回连入口",
     "inbound_core_version": "代理内核版本过低或无法识别：外部回连入口使用的协议需要更新的 Mihomo 正式版内核（如 trojan 入站需 v1.19.3 及以上，AnyTLS 需 v1.19.34 及以上）。请在代理插件中切换到满足要求的正式版内核，或改用 ss2022 等基础协议。测试版 / Smart 内核读不出版本号，需要实际检查一遍配置，路由器可用内存不足 48 MiB 时会跳过这一步，也会出现这个提示：可稍后重试或释放内存",
     "outbound_core_version": "代理内核版本过低或无法识别：节点使用的协议需要更新的 Mihomo 正式版内核。请在代理插件中切换到满足要求的正式版内核。测试版 / Smart 内核读不出版本号，需要实际检查一遍配置，路由器可用内存不足 48 MiB 时会跳过这一步，也会出现这个提示：可稍后重试或释放内存",
@@ -120,6 +124,12 @@
     "conflict": "与其他设置冲突"
   },
   "ADOPT_CODE_ZH": {
+    "naive_direct": "已匹配 Naive 直连节点和落地池，保留拒绝优先策略",
+    "naive_dialer": "Naive 前置缺失或存在多层引用",
+    "naive_auth": "Naive 需要有效的用户名和密码",
+    "naive_tls": "Naive 仅允许 HTTPS 或 QUIC，请核对 SNI 和 CA，禁止跳过证书验证",
+    "naive_udp": "Naive 需要同时声明 UDP 和 UoT，并核对版本",
+    "naive_field": "Naive 包含无法完整保留的字段",
     "invalid_graph": "策略组存在循环或悬空引用",
     "ambiguous_group": "策略组重名，无法判定实际出口",
     "more_rules": "其他未迁移规则",

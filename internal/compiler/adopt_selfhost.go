@@ -89,7 +89,28 @@ func (a *adoptCtx) selfHosted(name string, p *policy.BoundedNode, row *adSub) bo
 		}
 		matched = true
 		fields, ok := vmessFields(it)
-		if !ok || !endpointMatches(it, nm, scalar(get(it, "dialer-proxy")), fields, true) {
+		if scalar(get(it, "type")) == "naive" {
+			override := get(p, "override")
+			if override == nil {
+				row.Reason = "naive_dialer"
+				return false
+			}
+			for _, k := range override.Keys {
+				if k != "dialer-proxy" && k != "additional-prefix" {
+					row.Reason = "naive_field"
+					return false
+				}
+			}
+			if get(it, "dialer-proxy") != nil {
+				row.Reason = "naive_dialer"
+				return false
+			}
+			var reason string
+			if fields, reason = naiveFields(it); reason != "" {
+				row.Reason = reason
+				return false
+			}
+		} else if !ok || !endpointMatches(it, nm, scalar(get(it, "dialer-proxy")), fields, true) {
 			row.Reason = "self_hosted_unsupported"
 			return false
 		}

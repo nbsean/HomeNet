@@ -6,6 +6,8 @@ package surface
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"github.com/nbsean/HomeNet/internal/pkgmgr/apk"
 	"github.com/nbsean/HomeNet/internal/policy"
 	"github.com/nbsean/HomeNet/internal/task"
 	"os"
@@ -28,12 +30,12 @@ func releaseVersion(t *testing.T) string {
 
 func candidate(t *testing.T) string {
 	t.Helper()
-	return strings.Replace(releaseVersion(t), "-rc.", "~rc", 1)
+	return strings.Replace(releaseVersion(t), "-rc.", "_rc", 1)
 }
 
 func fixturePins(t *testing.T, digest string) string {
 	sum := platform.SHA256Hex([]byte("fixture"))
-	return candidate(t) + "-1,x86_64,4,100," + digest + "," + sum + "," + sum + ";"
+	return "apk," + releaseVersion(t) + "," + candidate(t) + "-r1,1,x86_64,homenet-access-" + candidate(t) + "-r1-x86_64.apk,4,100," + digest + "," + sum + "," + sum + ";"
 }
 
 type accessFake struct {
@@ -49,16 +51,22 @@ func (f *accessFake) Run(_ context.Context, name string, args []string, stdin []
 	cmd := name + " " + strings.Join(args, " ")
 	var out string
 	switch {
-	case cmd == "opkg status homenet-access" && f.writes == 0:
-	case cmd == "opkg status homenet" || cmd == "opkg status tailscale" || cmd == "opkg status homenet-access":
-		if f.fault == "tailscale" && args[1] == "tailscale" {
-			break
+	case name == "apk" && strings.Contains(cmd, " query --installed "):
+		target := args[len(args)-1]
+		out = "[]"
+		if (target != "homenet-access" || f.writes > 0) && !(target == "tailscale" && f.fault == "tailscale") {
+			version := candidate(f.t) + "-r1"
+			if f.fault == "old" && target == "homenet-access" {
+				version = "4.13.1-r1"
+			}
+			status := []string{"installed"}
+			if target == "homenet-access" && f.fault == "broken" {
+				status = append(status, "broken-script")
+			}
+			b, _ := json.Marshal([]any{map[string]any{"name": target, "version": version, "arch": "x86_64", "status": status}})
+			out = string(b)
 		}
-		out = "Package: " + args[1] + "\nStatus: install user installed\nVersion: " + candidate(f.t) + "-1\nArchitecture: x86_64\n"
-		if f.fault == "old" && args[1] == "homenet-access" {
-			out = strings.Replace(out, candidate(f.t)+"-1", "4.13.1-1", 1)
-		}
-	case cmd == "opkg list-installed homenet-access", cmd == "tailscale version":
+	case cmd == "tailscale version":
 		if cmd == "tailscale version" && (f.fault == "memory" || f.fault == "space") {
 			f.t.Fatal("ran Tailscale before resource checks")
 		}
@@ -90,7 +98,7 @@ func (f *accessFake) Run(_ context.Context, name string, args []string, stdin []
 				return nil, nil, 52, nil
 			}
 		}
-		if args[0] != "-q" || args[len(args)-1] != "https://github.com/nbsean/HomeNet/releases/download/v"+releaseVersion(f.t)+"/homenet-access_"+releaseVersion(f.t)+"-1_x86_64.ipk" ||
+		if args[0] != "-q" || args[len(args)-1] != "https://github.com/nbsean/HomeNet/releases/download/v"+releaseVersion(f.t)+"/homenet-access-"+candidate(f.t)+"-r1-x86_64.apk" ||
 			!strings.Contains(cmd, "--proto =https --proto-redir =https") || !strings.Contains(cmd, "--max-filesize 4") {
 			f.t.Fatal("curl arguments")
 		}
@@ -105,7 +113,11 @@ func (f *accessFake) Run(_ context.Context, name string, args []string, stdin []
 		if err := os.WriteFile(f.path, []byte(data), 0600); err != nil {
 			f.t.Fatal(err)
 		}
-	case cmd == "opkg --noaction install "+f.path:
+	case name == "apk" && strings.HasSuffix(cmd, " verify "+f.path):
+		if f.fault == "bad-signature" {
+			return nil, nil, 1, nil
+		}
+	case name == "apk" && strings.HasSuffix(cmd, " add --simulate "+f.path):
 		if f.fault == "preflight" {
 			return nil, nil, 1, nil
 		}
@@ -115,7 +127,7 @@ func (f *accessFake) Run(_ context.Context, name string, args []string, stdin []
 		if f.fault == "pending" {
 			os.WriteFile(filepath.Join(f.host.etc, "ts-exit-pending"), nil, 0600)
 		}
-	case cmd == "opkg install "+f.path:
+	case name == "apk" && strings.HasSuffix(cmd, " add "+f.path):
 		if b, err := os.ReadFile(f.host.pending()); err != nil || string(b) != platform.SHA256Hex([]byte("good")) {
 			f.t.Fatal("missing write checkpoint")
 		}
@@ -135,12 +147,27 @@ func (f *accessFake) Run(_ context.Context, name string, args []string, stdin []
 	}
 	return []byte(out), nil, 0, nil
 }
+func installAccessPublicKey(t *testing.T, root string) {
+	t.Helper()
+	dir := filepath.Join(root, "keys.d")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	key, err := os.ReadFile("../../packaging/apk/keys/homenet.pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "homenet.pub"), key, 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAccessInstall(t *testing.T) {
 	old := accessPins
 	defer func() { accessPins = old }()
 	digest := platform.SHA256Hex([]byte("good"))
 	accessPins = fixturePins(t, digest)
-	if pinnedAccess(candidate(t)+"-1", "other", accessPins).digest != "" || pinnedAccess("4.13.2-1", "x86_64", accessPins).digest != "" {
+	if pinnedAccess(apk.Driver{}, candidate(t)+"-r1", "other", accessPins).digest != "" || pinnedAccess(apk.Driver{}, "4.13.2-r1", "x86_64", accessPins).digest != "" {
 		t.Fatal("foreign package selected")
 	}
 	for _, fault := range []string{"ok", "memory", "space", "tailscale", "download", "checksum", "preflight", "swap", "pending", "package", "verify", "existing", "proxy", "twice", "unavailable", "cert", "size", "notfound"} {
@@ -150,7 +177,8 @@ func TestAccessInstall(t *testing.T) {
 			t.Setenv("HOMENET_RUN_DIR", root)
 			t.Setenv("HOMENET_ETC", root)
 			f := &accessFake{t: t, fault: fault}
-			h := accessHost{run: f, etc: root, bin: filepath.Join(root, "bin"), init: filepath.Join(root, "init"), tmp: root, ctx: t.Context(), resources: func(p accessPackage) string {
+			installAccessPublicKey(t, root)
+			h := accessHost{backend: apk.Driver{}, run: f, etc: root, bin: filepath.Join(root, "bin"), init: filepath.Join(root, "init"), tmp: root, ctx: t.Context(), resources: func(p accessPackage) string {
 				if fault == "memory" || fault == "space" {
 					return fault
 				}
@@ -235,7 +263,8 @@ func TestAccessLostWorker(t *testing.T) {
 	t.Setenv("HOMENET_BACKUP_DIR", root)
 	t.Setenv("HOMENET_RUN_DIR", root)
 	f := &accessFake{t: t}
-	h := accessHost{run: f, etc: root, init: filepath.Join(root, "init"), bin: filepath.Join(root, "bin"), tmp: root, resources: func(accessPackage) string { return "" }, ctx: t.Context()}
+	installAccessPublicKey(t, root)
+	h := accessHost{backend: apk.Driver{}, run: f, etc: root, init: filepath.Join(root, "init"), bin: filepath.Join(root, "bin"), tmp: root, resources: func(accessPackage) string { return "" }, ctx: t.Context()}
 	f.host = h
 	write := func(path, data string) {
 		t.Helper()
@@ -323,7 +352,8 @@ func TestAccessCancelBeforeWrite(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	log := new(bytes.Buffer)
-	h := accessHost{run: f, etc: root, init: filepath.Join(root, "init"), bin: filepath.Join(root, "bin"), tmp: root, resources: func(accessPackage) string { return "" }, ctx: ctx}
+	installAccessPublicKey(t, root)
+	h := accessHost{backend: apk.Driver{}, run: f, etc: root, init: filepath.Join(root, "init"), bin: filepath.Join(root, "bin"), tmp: root, resources: func(accessPackage) string { return "" }, ctx: ctx}
 	f.host = h
 	worker := accessWorker{accessHost: h, log: log}
 	if s := worker.execute(pin); s != "interrupted" || f.writes != 0 || exists(h.pending()) || exists(h.path()) {

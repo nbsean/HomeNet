@@ -384,6 +384,10 @@
       mem_total_kb: mem.state && mem.state !== 'loaded' ? null : counter(mem.total_kb),
       mem_available_kb: mem.state && mem.state !== 'loaded' ? null : counter(mem.available_kb),
       core_version: coreVersion(r.env?.core),
+      naive: r.env?.stale ? {} : Object.fromEntries(['out','https','quic','uot'].map(k => {
+        const v=r.env?.capabilities?.['naive_'+k];
+        return [k,v==='yes'||v==='no'?v:'unknown'];
+      })),
       mem_total_mib: tot == null ? null : Math.round(tot / 1024),
       mem_free_mib: av == null ? null : Math.round(av / 1024),
       oom_known: oomKnown,

@@ -4,14 +4,21 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, nullcontext
 import hashlib
-import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
-import tarfile
+import sys
 import tempfile
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.packages import catalog
+from scripts.packages.build import PRIVATE, inspect, evidence, inventory, pin, sha
+from scripts.size_limits import limits, package_limits
 
 
 def output(*args):
@@ -23,58 +30,77 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def member(archive, name):
-    return archive.extractfile("./" + name).read()
+EVIDENCE = {"stdlib-arm64.txt", "stdlib-amd64.txt", "router-binaries.txt",
+            "go-version.txt", "mod-verify.txt", "changes.txt", "unsigned.txt"}
 
 
-# Reject secrets without ever printing the matched bytes.
-PRIVATE = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|(?<![A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{24,}|nzp_[a-zA-Z0-9_-]{16,}|github_pat_[a-zA-Z0-9_]{42,})")
-RPC_LINK = "usr/libexec/rpcd/homenet"
-WEB_LINK = "www/luci-static/resources/homenet-web"
-LINKS = {RPC_LINK: "/usr/bin/homenet", WEB_LINK: "/usr/share/homenet/www"}
-EVIDENCE = {"stdlib-arm64.txt","stdlib-amd64.txt","router-binaries.txt",
-            "go-version.txt","mod-verify.txt","changes.txt"}
+def checksums(path):
+    result = {}
+    for line in path.read_text(encoding="ascii").splitlines():
+        digest, name = line.split("  ")
+        require(name not in result, "Duplicate checksum entry")
+        require(re.fullmatch("[0-9a-f]{64}", digest), "Invalid checksum")
+        result[name] = digest
+    return result
 
 
-def payload_links(pkg, local, major):
-    rpc_owner = "homenet"
-    owners = {RPC_LINK: rpc_owner, WEB_LINK: "luci-app-homenet"}
-    return {name for name, owner in owners.items() if owner == pkg}
+def unique_fields(pairs):
+    fields = dict(pairs)
+    require(len(fields) == len(pairs), "Duplicate release proof field")
+    return fields
 
 
-def safe_archive(archive, package, evidence=None, *, links=()):
-    seen = set()
-    files, times = [], []
-    for entry in archive:
-        name = entry.name.removeprefix("./")
-        if name in ("", ".") and entry.isdir():
-            continue
-        require(name not in seen and not name.startswith("/") and
-                not any(p in ("", "..", ".") for p in name.split("/")), "Invalid archive path: " + package)
-        require(".codex-attachments" not in name.casefold().split("/"), "Local attachment in " + package)
-        seen.add(name)
-        if evidence is not None:
-            # Hash the installed names, ownership, permissions and links. Never
-            # expose individual file names, content or timestamps in a report.
-            files.append([name, entry.type.hex(), entry.mode, entry.uid, entry.gid, entry.linkname])
-            times.append((name, entry.mtime))
-        if entry.issym() or name in LINKS:
-            require(entry.issym() and not entry.size and name in links and
-                    LINKS[name] == entry.linkname, "Unexpected link: " + package)
-            continue
-        if entry.isdir():
-            continue
-        require(entry.isfile() and not entry.mode & 0o6000 and entry.size <= 16 << 20, package)
-        require(not re.search(r"(?i)(?:^|/)(?:secrets?\.ya?ml|intent\.json|access\.json|\.env(?:\..*)?|id_rsa|id_ed25519)$|\.(?:pem|key|p12|pfx|log|bak)$",name),
-                "Private file in " + package)
-        data = archive.extractfile(entry).read()
-        require(not PRIVATE.search(data), "Credential marker in " + package)
-        if evidence is not None:
-            files[-1].append(hashlib.sha256(data).hexdigest())
-    require(seen.issuperset(links), "Missing link: " + package)
-    if evidence is not None:
-        for field, rows in (("files", files), ("times", times)):
-            evidence[field] = hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
+def verify_release_proof(folder, tag, manifest, local):
+    from scripts.packages.apk import inputs
+
+    proof = json.loads((folder / "release-proof.json").read_bytes(), object_pairs_hook=unique_fields)
+    require(isinstance(proof, dict) and set(proof) == {"tag", "commit", "key_sha256", "signed", "unsigned"},
+            "Invalid release proof fields")
+    commit = proof["commit"]
+    require(isinstance(commit, str) and (re.fullmatch("[0-9a-f]{40}", commit) or (local and not commit)),
+            "Invalid release proof commit")
+    expected = (os.environ.get("HN_BUILD_COMMIT") if local else
+                output("git", "rev-parse", f"refs/tags/{tag}^{{commit}}").decode().strip())
+    require((local and not expected) or commit == expected, "Release proof commit mismatch")
+
+    if local and not commit and os.environ.get("HN_APK_KEYS"):
+        # Local smoke builds use one disposable public key supplied out of band.
+        keys = list(Path(os.environ["HN_APK_KEYS"]).glob("*.pub"))
+        require(len(keys) == 1, "Expected one trusted local APK public key")
+        key = keys[0]
+        require(key.is_file() and not key.is_symlink(), "Missing trusted APK public key")
+    else:
+        key = inputs.trusted()
+    trusted = key.read_bytes()
+    require((folder / "homenet.pub").read_bytes() == trusted, "Untrusted APK public key")
+    require(proof["tag"] == tag and proof["key_sha256"] == sha(trusted), "Release tag or key mismatch")
+    signed = {a.filename: manifest[a.filename] for a in catalog.matrix(tag[1:]) if a.backend == "apk"}
+    require(proof["signed"] == signed, "Signed APK digests differ from release proof")
+    unsigned = proof["unsigned"]
+    require(isinstance(unsigned, dict) and set(unsigned) == set(signed)
+            and all(isinstance(d, str) and re.fullmatch("[0-9a-f]{64}", d) for d in unsigned.values()),
+            "Invalid unsigned APK digests")
+    source = folder / "unsigned.txt"
+    if local and source.exists():
+        require(source.is_file() and not source.is_symlink() and checksums(source) == unsigned,
+                "Unsigned APK digests differ from build evidence")
+    return trusted
+
+
+@contextmanager
+def isolated_keys(trusted):
+    # The native verifier trusts every key in --keys-dir. Expose only the checked bytes.
+    with tempfile.TemporaryDirectory() as keys:
+        (Path(keys) / "homenet.pub").write_bytes(trusted)
+        previous = os.environ.get("HN_APK_KEYS")
+        os.environ["HN_APK_KEYS"] = keys
+        try:
+            yield
+        finally:
+            if previous is None:
+                os.environ.pop("HN_APK_KEYS", None)
+            else:
+                os.environ["HN_APK_KEYS"] = previous
 
 
 def package_difference(before, after):
@@ -146,27 +172,9 @@ def verify(repo, tag, folder, commit=None):
     return count
 
 
-def frontend_control(fields, pkg, major, version=""):
-    platform = "uhttpd, uhttpd-mod-ubus, rpcd" if pkg == "homenet-web" else "luci-base, rpcd"
-    deps = [line for line in fields if re.match(r"(?i)^(depends\s*:|[ \t])", line)]
-    floor = version if "~rc" in version else f"{major}.0.0"
-    require(deps == [f"Depends: {platform}, homenet (>= {floor})"], "Unexpected dependency: " + pkg)
-
-
-def access_control(ctl, fields, package):
-    deps = [line for line in fields if line.startswith("Depends:")]
-    require(deps == ["Depends: tailscale"], "Unexpected dependency: " + package)
-    for hook in ("prerm", "postinst"):
-        path = "./" + hook
-        require(path in ctl.getnames(), "Missing " + hook)
-        item = ctl.getmember(path)
-        require(item.isfile() and item.size and item.mode == 0o755 and
-                member(ctl, hook).startswith(b"#!/bin/sh\n"), "Invalid " + hook)
-
-
-def check_sizes(caps, packages, sizes):
+def check_sizes(caps, packages, sizes, backend=None):
     for pkg, value in packages.items():
-        remaining = caps["HOMENET_IPK_MAX"] - value
+        remaining = package_limits(backend) - value
         require(value > 0 and remaining >= 0, "Size limit: " + pkg)
         print(f"SIZE {pkg}: {value} bytes ({remaining} bytes free)")
         if remaining < caps["WARN_FREE_BYTES"]:
@@ -186,26 +194,19 @@ def check_sizes(caps, packages, sizes):
 def verify_files(folder, tag, published=None, details=None):
     local = published is None
     require(re.fullmatch(r"v(0|[1-9][0-9]*)([.](0|[1-9][0-9]*)){2}(-rc[.][1-9][0-9]*)?", tag), "Invalid tag")
-    asset_version = tag[1:] + "-1"
-    version = asset_version.replace("-rc.", "~rc")
-    major = int(tag[1:].split(".")[0])
-    arches = ["aarch64_cortex-a53", "aarch64_cortex-a53_neon-vfpv4", "aarch64_generic", "x86_64"]
-    core = [f"homenet_{asset_version}_{a}.ipk" for a in arches]
-    access = [f"homenet-access_{asset_version}_{a}.ipk" for a in arches]
-    packages = core + access + [f"{p}_{asset_version}_all.ipk" for p in ("homenet-web", "luci-app-homenet")]
-    licenses = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
-    expected = set(packages + licenses + ["homenet-serve_linux_arm64", "homenet-serve_linux_amd64"])
+    version = tag[1:]
+    expected = set(catalog.assets(version))
+    licenses = ("LICENSE", "THIRD_PARTY_NOTICES.md")
     if local:
         assets = {p.name: None for p in folder.iterdir() if p.name not in EVIDENCE}
     else:
         assets = {a["name"]: a for a in published}
         require(len(assets) == len(published), "Duplicate attachment")
     require(set(assets) == expected | {"sha256sums"}, "Unexpected attachment inventory")
-    manifest = {}
-    for line in (folder / "sha256sums").read_text().splitlines():
-        digest, name = line.split("  ")
-        require(name not in manifest, "Duplicate checksum entry")
-        manifest[name] = digest
+    for name in assets:
+        p = folder / name
+        require(p.is_file() and not p.is_symlink() and 0 < p.stat().st_size <= 32 << 20, name)
+    manifest = checksums(folder / "sha256sums")
     require(set(manifest) == expected, "Incomplete checksum manifest")
     for name, asset in assets.items():
         data = (folder / name).read_bytes()
@@ -220,68 +221,38 @@ def verify_files(folder, tag, published=None, details=None):
         original = ((Path(__file__).resolve().parents[1] / name).read_bytes() if local else
                     output("git", "show", f"refs/tags/{tag}:{name}"))
         require((folder / name).read_bytes() == original, name)
-    sizes = {}
-    # Reconstruct the exact linker input independently from the artifacts.
-    pins = {}
-    for package in access + [p for p in packages if p not in access]:
-        pkg, arch = package.removesuffix(".ipk").split(f"_{asset_version}_")
-        record = {}
-        if details is not None:
-            record = {"data": {}, "control": {}, "sha256": manifest[package]}
-            details[package] = record
-        with tarfile.open(folder / package) as outer:
-            safe_archive(outer, package)
-            with tarfile.open(fileobj=io.BytesIO(member(outer, "control.tar.gz"))) as ctl:
-                safe_archive(ctl, package, record.get("control"))
-                fields = member(ctl, "control").decode().splitlines()
-                require(f"Version: {version}" in fields and "License: GPL-3.0-or-later" in fields, package)
-                require(f"Package: {pkg}" in fields and f"Architecture: {arch}" in fields, package)
-                if pkg in ("homenet-web", "luci-app-homenet"):
-                    frontend_control(fields, pkg, major, version[:-2])
-                if package in access:
-                    access_control(ctl, fields, package)
-                    installed = [s[16:] for s in fields if s.startswith("Installed-Size: ")]
-                    require(len(installed) == 1 and installed[0].isdigit() and
-                            0 < int(installed[0]) <= 32 << 20, package)
-                    size = (folder / package).stat().st_size
-                    require(0 < size <= 8 << 20, package)
-                    pins[arch] = f"{version},{arch},{size},{installed[0]},{manifest[package]}"
-            with tarfile.open(fileobj=io.BytesIO(member(outer, "data.tar.gz"))) as payload:
-                safe_archive(payload, package, record.get("data"), links=payload_links(pkg, local, major))
-                if local:
-                    if package in core:
-                        sizes[arch] = payload.getmember("./usr/bin/homenet").size
-                    if pkg == "homenet-web":
-                        sizes["www"] = sum(e.size for e in payload if e.isfile() and
-                                           e.name.startswith("./usr/share/homenet/www/"))
-                if pkg == "homenet-web":
-                    notice = "homenet-web/assets/NOTICE.md"
-                    original = ((Path(__file__).resolve().parents[1] / notice).read_bytes() if local else
-                                output("git","show",f"refs/tags/{tag}:{notice}"))
-                    require(member(payload,"usr/share/doc/homenet-web/NOTICE.md")==original,"Web notice mismatch")
-                if package in core or package in access:
-                    if package in access:
-                        programs = ["usr/bin/homenet-access", "etc/init.d/homenet-access"]
-                        for path in programs:
-                            pins[arch] += "," + hashlib.sha256(member(payload, path)).hexdigest()
-                        for path in programs:
-                            entry = payload.getmember("./" + path)
-                            require(entry.isfile() and entry.size and entry.mode == 0o755, path)
-                    else:
-                        expected_pins = "".join(pins[a] + ";" for a in
-                            ("aarch64_cortex-a53", "aarch64_generic", "aarch64_cortex-a53_neon-vfpv4", "x86_64"))
-                        binary = member(payload, "usr/bin/homenet")
-                        require(binary.count(expected_pins.encode() + b"\x00") == 1,
-                                "Companion pins mismatch: " + package)
-                    for name in licenses:
-                        require(member(payload, f"usr/share/doc/{pkg}/" + name) ==
-                                (folder / name).read_bytes(), f"{package}/{name}")
-    if local:
-        # The release comparison runs separately after reproducibility checks.
-        from size_limits import limits
-        caps = limits()
-        check_sizes(caps, {pkg: (folder/pkg).stat().st_size for pkg in core}, sizes)
+    keys = isolated_keys(verify_release_proof(folder, tag, manifest, local)) if "apk" in catalog.BACKENDS else nullcontext()
+    with keys:
+        verify_packages(folder, version, manifest, details)
     return len(assets)
+
+
+def verify_packages(folder, version, manifest, details):
+    rows, pins, binaries = [], "", {}
+    caps = limits()
+    for asset in catalog.matrix(version):
+        name = asset.filename
+        path = folder / name
+        files, scripts, installed, times, stamps = inspect(asset, path)
+        rows.append(inventory(asset, files, scripts))
+        if details is not None:
+            details[name] = evidence(asset, files, scripts, installed, times, stamps, manifest[name])
+        if asset.package == "homenet-access":
+            pins += pin(asset, path, files, installed)
+        if asset.description["binary"]:
+            binary = files["usr/bin/" + asset.package][2]
+            key = asset.package, asset.cpu
+            require(binaries.setdefault(key, sha(binary)) == sha(binary), "Binary differs between formats or aliases")
+            machine = 62 if asset.cpu == "amd64" else 183
+            require(binary[:6] == b"\x7fELF\x02\x01" and int.from_bytes(binary[18:20], "little") == machine,
+                    "Invalid binary architecture: " + name)
+            if asset.package == "homenet":
+                require(binary.count(pins.encode() + b"\0") == 1, "Companion pins mismatch: " + name)
+                check_sizes(caps, {name: path.stat().st_size}, {asset.arch: len(binary)}, asset.backend)
+        if asset.package == "homenet-web":
+            size = sum(len(v) for p, (_, _, v) in files.items() if p.startswith("usr/share/homenet/www/"))
+            check_sizes(caps, {}, {"www": size})
+    require((folder / "payloads.tsv").read_bytes() == "".join(rows).encode(), "Payload inventory mismatch")
 
 
 def main():

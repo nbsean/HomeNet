@@ -2,6 +2,7 @@ name: Release build
 
 # Reproducible release build of a tag, twice, offline, in the pinned toolchain
 # image; both builds must be byte-identical.
+#  - push to main: rehearse the complete signing sequence with an ephemeral key.
 #  - push of a v* tag: build, then create a DRAFT release with the assets and
 #    sha256sums (a maintainer reviews and publishes it; nothing is published
 #    automatically).
@@ -11,11 +12,14 @@ name: Release build
 on:
   push:
     tags: ['v*']
+    branches: [main]
   pull_request:
     paths:
       - '.github/workflows/release.yml'
       - '.github/workflows/audit-published.yml'
       - 'scripts/release-build.sh'
+      - 'scripts/packages/**'
+      - 'tests/packages/**'
       - 'scripts/release-version.py'
       - 'scripts/release_docs.py'
       - 'scripts/release_notes.py'
@@ -65,13 +69,81 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # golang:1.26.11-bookworm, pinned by digest (the image the releases were built with)
+  # golang:1.26.11-bookworm, pinned by digest
   IMAGE: golang@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
 
 jobs:
-  build:
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'nbsean/HomeNet'
+    environment: Release
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - name: Check tag, main ancestry and independent public key pin
+        env:
+          HN_KEY_SHA256: ${{ vars.HN_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+          python3 scripts/release-version.py
+          python3 scripts/packages/apk/inputs.py
+          mkdir "$RUNNER_TEMP/keys"
+          cp packaging/apk/keys/homenet.pub "$RUNNER_TEMP/keys/"
+          git log -1 --format=%ct HEAD > "$RUNNER_TEMP/sde"
+          git archive --format=tar -o "$RUNNER_TEMP/src.tar" HEAD
+      - name: Prepare pinned host tools and Go modules
+        run: |
+          set -euo pipefail
+          sh packaging/apk/fetch.sh "$RUNNER_TEMP/tools"
+          mkdir "$RUNNER_TEMP/gomod"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/gomod:/gomod" -w /src \
+            -e GOMODCACHE=/gomod -e GOFLAGS=-mod=readonly "$IMAGE" go mod download
+      - name: Compare unsigned Access builds
+        run: bash scripts/packages/apk/stage.sh access
+      - name: Sign verified Access inputs
+        env:
+          SIGNING_KEY: ${{ secrets.HN_APK_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          key=$SIGNING_KEY
+          unset SIGNING_KEY
+          printf '%s\n' "$key" | bash scripts/packages/apk/sign.sh access
+      - name: Bind signed Access pins and compare remaining unsigned builds
+        run: bash scripts/packages/apk/stage.sh remaining
+      - name: Sign remaining inputs and verify all packages
+        env:
+          SIGNING_KEY: ${{ secrets.HN_APK_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          key=$SIGNING_KEY
+          unset SIGNING_KEY
+          printf '%s\n' "$key" | bash scripts/packages/apk/sign.sh remaining
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/input/*.apk
+            ${{ runner.temp }}/input/unsigned.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: sign
+    if: >-
+      !cancelled() && (needs.sign.result == 'success' ||
+      (needs.sign.result == 'skipped' && (github.event_name != 'push' || github.ref_type == 'branch')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
     outputs:
       tag: ${{ steps.ref.outputs.tag }}
     steps:
@@ -82,7 +154,7 @@ jobs:
         run: |
           set -eu
           tag="${IN_TAG:-$GITHUB_REF_NAME}"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$GITHUB_REF_TYPE:$GITHUB_EVENT_NAME" = branch:push ]; then
             echo "tag=pr-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -91,37 +163,19 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.sha || format('refs/tags/{0}', steps.ref.outputs.tag) }}
+          ref: ${{ github.event_name != 'workflow_dispatch' && github.sha || format('refs/tags/{0}', steps.ref.outputs.tag) }}
           fetch-depth: 0
           persist-credentials: false
 
-      # homenet-access reads VERSION directly. The other three packages
-      # also embed the version in their SDK and standalone build scripts.
-      - name: Tag matches the package versions
-        if: github.event_name != 'pull_request'
+      - name: Match the single release version
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag')
         env:
           TAG: ${{ steps.ref.outputs.tag }}
         run: |
           set -eu
-          want="${TAG#v}"
-          if [ -f VERSION ]; then
-            [ "$(cat VERSION)" = "$want" ] || { echo "VERSION differs from tag" >&2; exit 1; }
-            python3 scripts/release-version.py
-          fi
-          want="${want/-rc./~rc}"
-          bad=0
-          for f in packaging/homenet/build-ipk.sh homenet-web/build-ipk.sh luci-app-homenet/build-ipk.sh; do
-            v=$(sed -n 's/^PKG_VERSION=//p' "$f")
-            echo "$f: PKG_VERSION=$v"
-            [ "$v" = "$want" ] || { echo "FAIL: $f has PKG_VERSION=$v, the tag is $TAG" >&2; bad=1; }
-          done
-          for f in packaging/homenet/Makefile homenet-web/Makefile luci-app-homenet/Makefile; do
-            v=$(sed -n 's/^PKG_VERSION:=//p' "$f")
-            echo "$f: PKG_VERSION:=$v"
-            [ "$v" = "$want" ] || { echo "FAIL: $f has PKG_VERSION:=$v, the tag is $TAG" >&2; bad=1; }
-          done
-          [ "$bad" = 0 ] || exit 1
-          echo "all six version entries are $want"
+          test "$(cat VERSION)" = "${TAG#v}"
+          python3 scripts/release-version.py
+
       - name: Source archive and timestamp of the tagged commit
         run: |
           set -eu
@@ -130,13 +184,56 @@ jobs:
           git archive --format=tar -o "$RUNNER_TEMP/src.tar" HEAD
           echo "commit $(cat "$RUNNER_TEMP/commit") sde $(cat "$RUNNER_TEMP/sde")"
 
-      - name: Fill the module cache (only network step)
+      - name: Fill the module cache and prepare pinned host tools
         run: |
           set -euo pipefail
+          sh packaging/apk/fetch.sh "$RUNNER_TEMP/tools"
           mkdir -p "$RUNNER_TEMP/gomod" "$RUNNER_TEMP/s"
           tar -xf "$RUNNER_TEMP/src.tar" -C "$RUNNER_TEMP/s"
           docker run --rm -v "$RUNNER_TEMP/s:/src:ro" -v "$RUNNER_TEMP/gomod:/gomod" -e GOMODCACHE=/gomod -e GOFLAGS=-mod=readonly \
             -w /src "$IMAGE" go mod download -x 2>&1 | tail -n 3
+
+      - name: Create one disposable key for both PR runs
+        if: github.event_name == 'pull_request'
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/keys" "$RUNNER_TEMP/input"
+          openssl genrsa -out "$RUNNER_TEMP/input/test" 2048
+          chmod 0640 "$RUNNER_TEMP/input/test"
+          openssl rsa -in "$RUNNER_TEMP/input/test" -pubout -out "$RUNNER_TEMP/keys/test.pub"
+
+      - name: Prepare public keys for official builds
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag')
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys" "$RUNNER_TEMP/input"
+          cp packaging/apk/keys/homenet.pub "$RUNNER_TEMP/keys/"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        with:
+          name: signed-${{ github.sha }}
+          path: ${{ runner.temp }}/input
+      - name: Rebuild published packages with public inputs only
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ref.outputs.tag }}
+        run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.apk' -D "$RUNNER_TEMP/input"
+      - name: Rehearse both signer phases on main without environment access
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP"
+          mkdir "$t/keys"
+          umask 077
+          openssl genrsa -out "$t/temporary" 3072
+          openssl pkey -in "$t/temporary" -pubout -out "$t/keys/homenet.pub"
+          chmod 644 "$t/keys/homenet.pub"
+          umask 022
+          for phase in access remaining; do
+            bash scripts/packages/apk/stage.sh "$phase"
+            bash scripts/packages/apk/sign.sh "$phase" < "$t/temporary"
+          done
+          rm -f "$t/temporary"
 
       - name: Build A and B offline
         shell: bash
@@ -145,21 +242,34 @@ jobs:
           # Separate writable layers, caches and outputs. No access to the other build.
           t=$RUNNER_TEMP
           sde=$(cat "$t/sde")
+          commit=""
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF_TYPE:$GITHUB_EVENT_NAME" = tag:push ]; then
+            commit=$(cat "$t/commit")
+          fi
           pids=()
           for n in A B; do
             mkdir -p "$t/$n/out" "$t/$n/keeper"
+            chmod g+rwx "$t/$n/out" "$t/$n/keeper"
             docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-              --user "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-build \
+              -v "$t/tools:/tools:ro" -v "$t/keys:/keys:ro" -v "$t/input:/input:ro" \
+              -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/keys \
+              --user 0:0 --group-add "$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-build \
               -v "$t/src.tar:/src.tar:ro" -v "$t/gomod:/gomod:ro" -v "$t/$n/out:/out" \
-              -v "$t/$n/keeper:/keeper" -e "BUILD=$n" -e "EVENT=$GITHUB_EVENT_NAME" \
+              -v "$t/$n/keeper:/keeper" -e "HN_BUILD_COMMIT=$commit" -e "BUILD=$n" -e "EVENT=$GITHUB_EVENT_NAME" \
               -e GOMODCACHE=/gomod -e "SDE=$sde" "$IMAGE" sh -ec '
-                mkdir /tmp/src; cd /tmp/src; tar xf /src.tar
+                mkdir /tmp/src; cd /tmp/src; tar --no-same-owner -xf /src.tar
+                if [ "$EVENT" = pull_request ]; then
+                  export HN_APK_TEST_KEY=/input/test
+                else
+                  export HN_SIGNED_INPUTS=/input
+                fi
                 sh scripts/release-build.sh /tmp/src /out "$SDE"
                 if [ "$EVENT" = pull_request ]; then
                   sh scripts/build-rule-keeper.sh /keeper
                   if [ "$BUILD" = A ]; then
                     python3 -B -m unittest discover -s tests -p test_size_limits.py
                     python3 -B -m unittest discover -s tests -p test_release_workflow.py
+                    python3 -B -m unittest discover -s tests/packages/apk -p test_release.py
                   fi
                 fi' > "$t/$n/build.log" 2>&1 &
             pids+=("$!")
@@ -182,8 +292,9 @@ jobs:
           done
           # The product apply path checks EUID. Only the disposable test
           # process is UID 0, with no capabilities or host mounts.
-          tar -cf - src.tar A/keeper A/out | docker run -i --rm --network none \
+          tar -cf - src.tar A/keeper A/out tools/bin tools/lib keys | docker run -i --rm --network none \
             --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e HN_APK=/tmp/tools/bin/apk -e HN_APK_KEYS=/tmp/keys \
             --tmpfs /tmp:exec,nosuid,nodev,size=256m -w /tmp "$IMAGE" sh -ec '
               tar --no-same-owner -xf -
               mkdir src; cd src; tar --no-same-owner -xf ../src.tar
@@ -201,25 +312,18 @@ jobs:
             n=$((n + 1))
           done
           echo "REPRODUCIBLE: $n files identical"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            cmp input/unsigned.txt A/out/unsigned.txt
+          fi
           cat A/out/sha256sums
           (cd A/out && sha256sum -c sha256sums)
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ -f s/packaging/homenet-access/build-ipk.sh ]; then
-            detail=()
-            if grep -q -- '--package-details' s/scripts/audit-release.py; then
-              detail=(--package-details "$RUNNER_TEMP/package-details.json")
-            fi
-            python3 s/scripts/audit-release.py --local A/out "${detail[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-            if [ -f s/scripts/release_notes.py ]; then
-              python3 s/scripts/release_notes.py "$GITHUB_REPOSITORY" A/out/sha256sums > A/out/changes.txt
-            elif [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
-              echo "Missing release notes generator" >&2
-              exit 1
-            fi
-          fi
+          export HN_APK="$PWD/tools/bin/apk" HN_APK_KEYS="$PWD/keys"
+          python3 s/scripts/audit-release.py --local A/out --package-details "$RUNNER_TEMP/package-details.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 s/scripts/release_notes.py "$GITHUB_REPOSITORY" A/out/sha256sums > A/out/changes.txt
           grep -q 'all modules verified' A/out/mod-verify.txt
 
       - name: Bind both matching builds to the tagged commit
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           TAG: ${{ steps.ref.outputs.tag }}
         run: |
@@ -228,7 +332,7 @@ jobs:
           test "$(cat "$RUNNER_TEMP/commit")" = "$GITHUB_SHA"
           { printf '%s\n' "$TAG" "$GITHUB_SHA"; sha256sum sha256sums; cat sha256sums; } > "$RUNNER_TEMP/build-proof.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           name: build-proof-${{ steps.ref.outputs.tag }}
           path: |
@@ -262,14 +366,14 @@ jobs:
                   mkdir /tmp/src; cd /tmp/src; tar xf /previous.tar
                   sh scripts/release-build.sh /tmp/src /out "$SDE"
                   python3 scripts/audit-release.py --local /out' > "$t/previous.log" 2>&1; then
-              test -f "$t/previous/homenet-web_${base#v}-1_all.ipk"
-              options=(--previous /previous)
+              options=(--previous /previous --previous-tag "$base")
             else
               echo "::warning::Cannot rebuild $base offline. Only the current measurements are available."
             fi
           fi
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             "${runner[@]}" \
+            -v "$t/tools:/tools:ro" -v "$t/keys:/keys:ro" -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/keys \
             -v "$t/s:/src:ro" -v "$t/A/out:/current:ro" -v "$t/previous:/previous:ro" \
             -v "$t/gomod:/gomod:ro" -v "$t/metrics:/metrics" -e GOMODCACHE=/gomod -w /src "$IMAGE" \
             python3 scripts/release-metrics.py --current /current --output /metrics "${options[@]}"
@@ -296,7 +400,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pub"
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/pub"
           cd "$RUNNER_TEMP"
-          diff -u <(cd A/out && ls -1 *.ipk homenet-serve_linux_* LICENSE THIRD_PARTY_NOTICES.md sha256sums | sort) <(cd pub && ls -1 | sort)
+          diff -u <((awk '{print $2}' A/out/sha256sums; echo sha256sums) | sort) <(cd pub && ls -1 | sort)
           n=0
           for f in $(cd pub && ls); do
             cmp "pub/$f" "A/out/$f" || { echo "FAIL: published $f differs from the rebuild" >&2; exit 1; }
@@ -305,20 +409,15 @@ jobs:
           echo "MATCHES_PUBLISHED: $n assets identical to the published $TAG release"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag')
         with:
           name: release-${{ steps.ref.outputs.tag }}
-          path: |
-            ${{ runner.temp }}/A/out/*.ipk
-            ${{ runner.temp }}/A/out/homenet-serve_linux_*
-            ${{ runner.temp }}/A/out/LICENSE
-            ${{ runner.temp }}/A/out/THIRD_PARTY_NOTICES.md
-            ${{ runner.temp }}/A/out/sha256sums
-            ${{ runner.temp }}/A/out/*.txt
+          path: ${{ runner.temp }}/A/out/
           retention-days: 14
 
   draft:
-    if: github.event_name == 'push'
-    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.sign.result == 'success' && needs.build.result == 'success'
+    needs: [sign, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -348,6 +447,8 @@ jobs:
           grep -Fx "## HomeNet $TAG" changes.txt >/dev/null
           flags=()
           if [[ "$TAG" == *-rc.* ]]; then flags=(--prerelease --latest=false); fi
+          mapfile -t assets < <(awk '{print $2}' sha256sums)
+          test "${#assets[@]}" -gt 0
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag "${flags[@]}" --title "$TAG" \
             --notes-file changes.txt \
-            *.ipk homenet-serve_linux_* LICENSE THIRD_PARTY_NOTICES.md sha256sums
+            "${assets[@]}" sha256sums

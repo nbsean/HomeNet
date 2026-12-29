@@ -3,9 +3,9 @@
 
 `vps/acme-renew.sh` 仅在 **VPS 侧**运行（路由器本身不执行 ACME 客户端），用于为 `vless-ws-tls` / 自有域名节点签发证书并每天自动检查续期；路由器控制台也可通过「立即续期」（`task_start_acme_renew`）远程触发同一脚本。
 
-- 首次签发和续期都先核对证书与私钥。已登记、正在运行且使用该域名证书的宿主机节点有 70 分钟热加载时间。Docker 节点继续自行加载证书。
+- 首次签发和续期都先核对证书与私钥。受管 Naive 节点会立即验证新证书及实际通流。其他正在运行的受管宿主机节点有 70 分钟热加载时间，其他 Docker 节点继续自行加载证书。
 
-*English summary: `acme-renew.sh` runs on the VPS only (via systemd timer, manual CLI, or router `task_start_acme_renew`). It drives an operator-installed ACME client (acme.sh or lego), writes `/etc/homenet-xray/tls/<host>.crt|.key`, and allows 70 minutes for hot reload. The verifier restarts only affected, running managed host services that fail verification. If verification still fails, it attempts to restore the previous certificate pair when available. Docker nodes reload their own certificates. It never downloads clients, opens firewall ports, or exports ACME account keys.*
+*English summary: `acme-renew.sh` runs on the VPS only (via systemd timer, manual CLI, or router `task_start_acme_renew`). It drives an operator-installed ACME client (acme.sh or lego), writes `/etc/homenet-xray/tls/<host>.crt|.key`, and allows 70 minutes for hot reload. The verifier restarts only affected, running managed host services that fail verification. If verification still fails, it attempts to restore the previous certificate pair when available. Managed Naive nodes, including Docker instances, require an immediate chain and content check. Other Docker nodes reload their own certificates. It never downloads clients, opens firewall ports, or exports ACME account keys.*
 
 ## 准备
 
@@ -44,7 +44,15 @@ sh acme-renew.sh install-timer
 - 写入前先核对证书与私钥公钥一致（不一致直接失败退出，不写文件、不重启）；需要 `openssl` 与 `timeout`。
 - 若上次安装恰好在两次 `mv` 之间被中断，下次运行会自动检测到不配对并从 `.prev` 恢复（仍不配对则触发续期）。
 
-### 检查每个运行中的宿主机节点
+### Naive 换证与恢复
+
+先完成[本机检查工具和回显服务配置](./vps-nodes.md#naive-部署)。续期任务持有节点锁。存在未完成的节点事务时先运行管理脚本的 `list` 进行恢复。第三方实例不会进入受管清单。
+
+脚本先核对证书和密钥、域名 SAN 与系统信任链，再切换文件和域名专属挂载。换证时仅处理使用该证书的受管服务。systemd 核对单元文件和启动命令，Docker 核对容器 ID、镜像和标签。服务停止时不启动它。运行中的实例先检查实际出示的证书链、协商协议和内容。检查失败会重启对应服务并重试，Caddy 因此可能有短时中断。HTTPS 和 QUIC 各走自身的检查，启用 UoT 时还会核对 UDP 回显。
+
+验证仍未通过时，恢复旧证书和私钥，切回挂载后重新验证。中断或缺少旧证书时保留待核验记录。检查本机工具、站点、回显服务和证书后运行 `verify`。待核验期间不对该域名新增或编辑 Naive 节点。
+
+### 检查其他运行中的宿主机节点
 
 续期先安排验证定时器，再替换证书。约 70 分钟后，脚本重新核对磁盘上的证书与私钥是否配对，再逐一核对监听进程和真实 TLS 握手返回的证书指纹。即使内存中的证书正常，磁盘上的证书与私钥不匹配时也会进入回滚检查。已加载新证书的服务继续运行，只有检查失败的服务才重启。重启后仍失败时，脚本恢复可用的上一对证书，再验证受影响的服务，并报告回滚结果。没有旧证书可恢复时会明确报错。已停用的节点保持停用。
 

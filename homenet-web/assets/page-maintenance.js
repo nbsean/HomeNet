@@ -16,6 +16,7 @@
      Every value is write-only: inputs are password fields cleared on close. */
   const NODE_FORM = {
     'vless-reality': [['uuid', 'UUID', 1, 1], ['public_key', 'Reality 公钥', 1, 1], ['short_id', 'Short ID（可选）', 0, 1], ['sni', 'SNI', 0, 0]],
+    naive: [['username', '用户名', 1, 1], ['password', '密码', 1, 1], ['sni', 'SNI（可选）', 0, 0]],
     anytls: [['password', '密码', 1, 1], ['sni', 'SNI（可选）', 0, 0]],
     hysteria2: [['password', '密码', 1, 1], ['fingerprint', '证书指纹（必填，64 位十六进制）', 1, 1], ['sni', 'SNI（可选）', 0, 0]],
     'vless-ws-tls': [['uuid', 'UUID', 1, 1], ['host', 'Host 域名', 1, 0], ['path', '路径', 1, 0], ['sni', 'SNI（可选）', 0, 0]]
@@ -25,6 +26,13 @@
     const pinProtos = capList('ca_fingerprint_protocols');
     let proto = 'anytls';
     const val = (id) => { const el = $(id); return el ? el.value.trim() : ''; };
+    function naiveFields(){
+      const select=(key,label,opts)=>H.fieldLabel('nf_'+key,label)+'<select class="select" id="nf_'+key+'">'+opts.map(v=>'<option value="'+v+'">'+(v==='https'?'HTTPS · HTTP/2':v==='quic'?'QUIC · HTTP/3':v)+'</option>').join('')+'</select></div>';
+      return select('backend','服务端',['sing-box','caddy','custom'])+select('transport','传输',['https','quic'])+select('uot_version','UoT',['off','1','2'])+
+        H.fieldLabel('nf_ca_pem','CA PEM（可选）')+'<textarea class="input mono" id="nf_ca_pem" autocomplete="off" spellcheck="false" maxlength="8192"></textarea></div>'+
+        '<div class="field-hint">自定义根证书会替换默认信任库。最多四张，共 8 KiB。HTTPS 优先使用 HTTP/2。QUIC 需要服务端 UDP 端口可达。仅在服务端确认支持时启用 UoT。</div>'+
+        '<div class="field-hint">需要 Mihomo 1.19.36 或兼容的 Smart 内核，保存后请运行预检。降级前请恢复兼容备份。</div>';
+    }
     function fieldsHtml() {
       return [['server', '服务器地址', 1, 0], ['port', '端口', 1, 0]].concat(NODE_FORM[proto]).map(f =>
         '<div class="field"><label class="field-label" for="nf_' + f[0] + '">' + esc(f[1]) + '</label>' +
@@ -32,7 +40,7 @@
         (proto === 'vless-reality' ? H.fieldLabel('nf_mlkem', '后量子密钥交换（ML-KEM）') + '<select class="select" id="nf_mlkem"><option value="on">开启（Xray 25 及以上服务端，推荐）</option><option value="off">关闭（仅很老的 Xray 1.8 服务端）</option></select>' +
           '<div class="field-hint">加密连接时额外保护密钥。建议保持开启。Xray 26.9.8 起服务端要求开启；开启需要代理内核 1.19.9 及以上。</div></div>' : '') +
         (proto === 'vless-ws-tls' ? H.fieldLabel('nf_transport', '传输') + '<select class="select" id="nf_transport"><option value="ws">WebSocket</option><option value="xhttp">XHTTP</option></select></div>' : '') +
-        (pinProtos.indexOf(proto) >= 0
+        (proto==='naive' ? naiveFields() : pinProtos.indexOf(proto) >= 0
           ? '<div class="field" id="caField"><label class="field-label" for="caInp">CA 指纹 ca_sha256（可选）</label>' +
               '<input class="input mono" id="caInp" type="password" autocomplete="off" placeholder="64 位十六进制，可含冒号">' +
               '<div class="field-hint">用于核对自签或私有证书。一般留空。保存后不显示原值。</div>' + H.errorSlot('caErr') + '</div>'
@@ -45,6 +53,7 @@
     function draw() {
       $('nfFields').innerHTML = fieldsHtml();
       $('nfFields').oninput = () => { $('nfErr').textContent = ''; };
+      if(proto==='naive') H.naiveOptions('nf_');
       const inp = $('caInp');
       if (inp) inp.addEventListener('input', () => {
         const c = caOk(), e = $('caErr');
@@ -57,6 +66,13 @@
       const c = caOk();
       const f = { protocol: proto };
       ['server', 'port'].concat(NODE_FORM[proto].map(x => x[0]), proto === 'vless-ws-tls' ? ['transport'] : []).forEach(k => { const v = val('nf_' + k); if (v) f[k] = v; });
+      if(proto==='naive'){
+        if(!hasCap('naive_outbound'))return;
+        for(const k of ['backend','transport','uot_version','ca_pem','username','password']){
+          const raw=$('nf_'+k).value;
+          if(raw) f[k]=raw;
+        }
+      }
       if (proto === 'vless-reality' && val('nf_mlkem') === 'off') f.mlkem = 'off'; /* v2.2.0: absent = on */
       const miss = [['server', 1], ['port', 1]].concat(NODE_FORM[proto].map(x => [x[0], x[2]])).filter(x => x[1] && !f[x[0]]);
       if (miss.length || !c.ok) { $('nfErr').innerHTML = '<div class="field-err">' + (miss.length ? '请填写必填字段' : 'CA 指纹格式不正确') + '</div>'; return; }
@@ -74,7 +90,7 @@
     }
     const html =
       H.fieldLabel('nfProto', '协议') + '<select class="select" id="nfProto">' +
-        Object.keys(NODE_FORM).map(k => '<option value="' + k + '"' + (k === proto ? ' selected' : '') + '>' + esc(H.NODE_PROTO_ZH[k]) + '</option>').join('') + '</select></div>' +
+        Object.keys(NODE_FORM).map(k => '<option value="' + k + '"'+(k==='naive'&&!hasCap('naive_outbound')?' disabled':'') + (k === proto ? ' selected' : '') + '>' + esc(H.NODE_PROTO_ZH[k])+(k==='naive'&&!hasCap('naive_outbound')?' · 需要升级后端':'') + '</option>').join('') + '</select></div>' +
       '<div id="nfFields"></div><div id="nfErr"></div>';
     return { html, mount, read };
   }
@@ -103,7 +119,7 @@
             render();
           }, e => { $('nfErr').innerHTML = errNotice(e); });
         });
-      }, () => { H.all('#modalBody input').forEach(i => { i.value = ''; }); });
+      }, () => { H.all('#modalBody input, #modalBody textarea').forEach(i => { i.value = ''; }); });
   }
 
   /* ---------------------------------------------------------------- 17. PAGE maintenance */
@@ -259,6 +275,7 @@
         '<tr><td class="mono">enable_redirect_dns</td><td class="mono">' + esc(inv.enable_redirect_dns || '—') + '</td><td class="nowrap">' + (inv.enable_redirect_dns_ok ? adoptPill('ok') : '接管后设为') + ' 2</td></tr>',
         '<tr><td>IPv6</td><td>' + (inv.ipv6 ? '开启' : '关闭') + '</td><td>保持不变</td></tr>']) +
       '<div class="card-sub" style="margin-bottom:6px;">上游订阅（' + (rep.subscriptions || []).length + '）</div>' +
+      (rep.subscriptions?.length?'<div class="field-hint">动态订阅中的 Naive 支持情况无法预先确认。</div>':'') +
       adoptTable(['名称', '来源', '处理'], (rep.subscriptions || []).map(s => '<tr><td class="nowrap">' + esc(s.name) + (s.id?' → '+esc(s.id):'') + '</td><td class="mono">' + esc(s.src) + '</td><td>' + adoptPill(s.status) +
         (s.role ? ' ' + esc(ROLE_ZH[s.role] || s.role) : '') + (s.reason ? ' · ' + esc(adoptCode(s.reason)) : '') + '</td></tr>')) +
       '<div class="card-sub" style="margin-bottom:6px;">规则集（' + (rep.rule_sets || []).length + '）</div>' +

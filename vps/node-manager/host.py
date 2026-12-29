@@ -100,9 +100,9 @@ def install_bin(eng, ver):
 
 def start_host(n, version=None, enable=True):
     """(re)write the node's unit for its binary version and restart it"""
-    eng = ENGINE[n["proto"]]
-    ver = version or n.get("bin_version") or VERSIONS[eng]
-    binp = install_bin(eng, ver)
+    eng = engine_of(n)
+    ver = version or n.get("bin_version") or node_version(n)
+    binp = caddy_path(n, ver) if eng == "caddy" else install_bin(eng, ver)
     cfg = node_dir(n) + "/config.json"
     unit = "\n".join([
         "[Unit]",
@@ -111,7 +111,8 @@ def start_host(n, version=None, enable=True):
         "Wants=network-online.target",
         "",
         "[Service]",
-        "ExecStart=%s run -c %s" % (binp[len(ROOT):] if ROOT else binp, cfg[len(ROOT):] if ROOT else cfg),
+        "ExecStart=%s run %s %s" % (binp[len(ROOT):] if ROOT else binp, config_flag(n), cfg[len(ROOT):] if ROOT else cfg),
+        *(["StandardOutput=null", "StandardError=null"] if n["proto"] == "naive" else []),
         "Restart=on-failure",
         "RestartSec=3",
         "NoNewPrivileges=true",
@@ -145,7 +146,7 @@ def running_bin(n):
     if not pid.isdigit() or pid == "0":
         return ""
     if FAKE:
-        return os.environ.get("HOMENET_NODES_FAKE_RUNNING_BIN", "") or host_bin(ENGINE[n["proto"]], n.get("bin_version", ""))
+        return os.environ.get("HOMENET_NODES_FAKE_RUNNING_BIN", "") or host_bin(engine_of(n), n.get("bin_version", ""))
     try:
         return os.readlink("/proc/%s/exe" % pid)
     except OSError:
@@ -154,7 +155,7 @@ def running_bin(n):
 
 def host_running_version(n, ver):
     """the service runs the binary of ver (its main process executes that file)"""
-    want = host_bin(ENGINE[n["proto"]], ver)
+    want = host_bin(engine_of(n), ver)
     got = running_bin(n)
     return bool(got) and os.path.realpath(got.replace(" (deleted)", "")) == os.path.realpath(want)
 
@@ -164,7 +165,7 @@ def prune_bins(st):
     used = set()
     for n in st["nodes"]:
         if is_host(n):
-            eng = ENGINE[n["proto"]]
+            eng = engine_of(n)
             for v in (n.get("bin_version", ""), n.get("unit_version", "")):
                 if v:
                     used.add("%s-%s" % (eng, v))

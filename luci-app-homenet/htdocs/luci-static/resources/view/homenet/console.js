@@ -17,7 +17,7 @@
 
 // L.resource() keeps only path parts matching LuCI's segment pattern (no trailing slash)
 var DIR = L.resource('homenet-web') + '/';
-var INSTALL_CMD = 'opkg install ./homenet-web_*_all.ipk';
+var INSTALL_CMD = 'sh install-openwrt.sh --version v1.0.0-rc.4';
 
 return view.extend({
 	load: function() {

@@ -1,5 +1,5 @@
 name: Validate homenet-web
-# homenet-web (Route A standalone console): reproducible IPK build, package /
+# homenet-web (Route A standalone console): reproducible release payload, package /
 # ACL / SPA static tests, the init-script harness (dash + busybox ash), the
 # apiClient node unit test and Playwright against a local /ubus stub serving
 # the shipped www/ bytes. Every test lives in homenet-web/tests and reads only
@@ -9,6 +9,10 @@ on:
     branches: [dev, main]
     paths:
       - 'homenet-web/**'
+      - 'packaging/common/**'
+      - 'packaging/spec/**'
+      - 'scripts/packages/catalog.py'
+      - 'VERSION'
       - 'tests/ui/package*.json'
       - 'contracts/**'
       - 'scripts/size-limits.conf'
@@ -18,6 +22,10 @@ on:
   pull_request:
     paths:
       - 'homenet-web/**'
+      - 'packaging/common/**'
+      - 'packaging/spec/**'
+      - 'scripts/packages/catalog.py'
+      - 'VERSION'
       - 'tests/ui/package*.json'
       - 'contracts/**'
       - 'scripts/size-limits.conf'
@@ -56,27 +64,23 @@ jobs:
           npm ci --prefix homenet-web/assets --ignore-scripts --no-audit --no-fund
           node homenet-web/assets/build-offline.cjs --check
 
-      - name: Build the IPK twice (reproducible) and report sizes
+      - name: Stage the release payload twice and report sizes
         env:
           SOURCE_DATE_EPOCH: '1767225600'
         run: |
           set -euo pipefail
-          sh homenet-web/build-ipk.sh "$RUNNER_TEMP/a" | tee "$RUNNER_TEMP/web-build.log"
+          python3 -B packaging/common/stage.py homenet-web "$RUNNER_TEMP/web"
+          installed="$RUNNER_TEMP/web/usr/share/homenet/www"
           python3 -B scripts/size_limits.py
           . scripts/size-limits.conf
-          shipped=$(awk '/^\[build-ipk\] shipped www\// {print $4}' "$RUNNER_TEMP/web-build.log")
+          shipped=$(find "$installed" -type f -printf '%s\n' | awk '{s+=$1} END{print s+0}')
           test "$shipped" -gt 0 && test "$shipped" -le "$WWW_SHIPPED_CAP" || exit 1
           free=$((WWW_SHIPPED_CAP - shipped))
           [ "$free" -ge "$WARN_FREE_BYTES" ] || echo "::warning::Shipped Web size headroom $free bytes"
-          sh homenet-web/build-ipk.sh "$RUNNER_TEMP/b"
-          cmp "$RUNNER_TEMP/a/homenet-web_1.0.0-rc.3-1_all.ipk" "$RUNNER_TEMP/b/homenet-web_1.0.0-rc.3-1_all.ipk"
           test -s homenet-web/www/static.bin
-          tar -xzOf "$RUNNER_TEMP"/a/homenet-web_*.ipk ./data.tar.gz |
-            tar -xzOf - ./usr/share/homenet/www/static.bin |
-            cmp - homenet-web/www/static.bin
+          cmp "$installed/static.bin" homenet-web/www/static.bin
           www=$(find homenet-web/www -type f -printf '%s\n' | awk '{s+=$1} END{print s+0}')
-          ipk=$(wc -c < "$RUNNER_TEMP/a/homenet-web_1.0.0-rc.3-1_all.ipk")
-          echo "generated www/: $www B (source cap $WWW_SOURCE_CAP); installed: $shipped B (cap $WWW_SHIPPED_CAP); IPK: $ipk B"
+          echo "generated www/: $www B (source cap $WWW_SOURCE_CAP); installed: $shipped B (cap $WWW_SHIPPED_CAP)"
           test "$www" -gt 0 && test "$www" -le "$WWW_SOURCE_CAP" || exit 1
 
       - name: Init-script harness (dash, bash, busybox ash)

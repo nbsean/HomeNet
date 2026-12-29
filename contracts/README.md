@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # contracts/: the client-facing contract (single source of truth)
 
-This directory is the one place the clients (`luci-app-homenet`, `homenet-web`) and the `homenet` backend agree on. It holds data only: no code here is linked into the router binary or shipped in any IPK. The tests in each package read these files. Apart from its own files, a client package may read nothing outside `contracts/`.
+This directory defines the data shared by the clients (`luci-app-homenet`, `homenet-web`) and the `homenet` backend. Router packages do not install these source documents. Client implementations may share contracts. Build entry points may also use the registered packaging helpers.
 
 | File | What it pins |
 |---|---|
@@ -125,8 +125,11 @@ Incident results use the recovery codes above. Roaming results are
 `direct`, `relay` or `unconfirmed`. Successful routine checks preserve
 the last incident. Neither entry contains identity or endpoint data.
 
-Run `go test ./cmd/homenet-access` and `sh tests/test-access-boot.sh`. Build with
-`sh packaging/homenet-access/build-ipk.sh aarch64_generic /tmp/packages`.
+Run `go test ./cmd/homenet-access` and `sh tests/test-access-boot.sh`.
+See [offline packaging](../scripts/README.md#离线构建与签名) for the complete build.
+The core binds the final companion package by backend, canonical and native versions,
+revision, architecture, filename, archive size, installed size, archive SHA-256,
+program SHA-256 and init script SHA-256. An unbound build cannot install the companion automatically.
 
 ## Schema dialect
 

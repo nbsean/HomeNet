@@ -7,7 +7,10 @@ EXPORT_LIMIT = 16
 def client_node(st, n, server):
     c, p = n["creds"], n["proto"]
     f = {"name": n["name"], "region": n["region"], "port": str(n["port"]), "server": server}
-    if p == "vless-reality":
+    if p == "naive":
+        f.update(protocol=p, username=c["username"], password=c["password"], sni=n["sni"],
+                 transport=n["transport"], uot_version=n["uot_version"], backend=n["backend"])
+    elif p == "vless-reality":
         f.update(protocol="vless-reality", uuid=c["uuid"], public_key=c["public_key"], sni=n["sni"], fingerprint="chrome",
                  flow="xtls-rprx-vision")
         if c.get("short_id"):
@@ -81,7 +84,7 @@ F_TRANSPORT = field("transport", L("\u4f20\u8f93", "Transport"), required=True, 
 F_ROTATE = field("rotate", L("\u66f4\u6362\u51ed\u636e\uff08\u5ba2\u6237\u7aef\u9700\u91cd\u65b0\u5bfc\u5165\uff09", "Rotate credentials (clients must import again)"), kind="flag")
 
 PROTO_LABEL = {"vless-reality": "VLESS-Reality", "vless-ws-tls": L("VLESS + TLS\uff08WS / XHTTP\uff09", "VLESS + TLS (WS / XHTTP)"),
-               "anytls": "AnyTLS", "hysteria2": "Hysteria2", "vmess-ws": L("VMess\uff08WS\uff09", "VMess (WS)"), "ss2022": "Shadowsocks 2022"}
+               "anytls": "AnyTLS", "hysteria2": "Hysteria2", "vmess-ws": L("VMess\uff08WS\uff09", "VMess (WS)"), "ss2022": "Shadowsocks 2022", "naive": "Naive"}
 
 
 def lab(p):
@@ -95,6 +98,12 @@ def forms():
         "vless-reality": [F_SNI, F_DEST],
         "vless-ws-tls": [F_HOST, F_PATH, F_TRANSPORT],
         "anytls": [F_SNI_OPT], "hysteria2": [F_SNI_OPT], "vmess-ws": [F_PATH], "ss2022": [],
+        "naive": [dict(F_HOST, key="sni"),
+                  field("backend", L("\u540e\u7aef", "Backend"), True, "enum", options=["sing-box", "caddy", "custom"]),
+                  dict(F_TRANSPORT, options=["https", "quic"]),
+                  field("uot_version", L("UoT", "UoT"), False, "enum", options=["off", "1", "2"]),
+                  field("site", L("\u7f51\u7ad9\u56de\u843d", "Website"), False, "enum", options=["static", "local"]),
+                  field("artifact", L("\u672c\u673a\u5236\u54c1\u6863\u6848", "Local profile"), False, "name")],
     }
 
     def protocols(shared):
@@ -108,6 +117,8 @@ def forms():
         fields = [F_PORT]
         if proto == "vless-reality":
             fields.extend([F_SNI, F_DEST])
+        elif proto == "naive":
+            fields.append(dict(F_HOST, key="sni"))
         elif proto in ("anytls", "hysteria2"):
             fields.append(F_SNI)
         return [dict(f, required=False) for f in fields + [F_REGION, F_ROTATE]]
@@ -182,20 +193,31 @@ def status_nodes(st, ownership=None):
     managed = {n["name"] for n in st["nodes"]}
     for n in st["nodes"]:
         p, host = n["proto"], is_host(n)
-        eng = ENGINE[p]
+        eng = engine_of(n)
         row = status_row(n["name"], p, n["port"], "host" if host else "docker", eng)
+        if p == "naive":
+            row.update(backend=n["backend"], naive_transport=n["transport"], uot_version=n["uot_version"],
+                       transport="udp" if is_udp(n) else "tcp")
         out.append(row)
         if n.get("cleanup") == "failed":
             row.update(state="cleanup_failed", actions=["remove"], blocked={"edit": "cleanup_failed"})
             continue
         version = VERSIONS[eng]
-        current = n.get("bin_version") == version if host else n.get("image") == IMAGES[eng]
+        if n.get("backend") == "custom":
+            current, version = True, "custom"
+        elif host:
+            current = n.get("bin_version") == version
+        elif eng == "caddy":
+            current = n.get("image_version") == version
+        else:
+            current = n.get("image") == desired_image(n)
         row.update(version=version if current else "outdated", actions=["edit", "remove"], **cert_summary(n, cache))
         if host:
             row["state"] = unit_state(unit_name(n))
         else:
-            row.pop("verify_pending", None)  # Docker reloads without a managed handshake.
-            row.update(state=docker_state(n), shared=n["port"] == st["front_port"] and p in TLS_SHARED,
+            if p != "naive":
+                row.pop("verify_pending", None)
+            row.update(state=docker_state(n), shared=shares_front(st, n),
                        group=n.get("group", ""))
             if row["group"]:
                 row["actions"].append("restore")
@@ -271,6 +293,10 @@ def write_status(st, vps_id, digest=None, durable=False, announce=False, limited
     doc = {"schema": "homenet.node-status", "version": 2, "vps_id": int(vps_id),
            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "front_port": st["front_port"],
            "firewall": fw_kind(), "images": VERSIONS, "nodes": rows, "groups": status_groups(st, ownership[1]), "forms": forms()}
+    observed = read_json(OWNERS, {}) or {}
+    doc["observations"] = [x for x in observed.get("observations", [])[:16]
+                           if isinstance(x, dict) and set(x) == {"engine", "kind"}
+                           and x["engine"] in ("caddy", "sing-box") and x["kind"] in ("detected", "plugin", "naive")]
     if digest:
         doc["export_sha256"] = digest
     text = json_text(doc)

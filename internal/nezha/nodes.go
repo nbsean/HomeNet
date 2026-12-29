@@ -43,7 +43,7 @@ const (
 )
 
 // NodeProtos are the protocols node-manager.sh creates.
-var NodeProtos = []string{"vless-reality", "vless-ws-tls", "anytls", "hysteria2", "vmess-ws", "ss2022"}
+var NodeProtos = []string{"vless-reality", "vless-ws-tls", "anytls", "hysteria2", "vmess-ws", "ss2022", "naive"}
 
 type nodeAction struct {
 	name     string
@@ -56,7 +56,7 @@ var nodeActions = [...]nodeAction{
 	{name: "list"},
 	{name: "upgrade"},
 	{name: "add", required: []string{"proto", "name", "region"},
-		optional: []string{"method", "port", "sni", "dest", "host", "path", "transport"}},
+		optional: []string{"method", "port", "sni", "dest", "host", "path", "transport", "backend", "uot_version", "artifact", "site"}},
 	{name: "edit", required: []string{"name"}, optional: []string{"port", "sni", "dest", "region", "rotate"}},
 	{name: "remove", required: []string{"name"}},
 	{name: "takeover", required: []string{"name"}},
@@ -112,6 +112,38 @@ func (r DeployRequest) validateNodes(opts NodeOptions) string {
 			return k
 		}
 	}
+	if opts["proto"] == "naive" {
+		if opts["sni"] == "" {
+			return "sni"
+		}
+		for _, k := range []string{"host", "path", "dest"} {
+			if opts[k] != "" {
+				return k
+			}
+		}
+		if tr := opts["transport"]; tr != "" && tr != "https" && tr != "quic" {
+			return "transport"
+		}
+		b := opts["backend"]
+		if (b == "custom") != (opts["artifact"] != "") {
+			return "artifact"
+		}
+		if b != "caddy" && b != "custom" && opts["site"] != "" {
+			return "site"
+		}
+		if v := opts["uot_version"]; b != "custom" && v != "" && v != "off" {
+			return "uot_version"
+		}
+	} else {
+		for _, k := range []string{"backend", "uot_version", "artifact", "site"} {
+			if _, ok := opts[k]; ok {
+				return k
+			}
+		}
+		if tr := opts["transport"]; tr == "https" || tr == "quic" {
+			return "transport"
+		}
+	}
 	for k, v := range opts {
 		if f := checkNodeOpt(k, v); f != "" {
 			return f
@@ -126,7 +158,7 @@ func checkNodeOpt(k, v string) string {
 		if !slices.Contains(NodeProtos, v) {
 			return k
 		}
-	case "name":
+	case "name", "artifact":
 		if !reNodeName.MatchString(v) {
 			return k
 		}
@@ -154,7 +186,19 @@ func checkNodeOpt(k, v string) string {
 			return k
 		}
 	case "transport":
-		if v != "ws" && v != "xhttp" {
+		if v != "ws" && v != "xhttp" && v != "https" && v != "quic" {
+			return k
+		}
+	case "backend":
+		if v != "sing-box" && v != "caddy" && v != "custom" {
+			return k
+		}
+	case "site":
+		if v != "static" && v != "local" {
+			return k
+		}
+	case "uot_version":
+		if v != "off" && v != "1" && v != "2" {
 			return k
 		}
 	case "rotate":
@@ -304,7 +348,7 @@ func (n *NodeStatus) check(now int64) (process, cert string) {
 		cert = "pending"
 	case n.CertExpires > now:
 		cert = "unexpired"
-	case n.Protocol == "vless-ws-tls" || n.Protocol == "anytls" || n.Protocol == "hysteria2":
+	case n.Protocol == "vless-ws-tls" || n.Protocol == "anytls" || n.Protocol == "hysteria2" || n.Protocol == "naive":
 		cert = "unknown"
 	}
 	return

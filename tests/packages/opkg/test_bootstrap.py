@@ -18,7 +18,7 @@ import sys
 import tempfile
 import unittest
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 SCRIPT = os.path.join(REPO_ROOT, "scripts", "bootstrap-openclash.sh")
 
 FAKE_OPKG = """#!/bin/sh

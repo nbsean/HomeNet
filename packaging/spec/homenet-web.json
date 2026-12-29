@@ -1,0 +1,40 @@
+{
+  "name": "homenet-web",
+  "source": "homenet-web",
+  "binary": false,
+  "depends": [
+    "uhttpd",
+    "uhttpd-mod-ubus",
+    "rpcd",
+    "homenet"
+  ],
+  "section": "net",
+  "description": "HomeNet standalone web console (LAN only)",
+  "config": [
+    "/etc/config/homenet_web"
+  ],
+  "hooks": [
+    "postinst",
+    "prerm"
+  ],
+  "files": [
+    "0600 etc/config/homenet_web homenet-web/root/etc/config/homenet_web",
+    "0755 etc/init.d/homenet-web homenet-web/root/etc/init.d/homenet-web",
+    "0644 etc/hotplug.d/iface/90-homenet-web homenet-web/root/etc/hotplug.d/iface/90-homenet-web",
+    "0644 usr/share/rpcd/acl.d/homenet-web.json homenet-web/root/usr/share/rpcd/acl.d/homenet-web.json",
+    "0644 usr/share/doc/homenet-web/NOTICE.md homenet-web/assets/NOTICE.md",
+    "0644 usr/share/homenet/www/index.html homenet-web/www/index.html",
+    "0644 usr/share/homenet/www/app.css homenet-web/www/app.css",
+    "0644 usr/share/homenet/www/app.js homenet-web/www/app.js",
+    "0644 usr/share/homenet/www/page-overview.js homenet-web/www/page-overview.js",
+    "0644 usr/share/homenet/www/page-routes.js homenet-web/www/page-routes.js",
+    "0644 usr/share/homenet/www/page-inbound.js homenet-web/www/page-inbound.js",
+    "0644 usr/share/homenet/www/page-vps.js homenet-web/www/page-vps.js",
+    "0644 usr/share/homenet/www/page-maintenance.js homenet-web/www/page-maintenance.js",
+    "0644 usr/share/homenet/www/api.js homenet-web/www/api.js",
+    "0644 usr/share/homenet/www/qr.js homenet-web/www/qr.js",
+    "0644 usr/share/homenet/www/lang.js homenet-web/www/lang.js",
+    "0644 usr/share/homenet/www/lang-en.js homenet-web/www/lang-en.js",
+    "0644 usr/share/homenet/www/static.bin homenet-web/www/static.bin"
+  ]
+}

@@ -7,7 +7,7 @@ stdin-based rpc invocation, unified redaction + JSON encoding on normal and
 error paths, whitelisted UCI field output, exact sensitive-group isolation,
 snapshot enumeration without reading archive bodies, loaded-state gating on
 runtime evidence, OOM exit-status handling, pure-LF sources, ShellCheck, the
-standalone IPK payload/mode parity and the SDK Build/Prepare + Build/Compile
+standalone package payload/mode parity and the SDK Build/Prepare + Build/Compile
 presence.
 """
 
@@ -31,7 +31,9 @@ import _impl
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.join(REPO_ROOT, "luci-app-homenet")
 MAKEFILE = os.path.join(APP_DIR, "Makefile")
-BUILD_SCRIPT = os.path.join(APP_DIR, "build-ipk.sh")
+sys.path.insert(0, REPO_ROOT)
+from packaging.common import files
+BUILD_SCRIPT = files.__file__
 HANDLER = os.path.join(APP_DIR, "root", "usr", "libexec", "rpcd", "homenet")
 ACL_JSON = os.path.join(APP_DIR, "root", "usr", "share", "rpcd", "acl.d", "luci-app-homenet.json")
 MENU_JSON = os.path.join(APP_DIR, "root", "usr", "share", "luci", "menu.d", "luci-app-homenet.json")
@@ -690,7 +692,7 @@ class TestLuciAppHomenet(unittest.TestCase):
         self.assertIn("L.resource('homenet-web') + '/'", js)
         self.assertIn("frame.srcdoc = doc", js)
         self.assertIn("E('iframe'", js)
-        self.assertIn("opkg install ./homenet-web_*_all.ipk", js)
+        self.assertIn("install-openwrt.sh", js)
         for bad in ("8090", "sessionid", "localStorage", "sessionStorage", "http://"):
             self.assertNotIn(bad, js)
 
@@ -755,21 +757,15 @@ class TestLuciAppHomenet(unittest.TestCase):
 
     def test_shell_syntax_and_shellcheck(self) -> None:
         self._require_sh()
-        for path in (BUILD_SCRIPT,):
-            proc = subprocess.run([SH, "-n", path], capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-        if not SHELLCHECK:
-            self.skipTest("shellcheck is not installed")
-        proc = subprocess.run(
-            [SHELLCHECK, "-s", "sh", "-S", "error", BUILD_SCRIPT],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        for backend in files.catalog.BACKENDS:
+            path = os.path.join(REPO_ROOT, "packaging", backend, "build.sh")
+            subprocess.run([SH, "-n", path], check=True)
+            if SHELLCHECK:
+                subprocess.run([SHELLCHECK, "-s", "sh", "-S", "error", path], check=True)
 
     def test_makefile_and_manifest_contract(self) -> None:
         makefile = _read(MAKEFILE)
-        self.assertIn("EXTRA_DEPENDS:=homenet (>= $(if $(findstring ~rc,$(PKG_VERSION)),$(PKG_VERSION),$(firstword $(subst ., ,$(PKG_VERSION))).0.0))", makefile)
+        self.assertIn("EXTRA_DEPENDS:=homenet (>= $(HN_CORE_MIN))", makefile)
         self.assertIn("PKGARCH:=all", makefile)
         # The handler ships via the `homenet` package; jshn is no
         # longer a runtime dependency.
@@ -785,7 +781,7 @@ class TestLuciAppHomenet(unittest.TestCase):
         link = "$(LN) " + RPCD_ENTRY_TARGET + " $(1)/" + RPCD_ENTRY
         self.assertEqual(_read(os.path.join(core, "Makefile")).count(link), 1)
         row = "symlink " + RPCD_ENTRY + " " + RPCD_ENTRY_TARGET
-        self.assertEqual(_read(os.path.join(core, "build-ipk.sh")).splitlines().count(row), 1)
+        self.assertEqual(files.catalog.spec("homenet")["files"].count(row), 1)
         self.assertNotIn(RPCD_ENTRY, makefile)
         self.assertIn("rpcd reload", makefile)
 
@@ -795,11 +791,9 @@ class TestLuciAppHomenet(unittest.TestCase):
         )
         self.assertEqual(makefile_pairs, sorted(EXPECTED_INSTALL))
 
-        build = _read(BUILD_SCRIPT)
-        manifest_match = re.search(r'MANIFEST="\n(.*?)\n"\n', build, re.S)
-        self.assertIsNotNone(manifest_match, "MANIFEST block missing from build-ipk.sh")
+        manifest = files.catalog.spec("luci-app-homenet")["files"]
         manifest_pairs = []
-        for line in manifest_match.group(1).splitlines():
+        for line in manifest:
             if not line.strip():
                 continue
             parts = line.split()
@@ -807,93 +801,25 @@ class TestLuciAppHomenet(unittest.TestCase):
                 # Symlink entries asserted separately.
                 self.assertEqual(EXPECTED_LINKS.get(parts[1]), parts[2])
                 continue
-            mode, rel = parts
+            mode, rel, _ = parts
             manifest_pairs.append((rel, mode))
         self.assertEqual(sorted(manifest_pairs), sorted(EXPECTED_INSTALL))
-        links = dict((p.split()[1], p.split()[2]) for p in manifest_match.group(1).splitlines() if p.startswith("symlink "))
+        links = dict((p.split()[1], p.split()[2]) for p in manifest if p.startswith("symlink "))
         self.assertEqual(links, EXPECTED_LINKS)
         self.assertIn("$(LN) /usr/share/homenet/www $(1)/www/luci-static/resources/homenet-web", makefile)
 
-    def test_ipk_build(self) -> None:
-        self._require_sh()
-        if not shutil.which("tar") or not shutil.which("gzip"):
-            self.skipTest("tar/gzip are required for the IPK build check")
-
-        with tempfile.TemporaryDirectory() as base:
-            out_dir = os.path.join(base, "out")
-            proc = subprocess.run(
-                [SH, BUILD_SCRIPT, out_dir],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            ipk = os.path.join(out_dir, "luci-app-homenet_1.0.0-rc.3-1_all.ipk")
-            self.assertTrue(os.path.isfile(ipk), proc.stdout)
-
-            with tarfile.open(ipk, "r:gz") as outer:
-                names = [member.name for member in outer.getmembers()]
-                normalized = [name[2:] if name.startswith("./") else name for name in names]
-                self.assertEqual(sorted(normalized), ["control.tar.gz", "data.tar.gz", "debian-binary"])
-                self.assertEqual(outer.extractfile("./debian-binary").read(), b"2.0\n")
-                control_bytes = outer.extractfile("./control.tar.gz").read()
-                data_bytes = outer.extractfile("./data.tar.gz").read()
-
-            with tarfile.open(fileobj=io.BytesIO(control_bytes), mode="r:gz") as control:
-                member = control.extractfile("./control")
-                self.assertIsNotNone(member)
-                control_text = member.read().decode("utf-8")
-                # The postinst script reloads rpcd.
-                postinst = control.extractfile("./postinst")
-                self.assertIsNotNone(postinst)
-                postinst_text = postinst.read()
-            self.assertIn("Package: luci-app-homenet", control_text)
-            self.assertIn("Architecture: all", control_text)
-            pin = "Version: 1.0.0~rc3-1"
-            self.assertEqual([line for line in control_text.splitlines() if line.startswith("Version:")], [pin])
-            version = pin.removeprefix("Version: ").rsplit("-", 1)[0]
-            core_min = version if "~rc" in version else version.split(".", 1)[0] + ".0.0"
-            self.assertEqual([line for line in control_text.splitlines() if line.startswith("Depends:")],
-                             [f"Depends: luci-base, rpcd, homenet (>= {core_min})"])
-            self.assertIn(b"rpcd reload", postinst_text)
-
-            with tarfile.open(fileobj=io.BytesIO(data_bytes), mode="r:gz") as data:
-                payload = []
-                links_seen = {}
-                for member in data.getmembers():
-                    rel = member.name[2:] if member.name.startswith("./") else member.name
-                    if member.issym():
-                        self.assertNotIn(rel, links_seen)
-                        links_seen[rel] = member.linkname
-                        continue
-                    if not member.isfile():
-                        continue
-                    payload.append((rel, format(member.mode & 0o777, "04o")))
-                    # www/ js are stripped at build time; no shipped
-                    # JS keeps a whole-line // comment or an indented line.
-                    if rel.startswith("www/") and rel.endswith((".js", ".css")):
-                        body = data.extractfile(member).read().decode("utf-8")
-                        if rel.endswith(".js"):
-                            for line in body.split("\n"):
-                                self.assertFalse(line.startswith("//"), rel + ": " + line)
-                                self.assertEqual(line, line.strip(), rel)
-            self.assertEqual(sorted(payload), sorted(EXPECTED_INSTALL))
-            self.assertNotIn(RPCD_ENTRY, links_seen)
-            self.assertEqual(links_seen, EXPECTED_LINKS)
-
-
     def test_sdk_makefile_strips_through_shared_helper(self) -> None:
-        """build-ipk.sh and the SDK/feed Makefile run the one
+        """the common staging helper and the SDK/feed Makefile run the one
         build-time helper strip.awk (no copy of the awk program anywhere); the
         helper lives in the package directory and is never installed. The
         Makefile install recipe is expanded by sh (HomeNetStrip + INSTALL_DATA,
         the SDK path cannot run in CI) and its www/ payload must be
-        byte-identical to the one build-ipk.sh stages."""
+        byte-identical to the one the common staging helper stages."""
         self._require_sh()
         helper = os.path.join(APP_DIR, "strip.awk")
         self.assertTrue(os.path.isfile(helper))
         makefile, build = _read(MAKEFILE), _read(BUILD_SCRIPT)
-        self.assertIn('-f "$script_dir/strip.awk"', build)
+        self.assertIn('"strip.awk"', build)
         self.assertIn("-f ./strip.awk ./htdocs/$(2)", makefile)
         for text in (makefile, build):
             self.assertNotIn("STRIP_AWK", text)
@@ -933,14 +859,7 @@ class TestLuciAppHomenet(unittest.TestCase):
             script = "set -e\n" + "\n".join(expand(l.strip(), build_dir, dest) for l in recipe.splitlines() if l.strip()) + "\n"
             proc = subprocess.run([SH, "-c", script], cwd=APP_DIR, capture_output=True, text=True, timeout=60)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            proc = subprocess.run([SH, BUILD_SCRIPT, out_dir], capture_output=True, text=True, timeout=120)
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            (ipk,) = [os.path.join(out_dir, f) for f in os.listdir(out_dir) if f.endswith(".ipk")]
-            with tarfile.open(ipk, "r:gz") as outer:
-                data_bytes = outer.extractfile("./data.tar.gz").read()
-            with tarfile.open(fileobj=io.BytesIO(data_bytes), mode="r:gz") as data:
-                staged = {m.name[2:]: data.extractfile(m).read() for m in data.getmembers()
-                          if m.isfile() and m.name[2:].startswith("www/")}
+            staged = {p: v[2] for p, v in files.payload(files.catalog.spec("luci-app-homenet"), None).items()}
             for rel in www:
                 with open(os.path.join(dest, rel), "rb") as handle:
                     sdk = handle.read()

@@ -268,7 +268,7 @@ class ServiceRelease(unittest.TestCase):
         limits = self.root / release.LIMITS
         limits.write_text("# v4.0.4 shipped 99 B. Update the baseline only at release.\n"
                           "WARN_FREE_BYTES=32\nGO_BIN_WARN_ARM64=101\nGO_BIN_HARD=200\n"
-                          "HOMENET_IPK_MAX=91\nGO_BIN_WARN_AMD64=120\nKEEPER_WARN_BYTES=110\n"
+                          "GO_BIN_WARN_AMD64=120\nKEEPER_WARN_BYTES=110\n"
                           "WWW_SOURCE_CAP=85\nWWW_SHIPPED_CAP=80\n")
         (self.root / ".git").mkdir()
         run = subprocess.check_output

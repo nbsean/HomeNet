@@ -85,9 +85,9 @@ class ReleaseMetrics(unittest.TestCase):
     def test_check_manifest_before_payload(self):
         with tempfile.TemporaryDirectory() as temp:
             d = Path(temp)
-            (d / "homenet-web_4.5.0-1_all.ipk").touch()
-            (d / "sha256sums").write_text("0" * 64 + "  homenet_4.5.0-1_aarch64_generic.ipk\n")
-            (d / "homenet_4.5.0-1_aarch64_generic.ipk").write_bytes(b"tampered")
+            name = next(metrics.catalog.matrix()).filename
+            (d / "sha256sums").write_text("0" * 64 + "  " + name + "\n")
+            (d / name).write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "checksum"):
                 metrics.read_build(d, d / "program")
             self.assertFalse((d / "program").exists())

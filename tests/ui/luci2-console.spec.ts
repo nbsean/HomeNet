@@ -77,7 +77,7 @@ test.describe('embedded console', () => {
     await open(page, { web: 'absent' });
     await expect(page.locator('#hn-console')).toHaveCount(0);
     await expect(page.locator('#hn-console-missing')).toContainText('安装 homenet-web');
-    await expect(page.locator('#hn-console-missing code')).toHaveText('opkg install ./homenet-web_*_all.ipk');
+    await expect(page.locator('#hn-console-missing code')).toHaveText(/sh install-openwrt\.sh --version v/);
   });
 
   test('no storage, no external requests', async ({ page }) => {

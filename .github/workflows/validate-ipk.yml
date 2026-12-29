@@ -1,0 +1,50 @@
+name: Validate legacy binary packages
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  legacy:
+    runs-on: ubuntu-24.04
+    env:
+      HN_PACKAGE_BACKENDS: opkg
+      SOURCE_DATE_EPOCH: '1767225600'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.26.11'
+      - name: Validate native metadata, permissions, installed size and archives
+        run: |
+          set -euo pipefail
+          go mod download
+          export GOPROXY=off GOTOOLCHAIN=local
+          python3 -B -m unittest discover -s tests/packages/opkg -p 'test_*.py'
+          for arch in amd64 arm64; do
+            sh scripts/build-core.sh "$arch" "$RUNNER_TEMP/homenet-$arch"
+            sh scripts/check-core-size.sh "$arch" "$(stat -c%s "$RUNNER_TEMP/homenet-$arch")"
+          done
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import os
+          from packaging.common.files import build
+          from scripts.packages.catalog import matrix
+          from scripts.packages.build import inspect
+          root = Path(os.environ["RUNNER_TEMP"])
+          for a in matrix():
+              executable = root / ("homenet-" + a.cpu) if a.package == "homenet" else None
+              first, second = (build(a, root / folder, executable) for folder in ("first", "second"))
+              if first.read_bytes() != second.read_bytes():
+                  raise ValueError("Reproducibility failure: " + a.filename)
+              files = inspect(a, first)[0]
+              if executable and files["usr/bin/homenet"][2] != executable.read_bytes():
+                  raise ValueError("Payload changed: " + a.filename)
+              print(f"SIZE_BASE {a.filename} {first.stat().st_size} B")
+          PY

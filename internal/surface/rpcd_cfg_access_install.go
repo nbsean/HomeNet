@@ -3,6 +3,7 @@ package surface
 
 import (
 	"context"
+	"github.com/nbsean/HomeNet/internal/pkgmgr"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,16 +13,17 @@ import (
 	"github.com/nbsean/HomeNet/internal/platform"
 )
 
-// Populated by the release builder after packaging the companion IPKs.
+// Populated by the release builder after packaging the companion packages.
 // A local build without trusted pins cannot install downloaded packages.
 var accessPins string
 
 type accessPackage struct {
-	version, arch, digest, program, service string
-	size, installed                         int
+	version, arch, digest, program, service, release, file string
+	size, installed                                        int
 }
 
 type accessHost struct {
+	backend             pkgmgr.Backend
 	run                 platform.Runner
 	etc, bin, init, tmp string
 	resources           func(accessPackage) string
@@ -68,50 +70,54 @@ func (h *accessHost) command(name string, args ...string) (string, bool) {
 	return string(out), err == nil && rc == 0
 }
 
-func (h *accessHost) installed(name string) (string, string) {
-	raw, ok := h.command("opkg", "status", name)
-	if !ok {
-		return "", ""
+func (h *accessHost) driver() pkgmgr.Backend {
+	if h.backend == nil {
+		h.backend = pkgmgr.Selected(h.command)
 	}
-	var version, arch string
-	found, active := false, false
-	for raw != "" {
-		var line string
-		line, raw, _ = strings.Cut(raw, "\n")
-		key, value, _ := strings.Cut(line, ": ")
-		switch key {
-		case "Package":
-			if found || value != name {
-				return "", ""
-			}
-			found = true
-		case "Status":
-			active = strings.HasPrefix(value, "install ") && strings.HasSuffix(value, " installed")
-		case "Version":
-			version = value
-		case "Architecture":
-			arch = value
+	return h.backend
+}
+func (h *accessHost) installed(name string) (string, string) {
+	if b := h.driver(); b != nil {
+		if v, a, ok := b.Installed(name, h.command); ok {
+			return v, a
 		}
 	}
-	if !found || !active {
-		return "", ""
+	return "", ""
+}
+func (h *accessHost) absent() bool {
+	if b := h.driver(); b != nil {
+		v, a, ok := b.Installed("homenet-access", h.command)
+		return ok && v == "" && a == ""
 	}
-	return version, arch
+	return false
 }
 
-func pinnedAccess(version, arch, pins string) accessPackage {
+func pinnedAccess(b pkgmgr.Backend, version, arch, pins string) accessPackage {
+	var result accessPackage
+	if b == nil {
+		return result
+	}
 	for _, entry := range strings.Split(pins, ";") {
 		f := strings.Split(entry, ",")
-		if len(f) != 7 || len(f[5]) != 64 || len(f[6]) != 64 || f[0] != version || f[1] != arch || len(f[4]) != 64 {
+		if len(f) != 11 || f[0] != b.Format() || f[2] != version || f[4] != arch {
 			continue
 		}
-		size, e := strconv.Atoi(f[2])
-		installed, err := strconv.Atoi(f[3])
-		if e == nil && err == nil && size > 0 && size <= 8<<20 && installed > 0 && installed <= 32<<20 {
-			return accessPackage{version, arch, f[4], f[5], f[6], size, installed}
+		size, e := strconv.Atoi(f[6])
+		installed, err := strconv.Atoi(f[7])
+		if result.digest != "" || e != nil || err != nil || size <= 0 || size > 8<<20 || installed <= 0 || installed > 32<<20 ||
+			strings.Trim(f[1], "0123456789.rc-") != "" || f[1] == "" || strings.Contains(f[1], "..") ||
+			strings.Trim(arch, "abcdefghijklmnopqrstuvwxyz0123456789_-") != "" || arch == "" ||
+			f[3] == "" || f[3][0] == '0' || strings.Trim(f[3], "0123456789") != "" || !b.Match(version, f[1], f[3], arch, f[5]) {
+			return accessPackage{}
 		}
+		for _, d := range f[8:] {
+			if len(d) != 64 || strings.Trim(d, "0123456789abcdef") != "" {
+				return accessPackage{}
+			}
+		}
+		result = accessPackage{version: version, arch: arch, digest: f[8], program: f[9], service: f[10], release: f[1], file: f[5], size: size, installed: installed}
 	}
-	return accessPackage{}
+	return result
 }
 
 func (h *accessHost) check(pkg accessPackage) string {
@@ -120,7 +126,7 @@ func (h *accessHost) check(pkg accessPackage) string {
 			return "existing"
 		}
 	}
-	if out, ok := h.command("opkg", "list-installed", "homenet-access"); !ok || strings.TrimSpace(out) != "" {
+	if !h.absent() {
 		return "existing"
 	}
 	// Reject low headroom before launching even the Tailscale version check.
@@ -138,7 +144,7 @@ func (h *accessHost) check(pkg accessPackage) string {
 
 func (h *accessHost) selected() (accessPackage, string) {
 	version, arch := h.installed("homenet")
-	pkg := pinnedAccess(version, arch, accessPins)
+	pkg := pinnedAccess(h.driver(), version, arch, accessPins)
 	if pkg.digest == "" {
 		return pkg, "unsupported"
 	}
@@ -170,9 +176,15 @@ func (h *accessHost) verified(pkg accessPackage) bool {
 }
 
 func (h *accessHost) pending() string { return platform.JoinPath(h.etc, ".access-install-pending") }
-func (h *accessHost) path() string    { return platform.JoinPath(h.tmp, "homenet-access.ipk") }
+func (h *accessHost) path() string {
+	suffix := ""
+	if b := h.driver(); b != nil {
+		suffix = b.Suffix()
+	}
+	return platform.JoinPath(h.tmp, "homenet-access"+suffix)
+}
 
-// After a lost runner even opkg may still be alive. Only a confirmed
+// After a lost runner the package manager may still be alive. Only a confirmed
 // installation or a provably empty target can leave the uncertain state.
 // Never run a partly installed management binary.
 func (h *accessHost) reconcile() string {
@@ -183,7 +195,7 @@ func (h *accessHost) reconcile() string {
 	if err != nil || len(pin) != 64 || strings.Trim(string(pin), "0123456789abcdef") != "" {
 		return "verify"
 	}
-	if live, known := platform.ProcArgvRunning("install", h.path()); live || !known {
+	if live, known := platform.ProcArgvRunning(h.path()); live || !known {
 		return "verify"
 	}
 	pkg, reason := h.selected()
@@ -199,7 +211,7 @@ func (h *accessHost) reconcile() string {
 	if v, a := h.installed("homenet-access"); v != "" && (v != pkg.version || a != pkg.arch) {
 		return "version"
 	}
-	if data, ok := h.command("opkg", "status", "homenet-access"); !ok || strings.TrimSpace(data) != "" {
+	if !h.absent() {
 		return "verify"
 	}
 	for _, p := range []string{h.bin, h.init} {

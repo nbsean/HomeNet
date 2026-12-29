@@ -22,22 +22,25 @@ import (
 
 // NodeStatus is one node of the VPS.
 type NodeStatus struct {
-	VerifyPending bool              `json:"verify_pending,omitempty"`
-	ExportLimited bool              `json:"export_limited,omitempty"`
-	CertExpires   int64             `json:"cert_expires,omitempty"`
-	RenewResult   string            `json:"renew_result,omitempty"`
-	Name          string            `json:"name"`
-	Protocol      string            `json:"protocol"`
-	Port          int               `json:"port"`
-	Transport     string            `json:"transport"`
-	Shared        bool              `json:"shared"`
-	Source        string            `json:"source"`
-	Engine        string            `json:"engine"`
-	Version       string            `json:"version"`
-	State         string            `json:"state"`
-	Group         string            `json:"group"`
-	Actions       []string          `json:"actions"`
-	Blocked       map[string]string `json:"blocked"`
+	Backend        string            `json:"backend,omitempty"`
+	NaiveTransport string            `json:"naive_transport,omitempty"`
+	UoTVersion     string            `json:"uot_version,omitempty"`
+	VerifyPending  bool              `json:"verify_pending,omitempty"`
+	ExportLimited  bool              `json:"export_limited,omitempty"`
+	CertExpires    int64             `json:"cert_expires,omitempty"`
+	RenewResult    string            `json:"renew_result,omitempty"`
+	Name           string            `json:"name"`
+	Protocol       string            `json:"protocol"`
+	Port           int               `json:"port"`
+	Transport      string            `json:"transport"`
+	Shared         bool              `json:"shared"`
+	Source         string            `json:"source"`
+	Engine         string            `json:"engine"`
+	Version        string            `json:"version"`
+	State          string            `json:"state"`
+	Group          string            `json:"group"`
+	Actions        []string          `json:"actions"`
+	Blocked        map[string]string `json:"blocked"`
 }
 
 // GroupStatus is the owner of third-party nodes (a service, a container or
@@ -94,15 +97,21 @@ type Forms struct {
 }
 
 // NodesStatus is the validated status document.
+type Observation struct {
+	Engine string `json:"engine"`
+	Kind   string `json:"kind"`
+}
+
 type NodesStatus struct {
-	ExportSHA   string        `json:"export_sha256,omitempty"`
-	Version     int           `json:"version"`
-	GeneratedAt string        `json:"generated_at"`
-	FrontPort   int           `json:"front_port"`
-	Firewall    string        `json:"firewall"`
-	Nodes       []NodeStatus  `json:"nodes"`
-	Groups      []GroupStatus `json:"groups"`
-	Forms       *Forms        `json:"forms,omitempty"`
+	Observations []Observation `json:"observations,omitempty"`
+	ExportSHA    string        `json:"export_sha256,omitempty"`
+	Version      int           `json:"version"`
+	GeneratedAt  string        `json:"generated_at"`
+	FrontPort    int           `json:"front_port"`
+	Firewall     string        `json:"firewall"`
+	Nodes        []NodeStatus  `json:"nodes"`
+	Groups       []GroupStatus `json:"groups"`
+	Forms        *Forms        `json:"forms,omitempty"`
 }
 
 // FieldTypes are the input types the router can check (CheckField).
@@ -113,11 +122,11 @@ const maxStatusBytes = 48 << 10
 var (
 	reStatusTok = regexp.MustCompile(`^[a-z0-9_.-]{0,40}$`)
 	reGroupID   = regexp.MustCompile(`^g[0-9a-f]{10}$`)
-	reFieldKey  = regexp.MustCompile(`^[a-z]{1,12}$`)
+	reFieldKey  = regexp.MustCompile(`^[a-z_]{1,12}$`)
 	nodeSources = []string{"docker", "host", "third"}
 	nodeActs    = []string{"edit", "remove", "takeover", "restore"}
 	// Form keys exclude method and proto, which are selected separately.
-	nodeFormKeys = []string{"name", "region", "port", "sni", "dest", "host", "path", "transport", "rotate"}
+	nodeFormKeys = []string{"name", "region", "port", "sni", "dest", "host", "path", "transport", "rotate", "backend", "uot_version", "site", "artifact"}
 )
 
 func labelOK(l Label) bool {
@@ -205,7 +214,24 @@ func ParseStatus(raw []byte, vpsID int) (NodesStatus, bool) {
 		len(d.Nodes) > MaxExportNodes*4 || len(d.Groups) > 32 || !formsOK(d.Forms) {
 		return NodesStatus{}, false
 	}
+	if len(d.Observations) > 16 {
+		return NodesStatus{}, false
+	}
+	for _, o := range d.Observations {
+		if (o.Engine != "caddy" && o.Engine != "sing-box") || (o.Kind != "detected" && o.Kind != "plugin" && o.Kind != "naive") {
+			return NodesStatus{}, false
+		}
+	}
 	for _, n := range d.Nodes {
+		if n.Protocol == "naive" {
+			if n.Source == "third" || checkNodeOpt("backend", n.Backend) != "" || checkNodeOpt("uot_version", n.UoTVersion) != "" || n.Backend == "caddy" && n.UoTVersion != "off" ||
+				(n.NaiveTransport != "https" || n.Transport != "tcp") && (n.NaiveTransport != "quic" || n.Transport != "udp") ||
+				n.Backend == "sing-box" && n.Engine != "sing-box" || n.Backend != "sing-box" && n.Engine != "caddy" {
+				return NodesStatus{}, false
+			}
+		} else if n.Backend != "" || n.NaiveTransport != "" || n.UoTVersion != "" {
+			return NodesStatus{}, false
+		}
 		// Existing vmess nodes may appear in status, but cannot be created.
 		if n.CertExpires < 0 || n.CertExpires > 253402300799 || !slices.Contains([]string{"", "issued", "renewed", "unchanged", "client_failed", "rolled_back"}, n.RenewResult) ||
 			!reNodeName.MatchString(n.Name) || (n.Protocol != "vmess" && !slices.Contains(NodeProtos, n.Protocol)) || n.Port < 0 || n.Port > 65535 ||

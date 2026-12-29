@@ -328,6 +328,55 @@ class TestAcmeRenew(unittest.TestCase):
         self.assertEqual(self._state()["last_result"], "renewed")
         self.assertIn("renew_result: renewed", res.stdout)
 
+    def _naive_pair(self, tag, expected, state="running"):
+        self._deploy_wstls()
+        self._client()
+        self._pair(tag, 60)
+        pair = Path(self.pairs) / tag
+        subprocess.run(["openssl", "req", "-x509", "-new", "-key", str(pair / "key"),
+                        "-subj", "/CN=" + WSTLS_HOST, "-days", "80", "-out", str(pair / "crt"),
+                        "-addext", "subjectAltName=DNS:" + WSTLS_HOST], capture_output=True, check=True)
+        self._next(tag)
+        inventory = Path(self.root) / "etc/homenet-nodes/nodes.json"
+        row = dict(name="naive", proto="naive", backend="caddy", transport="quic", port=443,
+                   cert="own", sni=WSTLS_HOST, cert_host=WSTLS_HOST, image="pinned")
+        inventory.write_text(json.dumps({"nodes": [row]}))
+        self._exe(os.path.join(self.bin, "docker"), """#!/bin/sh
+case "$1" in
+inspect) echo "cid %s pinned naive %s" ;;
+restart) echo "$2" >> "$FAKE_LOG/docker-restart" ;;
+esac
+""" % (state, WSTLS_HOST))
+        self._exe(os.path.join(self.root, "usr/local/lib/homenet-nodes/naive-check"), """#!/bin/sh
+cat >/dev/null
+echo verify >> "$FAKE_LOG/probe"
+%s
+""" % expected)
+        env = self._env()
+        env["SSL_CERT_FILE"] = str(pair / "crt")
+        return subprocess.run(["sh", ACME, "issue", "--host", WSTLS_HOST, "--dns-provider", "dns_example"],
+                              env=env, capture_output=True, text=True, timeout=60)
+
+    def test_naive_rechecks_running_owned_container(self):
+        result = self._naive_pair("a", 'test -s "$FAKE_LOG/docker-restart"')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._log("docker-restart").splitlines(), ["cid"])
+        self.assertEqual(self._log("probe").splitlines(), ["verify", "verify"])
+        self.assertFalse(self._pending().exists())
+
+    def test_naive_leaves_stopped_container_stopped(self):
+        result = self._naive_pair("a", "exit 1", state="exited")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self._log("docker-restart") or self._log("probe"))
+
+    def test_naive_failed_content_restores_both_files(self):
+        result = self._naive_pair("a", 'cmp -s "$HOMENET_DEPLOY_ROOT"/etc/homenet-xray/tls/*.crt "%s/op/crt"' % self.pairs)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("previous pair restored", result.stderr)
+        self.assertTrue(self._read(CRT_REL) == Path(self.pairs, "op", "crt").read_bytes())
+        self.assertTrue(self._read(KEY_REL) == Path(self.pairs, "op", "key").read_bytes())
+        self.assertEqual(self._state()["last_result"], "rolled_back")
+
     def test_timer_failure_preserves_installed_pair(self) -> None:
         self.assertEqual(self._issue("a", 10).returncode, 0)
         old = self._read(CRT_REL), self._read(KEY_REL)

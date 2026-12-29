@@ -218,6 +218,9 @@ func decodeCred(v *policy.BoundedNode) (Cred, error) {
 	if !knownType(c.Type) || usesFields(c.Type) != hasFields || hasValue == hasFields {
 		return c, ErrCorrupt
 	}
+	if c.Type == TypeNode && c.Fields["protocol"] == "naive" && len(checkFields(c.Type, c.Fields)) != 0 {
+		return c, ErrCorrupt
+	}
 	return c, nil
 }
 
@@ -292,7 +295,7 @@ func (s *Store) PutIfChanged(ref string, c Cred, stamp string) error {
 
 // Put stores c under ref with updatedAt, creating the salt on first write.
 func (s *Store) Put(ref string, c Cred, updatedAt string) error {
-	if !RefRE.MatchString(ref) || !knownType(c.Type) {
+	if !RefRE.MatchString(ref) || !knownType(c.Type) || c.Type == TypeNode && c.Fields["protocol"] == "naive" && len(checkFields(c.Type, c.Fields)) != 0 {
 		return errors.New("invalid credential")
 	}
 	if len(s.salt) == 0 {
@@ -337,7 +340,7 @@ func (s *Store) MetaOf(ref string, inUse []string) (Meta, bool) {
 		return Meta{}, false
 	}
 	m := Meta{Ref: ref, Type: c.Type, Configured: true, Fingerprint: s.fingerprint(c), UpdatedAt: c.UpdatedAt, InUseBy: inUse}
-	if h := MaskHost(HostOf(c)); h != "" {
+	if h := MaskHost(HostOf(c)); h != "" && c.Fields["protocol"] != "naive" {
 		m.HostMasked = &h
 	}
 	if m.InUseBy == nil {

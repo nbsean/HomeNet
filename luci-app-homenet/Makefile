@@ -5,14 +5,20 @@
 #
 # Architecture independent and SDK friendly so the same definition builds on
 # 21.02, 23.05 and 24.10. The install list must stay identical to the payload
-# staged by build-ipk.sh; tests/test_luci_app_homenet.py enforces that parity.
+# staged by the common staging helper; tests/test_luci_app_homenet.py enforces that parity.
 #
 
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-homenet
-PKG_VERSION:=1.0.0~rc3
-PKG_RELEASE:=1
+HN_VERSION:=$(shell python3 ../scripts/packages/catalog.py sdk $(if $(CONFIG_USE_APK),modern,legacy))
+ifeq ($(words $(HN_VERSION)),3)
+  PKG_VERSION:=$(word 1,$(HN_VERSION))
+  PKG_RELEASE:=$(word 2,$(HN_VERSION))
+  HN_CORE_MIN:=$(word 3,$(HN_VERSION))
+else
+  $(error Cannot resolve HomeNet package version)
+endif
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_MAINTAINER:=HomeNet
 
@@ -25,7 +31,7 @@ define Package/luci-app-homenet
   TITLE:=HomeNet console in LuCI
   DEPENDS:=+luci-base +rpcd +homenet
   # Match the package generation, independent of the RPC contract number.
-  EXTRA_DEPENDS:=homenet (>= $(if $(findstring ~rc,$(PKG_VERSION)),$(PKG_VERSION),$(firstword $(subst ., ,$(PKG_VERSION))).0.0))
+  EXTRA_DEPENDS:=homenet (>= $(HN_CORE_MIN))
   PKGARCH:=all
 endef
 
@@ -53,7 +59,7 @@ define Build/Compile
 endef
 
 # www/ *.js and *.css are stripped by the shared build-time helper
-# ./strip.awk (the same file build-ipk.sh runs, never installed) into
+# ./strip.awk (the same file the common staging helper runs, never installed) into
 # PKG_BUILD_DIR/www/ and installed from there; a strip guard failure stops
 # the build. $(1)=js|css $(2)=path under htdocs/.
 define HomeNetStrip
@@ -77,7 +83,7 @@ define Package/luci-app-homenet/install
 endef
 
 # postinst/prerm/postrm must stay byte-identical (after $$ -> $) to the scripts
-# build-ipk.sh writes; tests/test_luci1_controller_lua.py enforces that.
+# the common staging helper writes; tests/test_luci1_controller_lua.py enforces that.
 # LuCI 1 keeps compiled controllers in /tmp/luci-modulecache and the menu index
 # in /tmp/luci-indexcache*; drop both so an upgrade never runs stale bytecode.
 define Package/luci-app-homenet/postinst
@@ -94,7 +100,7 @@ define Package/luci-app-homenet/prerm
 #!/bin/sh
 [ -z "$${IPKG_INSTROOT}" ] || exit 0
 link=/www/luci-static/resources/homenet-web
-# opkg can leave a directory link behind or unlink a user's replacement.
+# A package manager can leave a directory link behind or unlink a user's replacement.
 # Check before its file pass. A sentinel preserves trailing newlines.
 if [ -e "$$link" ] || [ -L "$$link" ]; then
 	if [ ! -L "$$link" ] || [ "$$(readlink -n "$$link" && printf .)" != /usr/share/homenet/www. ]; then

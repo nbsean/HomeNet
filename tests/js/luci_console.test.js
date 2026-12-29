@@ -65,7 +65,7 @@ test('homenet-web absent (404, network error, not a page): install hint, no fram
 		const r = await render(impl);
 		assert.equal(r.byId('hn-console'), null);
 		assert.ok(r.byId('hn-console-missing'));
-		assert.match(r.node.textContent, /opkg install \.\/homenet-web_\*_all\.ipk/);
+		assert.match(r.node.textContent, /sh install-openwrt\.sh --version v/);
 	}
 });
 

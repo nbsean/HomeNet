@@ -9,12 +9,14 @@ import (
 	"testing"
 
 	"github.com/nbsean/HomeNet/internal/inbound"
+	"github.com/nbsean/HomeNet/internal/vault"
 )
 
-// TestWriteCoreCheckFixtures writes the synthetic configs the dual-core
+// TestWriteCoreCheckFixtures writes the synthetic configs the multi-core
 // `mihomo -t` gate checks (scripts/g2-final-gates.sh gate 4). It only runs
 // when HOMENET_CORE_FIXTURE_DIR is set; every credential is synthetic.
 //
+//	v4-naive.yaml            direct HTTPS and relayed QUIC with UoT 2 (v1.19.36)
 //	v4-plain.yaml            v4 main output, no listener (anytls outbound: v1.19.34)
 //	v4-plain-base.yaml       v4 main output with base-core outbounds only
 //	v4-selfhosted-base.yaml  B2 pure self-hosted (airports: 0), base-core outbounds
@@ -49,6 +51,26 @@ func TestWriteCoreCheckFixtures(t *testing.T) {
 		}
 		write(name+".v1.19.2", []byte(res+"\n"))
 	}
+	// The production emitter must preserve both kinds of transport, the
+	// existing one-level front and the original reject-first policies.
+	naive := mustV4(t, fixtureDoc())
+	for i, ref := range []string{"node_hk", "node_us"} {
+		fields := map[string]string{
+			"protocol": "naive", "username": "fixture", "password": "fixture",
+			"server": "127.0.0.1", "port": "443", "sni": "probe.invalid",
+			"transport": []string{"https", "quic"}[i], "uot_version": []string{"off", "2"}[i],
+		}
+		if err := naive.Vault.Put(ref, vault.Cred{Type: vault.TypeNode, Fields: fields}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := Env{CoreChecked: true, Core: "v1.19.36", Naive: map[string]string{"https/off": "yes", "quic/2": "yes"}}
+	config, err := CompileEnv(naive, skeleton(t), env)
+	if err != nil {
+		t.Fatal(ErrFindings(err))
+	}
+	write("v4-naive.yaml", config.text)
+	verdict("v4-naive", naive)
 	plain := mustV4(t, fixtureDoc())
 	write("v4-plain.yaml", mustCompile(t, plain).text)
 	verdict("v4-plain", plain)

@@ -1,6 +1,8 @@
 package vault
 
 import (
+	"bytes"
+	"encoding/asn1"
 	"encoding/pem"
 	"net/netip"
 	"regexp"
@@ -55,7 +57,7 @@ var nodeFingerprints = []string{
 }
 
 // NodeProtocols is the closed node protocol set (v1.3 B2: + vless-ws-tls).
-var NodeProtocols = []string{"vless-reality", "anytls", "hysteria2", "vless-ws-tls", "vmess"} // v1.6.0 PR V: + vmess
+var NodeProtocols = []string{"vless-reality", "anytls", "hysteria2", "vless-ws-tls", "vmess", "naive"}
 
 // ValidWSPath is a vless-ws-tls request path, the syntax of deploy-node.sh
 // ws_path: '/' then at most 63 bytes of [A-Za-z0-9._-] segments joined by
@@ -152,10 +154,14 @@ func Validate(typ string, value *string, fields map[string]string) (Cred, Valida
 		for k, v := range fields {
 			// PEM bodies keep their line breaks; every other field must be
 			// free of control characters before trimming.
-			if typ != TypePEMPair && HasControl(v) {
+			naive := typ == TypeNode && fields["protocol"] == "naive"
+			if typ != TypePEMPair && !(naive && k == "ca_pem") && HasControl(v) {
 				errs = append(errs, FieldError{Path: "fields." + safeKey(k), Code: CodePattern})
 			}
 			c.Fields[k] = strings.TrimSpace(v)
+			if naive && (k == "username" || k == "password" || k == "ca_pem") {
+				c.Fields[k] = v
+			}
 		}
 		errs = append(errs, checkFields(typ, c.Fields)...)
 		return c, errs
@@ -319,6 +325,63 @@ type fieldRule struct {
 	code string
 }
 
+// Restrict custom trust to a small bundle of self-issued v3 CA certificates.
+// The core parses the full certificates during candidate validation and
+// verifies the peer chain and hostname during TLS. No path or PEM headers.
+func naiveCA(s string) bool {
+	if len(s) > 8192 {
+		return false
+	}
+	n := 0
+	for s = strings.TrimSpace(s); s != ""; s = strings.TrimSpace(s) {
+		n++
+		if n > 4 || !strings.HasPrefix(s, "-----BEGIN CERTIFICATE-----") {
+			return false
+		}
+		b, rest := pem.Decode([]byte(s))
+		if b == nil || b.Type != "CERTIFICATE" || len(b.Headers) != 0 || strings.Count(s[:len(s)-len(rest)], "-----BEGIN") != 1 || !caStructure(b.Bytes) {
+			return false
+		}
+		s = string(rest)
+	}
+	return n > 0
+}
+
+func caStructure(der []byte) bool {
+	var cert struct {
+		TBS struct {
+			Version                                                 int `asn1:"explicit,tag:0"`
+			Serial, Algorithm, Issuer, Validity, Subject, PublicKey asn1.RawValue
+			Extensions                                              []struct {
+				ID       asn1.ObjectIdentifier
+				Critical bool `asn1:"optional"`
+				Value    []byte
+			} `asn1:"explicit,tag:3"`
+		}
+		Algorithm asn1.RawValue
+		Signature asn1.BitString
+	}
+	rest, err := asn1.Unmarshal(der, &cert)
+	t := cert.TBS
+	if err != nil || len(rest) != 0 || t.Version != 2 || t.Serial.Tag != 2 || t.Issuer.Tag != 16 || t.PublicKey.Tag != 16 || t.Validity.Tag != 16 || len(cert.Signature.Bytes) == 0 || !bytes.Equal(t.Issuer.FullBytes, t.Subject.FullBytes) || !bytes.Equal(t.Algorithm.FullBytes, cert.Algorithm.FullBytes) {
+		return false
+	}
+	ca := false
+	for _, ext := range t.Extensions {
+		if ext.ID.Equal(asn1.ObjectIdentifier{2, 5, 29, 19}) {
+			var constraints struct {
+				CA      bool
+				PathLen int `asn1:"optional"`
+			}
+			if tail, err := asn1.Unmarshal(ext.Value, &constraints); err != nil || len(tail) != 0 || !constraints.CA || ca {
+				return false
+			}
+			ca = true
+		}
+	}
+	return ca
+}
+
 func isCert(s string) bool {
 	return pemBlocksOK(s, func(t string) bool { return t == "CERTIFICATE" }, false)
 }
@@ -376,6 +439,20 @@ var fieldSpecs = [...]struct {
 		{"short_id", false, func(s string) bool { return reShortID.MatchString(s) }, CodePattern},
 		{"sni", false, ValidDomain, CodePattern},
 		{"uuid", true, validUUID, CodePattern},
+	}},
+	{"naive", fieldRules{
+		{"backend", false, func(s string) bool { return s == "sing-box" || s == "caddy" || s == "custom" }, CodeEnum},
+		{"ca_pem", false, naiveCA, CodePattern},
+		{"password", true, func(s string) bool { return validPassword(s) && strings.TrimSpace(s) != "" && !HasControl(s) }, CodePattern},
+		{"port", true, validPort, CodePattern},
+		{"protocol", true, knownProtocol, CodePattern},
+		{"server", true, ValidHost, CodePattern},
+		{"sni", false, ValidHost, CodePattern},
+		{"transport", false, func(s string) bool { return s == "https" || s == "quic" }, CodeEnum},
+		{"uot_version", false, func(s string) bool { return s == "off" || s == "1" || s == "2" }, CodeEnum},
+		{"username", true, func(s string) bool {
+			return len(s) <= 128 && strings.TrimSpace(s) != "" && !strings.Contains(s, ":") && !HasControl(s)
+		}, CodePattern},
 	}},
 	{"anytls", fieldRules{
 		{"ca_sha256", false, isPin, CodePattern},
@@ -474,6 +551,9 @@ func checkFields(typ string, f map[string]string) ValidationErrors {
 		case v != "" && !r.ok(v):
 			errs = append(errs, FieldError{Path: "fields." + k, Code: r.code})
 		}
+	}
+	if key == "naive" && f["backend"] == "caddy" && f["uot_version"] != "" && f["uot_version"] != "off" {
+		errs = append(errs, FieldError{Path: "fields.uot_version", Code: CodeConflict})
 	}
 	if key == "vmess" {
 		errs = append(errs, checkVmess(f)...)

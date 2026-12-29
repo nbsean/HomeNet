@@ -1,5 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from __future__ import annotations
+def desired_image(n):
+    if n.get("backend") == "sing-box":
+        return IMAGES["sing-box"].split("@")[0] + "@sha256:" + SB_PLATFORM.get(host_machine(), "")
+    return IMAGES[engine_of(n)]
+
+
 def upgrade_ready(n):
     host = is_host(n)
     state = unit_state(unit_name(n)) if host else docker_state(n)
@@ -26,8 +32,17 @@ def act_upgrade(st, o, vps_id):
             if n.get("cleanup") == "failed":
                 say("node", n["name"], "skipped_cleanup_failed")
                 continue
-            eng, host = ENGINE[n["proto"]], is_host(n)
-            want = VERSIONS[eng] if host else IMAGES[eng]
+            eng, host = engine_of(n), is_host(n)
+            if n.get("backend") == "custom":
+                say("node", n["name"], "skipped_custom")
+                continue
+            if eng == "caddy" and not host:
+                if n.get("image_version") == VERSIONS[eng]:
+                    say("node", n["name"], "current")
+                    continue
+                want = caddy_image(n)
+            else:
+                want = VERSIONS[eng] if host else desired_image(n)
             old = n.get("bin_version" if host else "image", "")
             if old == want:
                 say("node", n["name"], "current")
@@ -36,8 +51,11 @@ def act_upgrade(st, o, vps_id):
                 continue
             check_managed(n)
             if host:
-                install_bin(eng, want)
-            else:
+                if eng == "caddy":
+                    caddy_path(n, want)
+                else:
+                    install_bin(eng, want)
+            elif eng != "caddy":
                 run(["docker", "pull", want], check=True)
             # Pull/install can be slow. Recheck ownership, the current Docker
             # policy and finally the live state before recording a restart.
@@ -51,7 +69,7 @@ def act_upgrade(st, o, vps_id):
             tx.update(name=n["name"], active=True, restart_policy=policy)
             save_state(st)
             started = upgrade_node(n, want, tx)
-            if started and healthy(st, n):
+            if started and healthy(st, n) and verify_naive(n, fatal=False):
                 say_upgrade(n["name"], "upgraded", VERSIONS[eng])
             else:
                 n["bin_version" if host else "image"] = old
@@ -96,7 +114,7 @@ def act_front(st, o, vps_id):
         die("invalid port")
     if front_routes(st):
         die("nodes share the current front port; move or remove them first", 5)
-    if any(n["port"] == port and n["proto"] not in UDP for n in st["nodes"]):
+    if any(n["port"] == port and not is_udp(n) for n in st["nodes"]):
         die("port %d/tcp is used by a managed node" % port, 5)
     if listening(port) and not FAKE:
         say("note", "tcp/%d is held by another program; adding a shared node will be refused until it is free or taken over" % port)

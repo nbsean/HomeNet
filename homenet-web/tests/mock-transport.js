@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* homenet-web TEST-ONLY mock transport (moved out of the shipped api.js).
-   Never staged into the IPK: build-ipk.sh refuses a payload that names it.
+   Never staged into the IPK: packaging/common/files.py refuses a payload that names it.
    Usage (node): const { createMockTransport } = require('./mock-transport.js')(HomeNetApi.ApiError); */
 'use strict';
 module.exports = function (ApiError) {

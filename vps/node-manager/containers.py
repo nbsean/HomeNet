@@ -15,7 +15,7 @@ def cfg_dir(n):
 
 def listen_of(st, n):
     """(address, port) the node's own process listens on"""
-    if not is_host(n) and n["proto"] in TLS_SHARED and n["port"] == st["front_port"]:
+    if shares_front(st, n):
         return "127.0.0.1", n["private_port"]
     return "0.0.0.0", n["port"]
 
@@ -49,7 +49,12 @@ def write_config(st, n):
     os.makedirs(d, mode=0o700, exist_ok=True)
     addr, port = listen_of(st, n)
     c, p = n["creds"], n["proto"]
-    if ENGINE[p] == "xray":
+    if p == "naive":
+        crt, key = tls_pair(n, d)
+        if n.get("cert") != "own":
+            die("Naive needs a managed TLS pair")
+        cfg = naive_config(n, addr, port, crt, key)
+    elif ENGINE[p] == "xray":
         ib = {"tag": n["name"], "listen": addr, "port": port}
         if p == "vless-reality":
             ib.update(protocol="vless", settings={"clients": [{"id": c["uuid"], "flow": "xtls-rprx-vision"}], "decryption": "none"},
@@ -80,6 +85,8 @@ def write_config(st, n):
             ib.update(type="shadowsocks", method="2022-blake3-aes-128-gcm", password=c["password"])
         cfg = {"log": {"level": "warn"}, "inbounds": [ib], "outbounds": [{"type": "direct"}]}
     atomic_write(d + "/config.json", json_text(cfg))
+    if p == "naive":
+        prepare_naive(n)
 
 
 def container(n):
@@ -130,11 +137,11 @@ def tls_scope(host):
     return scope
 
 
-def start_node(n, image=None, stopped=False, policy="unless-stopped"):
+def start_node(n, image=None, stopped=False, policy="unless-stopped", enable=True):
     """start the node; False when the start itself failed (the caller rolls back)"""
     if is_host(n):
-        return start_host(n)
-    img = image or IMAGES[ENGINE[n["proto"]]]
+        return start_host(n, enable=enable)
+    img = image or n.get("image") or IMAGES[engine_of(n)]
     name = container(n)
     argv = ["docker", *(["create"] if stopped else ["run", "-d"]), "--name", name, "--restart", policy, "--network", "host",
             "--user", "0", "--label", "homenet.node=" + n["name"], "-v", node_dir(n) + ":/etc/hn:ro"]
@@ -144,13 +151,18 @@ def start_node(n, image=None, stopped=False, policy="unless-stopped"):
         except (OSError, ValueError):
             return False
         argv += ["--label", "homenet.cert=" + n["cert_host"], "-v", scope + ":/etc/hn-tls:ro"]
-    run(["docker", "rm", "-f", name])
-    argv.append(img)
-    argv += ["run", "-c", "/etc/hn/config.json"]
+    if n["proto"] != "naive" or managed_present(n):
+        run(["docker", "rm", "-f", name])
+    if n["proto"] == "naive":
+        argv += ["--log-driver", "none", "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
+                 "--cap-add", "NET_BIND_SERVICE", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev"]
+    argv += [img, "run", config_flag(n), "/etc/hn/config.json"]
     rc, _ = run(argv)
     if rc != 0:
         return False      # no die here, so edit / add / takeover roll back
     n["image"] = img
+    if n.get("backend") == "caddy":
+        n["image_version"] = VERSIONS["caddy"]
     return True
 
 
@@ -169,7 +181,7 @@ def healthy(st, n, tries=10):
         else:
             rc, state = run(["docker", "inspect", "-f", "{{.State.Running}}", container(n)])
             up = state.strip() == "true"
-        if up and listening(port, n["proto"] in UDP):
+        if up and listening(port, is_udp(n), active=True):
             return True
         time.sleep(1)
     return False

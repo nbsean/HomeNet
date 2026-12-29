@@ -15,6 +15,7 @@
     "vps_protocols"
   ],
   "properties": {
+    "naive_outbound": { "type": "boolean", "description": "Write-only Naive self nodes. A positive runtime probe for the selected transport and UoT profile is still required to apply." },
     "acme": { "type": "boolean" },
     "public_tasks": { "type": "boolean", "description": "Controlled plans via the private task channel. Administrator ACL still required." },
     "access_status": { "type": "boolean", "description": "Read-only local Tailscale exit status with observation time and source. Independent of access_manage." },

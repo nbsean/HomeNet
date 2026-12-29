@@ -13,6 +13,7 @@ import (
 	"github.com/nbsean/HomeNet/internal/compiler"
 	"github.com/nbsean/HomeNet/internal/platform"
 	"github.com/nbsean/HomeNet/internal/policy"
+	"github.com/nbsean/HomeNet/internal/runtime"
 )
 
 func (e *Engine) nonRootRefused() bool {
@@ -20,13 +21,66 @@ func (e *Engine) nonRootRefused() bool {
 }
 
 // preflightFor is the locked v4 preflight; it binds the generation.
-func (e *Engine) preflightFor(_ context.Context, md compiler.Mode) (string, bool) {
+func (e *Engine) preflightFor(ctx context.Context, md compiler.Mode) (string, bool) {
 	if !e.applyV4Preflight(md) {
 		return "", false
+	}
+	// Controlled plans hold the heavy slot and already validate the exact
+	// private workspace in publicEnv and checkWorkspace.
+	if e.public == nil && len(compiler.NaiveProfiles(e.v4.mode)) > 0 {
+		if !e.naivePreflight(ctx, e.v4.mode) || !e.corePrecheck(ctx, e.v4.staged.Config) {
+			return "", false
+		}
 	}
 	gid := e.v4.staged.Manifest.GenerationID
 	e.GenerationOut = gid
 	return gid, true
+}
+
+// Adoption and apply must independently gate a changed or missing binary.
+// Reuse only digest-bound synthetic results, never a previous version guess.
+func (e *Engine) naivePreflight(ctx context.Context, md compiler.Mode) bool {
+	profiles := compiler.NaiveProfiles(md)
+	if len(profiles) == 0 {
+		return true
+	}
+	bin := e.Env.CoreBin
+	if !isExecutable(bin) {
+		e.Err("naive_unknown: 未找到可执行内核")
+		return false
+	}
+	slot, err := e.coreSlot(ctx)
+	if err != nil {
+		return false
+	}
+	defer slot.Close()
+	probeCtx, finish := e.registerCheck(runtime.WithCoreDigest(ctx))
+	defer finish()
+	probeCtx, stop := watchPrecheck(probeCtx, readPressure)
+	defer stop()
+	env, err := runtime.CompileEnvProbe(probeCtx, e.runner(), runtime.SyncFeatureProbe(bin, false), md, bin, true, nil)
+	if err != nil || probeCtx.Err() != nil {
+		return false
+	}
+	for _, profile := range profiles {
+		if result := env.Naive[profile]; result != "yes" {
+			e.Err(naiveFailure(result))
+			return false
+		}
+	}
+	return true
+}
+
+func naiveFailure(code string) string {
+	switch code {
+	case "no", "naive_unsupported":
+		return "naive_unsupported: 当前内核不支持 Naive 出站，请更换支持该功能的标准核心"
+	case "memory", "naive_low_memory":
+		return "naive_low_memory: 内存余量不足"
+	case "failed", "naive_probe_failed":
+		return "naive_probe_failed: 内核探测执行失败"
+	}
+	return "naive_unknown: 未能确认内核支持 Naive 出站"
 }
 
 // A cold version probe can unpack an entire core, just like -t. Share
@@ -52,7 +106,7 @@ func (e *Engine) corePrecheck(ctx context.Context, cfg string) bool {
 		return e.CorePrecheck(ctx, cfg)
 	}
 	if !isExecutable(e.Env.CoreBin) {
-		return true
+		return e.v4 == nil || len(compiler.NaiveProfiles(e.v4.mode)) == 0
 	}
 	pending := compiler.PendingDir(e.v4Staging())
 	if !strings.HasPrefix(cfg, pending+"/") {
@@ -189,7 +243,7 @@ func (e *Engine) executeCheck(ctx context.Context, cfg, dir string, guard, quiet
 	if ctx.Err() != nil {
 		return false
 	}
-	if !quiet {
+	if !quiet && (e.v4 == nil || len(compiler.NaiveProfiles(e.v4.mode)) == 0) {
 		e.passthrough(out, errb)
 	}
 	return ok

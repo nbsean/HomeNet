@@ -17,7 +17,7 @@ import (
 	"github.com/nbsean/HomeNet/internal/vault"
 )
 
-// Version identifies the generation format independently of the opkg release.
+// Version identifies the generation format independently of the package release.
 const Version = "v5.0.0"
 
 // ConfigName is the v4 OpenClash config file name.

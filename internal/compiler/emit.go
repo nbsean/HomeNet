@@ -157,7 +157,7 @@ func (e *emitter) node(n selfNode, f map[string]string) error {
 	switch proto {
 	case "vless-reality", "vless-ws-tls":
 		kind = "vless"
-	case "vmess", "anytls", "hysteria2":
+	case "vmess", "anytls", "hysteria2", "naive":
 	default:
 		return errCred
 	}
@@ -232,6 +232,17 @@ func (e *emitter) node(n selfNode, f map[string]string) error {
 				e.line(6, "headers:")
 				e.kv(8, "Host", q(f["host"]))
 			}
+		}
+	case "naive":
+		e.kv(4, "protocol", orDefault(f["transport"], "https"))
+		e.kv(4, "username", q(f["username"]))
+		e.kv(4, "password", q(f["password"]))
+		e.optional("sni", f["sni"])
+		e.optional("ca", f["ca_pem"])
+		if v := f["uot_version"]; v == "1" || v == "2" {
+			e.kv(4, "udp", "true")
+			e.kv(4, "udp-over-tcp", "true")
+			e.kv(4, "udp-over-tcp-version", v)
 		}
 	case "anytls", "hysteria2":
 		// Password nodes share one table-driven body; hysteria2 never gets

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PR-G2 step-3 final gates (blueprint 1.3). Every gate fails hard; no gate is
-# skipped or relaxed. Run on an Ubuntu runner with Go 1.24 and python3.
+# skipped or relaxed. Run on an Ubuntu runner with Go 1.26.11 and python3.
 set -euo pipefail
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -15,11 +15,23 @@ bash "$ROOT/scripts/size-gate.sh" "$TMP/g2-size"
 cp "$TMP/g2-size/homenet-amd64" ./homenet-amd64
 cp "$TMP/g2-size/homenet-arm64" ./homenet-arm64
 
-echo "== gate 4: mihomo -t v1.19.2 and v1.19.34 on the rendered config"
-for ver in v1.19.2 v1.19.34; do
+echo "== gate 4: mihomo -t on the rendered config (base, extensions, Naive)"
+# CI downloads pinned release assets. Offline runs supply the same archives.
+for ver in v1.19.2 v1.19.34 v1.19.36; do
+  case "$ver" in
+    v1.19.2)  sha=19d7568075fb12e72fe175b25235e0e02c91a5777810d40fa7e362a00277a50e ;;
+    v1.19.34) sha=223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc ;;
+    v1.19.36) sha=05b3d60ccfd828ce62f5b70e1e24f15b8e4cda312e4795d82775ed3ce0c0ffcf ;;
+  esac
   bin="$TMP/mihomo-$ver"
-  curl -fsSL --retry 3 -o "$bin.gz" \
-    "https://github.com/MetaCubeX/mihomo/releases/download/$ver/mihomo-linux-amd64-$ver.gz"
+  asset="mihomo-linux-amd64-$ver.gz"
+  if [ -n "${MIHOMO_ARCHIVE_DIR:-}" ]; then
+    cp "$MIHOMO_ARCHIVE_DIR/$asset" "$bin.gz"
+  else
+    curl -fsSL --proto '=https' --retry 3 -o "$bin.gz" \
+      "https://github.com/MetaCubeX/mihomo/releases/download/$ver/$asset"
+  fi
+  printf '%s  %s\n' "$sha" "$bin.gz" | sha256sum -c -
   gzip -dc "$bin.gz" > "$bin"
   chmod 755 "$bin"
   "$bin" -v
@@ -142,6 +154,29 @@ for cfg in v4-plain.yaml v4-plain-base.yaml v4-selfhosted-base.yaml v4-wstls-bas
   v4t v1.19.34 "$cfg"
 done
 
+# Check both Naive outbounds, not just the version string. Older builds
+# must reject this exact config. The new parser must reject unsupported
+# transport and UoT values instead of silently dropping those fields.
+naive="$V4FIX/cfg/v4-naive.yaml"
+grep -q '^refused:.*naive_unknown' "$V4FIX/cfg/v4-naive.v1.19.2"
+[ "$(grep -c '^    type: naive$' "$naive")" = 2 ]
+grep -qx '    protocol: https' "$naive"
+grep -qx '    protocol: quic' "$naive"
+grep -qx '    udp-over-tcp-version: 2' "$naive"
+if grep -q 'skip-cert-verify' "$naive"; then echo "FAIL: unsafe Naive fixture"; exit 1; fi
+reject_naive() {
+  local rc=0
+  "$TMP/mihomo-$1" -t -d "$V4FIX" -f "$2" > "$V4FIX/t.log" 2>&1 || rc=$?
+  dlguard "$V4FIX/t.log" "Naive rejection $1"
+  [ "$rc" -eq 1 ] && [ "$(geosums)" = "$GEOSUMS" ] || { echo "FAIL: invalid Naive rejection on $1 (rc=$rc)"; exit 1; }
+  echo "Naive rejected as expected ($1, $(basename "$2"))"
+}
+for ver in v1.19.2 v1.19.34; do reject_naive "$ver" "$naive"; done
+v4t v1.19.36 v4-naive.yaml
+sed 's/^    protocol: https$/    protocol: h2/' "$naive" > "$V4FIX/invalid-transport.yaml"
+sed 's/^    udp-over-tcp-version: 2$/    udp-over-tcp-version: 3/' "$naive" > "$V4FIX/invalid-uot.yaml"
+for kind in transport uot; do reject_naive v1.19.36 "$V4FIX/invalid-$kind.yaml"; done
+
 echo "== gate 5: native Go sync --dry-run maxrss <= 48 MiB (schema 5 intent)"
 SFIX="$TMP/sync"
 mkdir -p "$SFIX/oc/config" "$SFIX/backups" "$SFIX/etc"
@@ -156,26 +191,13 @@ maxrss=$(tail -n 1 "$SFIX/rss.txt")
 echo "sync --dry-run maxrss = ${maxrss} KB"
 [ "$maxrss" -le 49152 ] || { echo "FAIL: maxrss ${maxrss} KB > 48 MiB"; exit 1; }
 unset OPENCLASH_DIR BACKUP_DIR HOMENET_ETC HOMENET_SHARE_DIR CORE_BIN
-echo "== gate 6: IPKs - homenet per arch <=$HOMENET_IPK_MAX B (packaging/homenet/build-ipk.sh), luci-app-homenet builds"
-WORK="$TMP/ipk"
-mkdir -p "$WORK"
-# Release filenames use VERSION. Only control metadata uses opkg's ~rc.
-ASSET_VER=$(cat VERSION)
-PKG_VER=$(sed -n 's/^PKG_VERSION=//p' packaging/homenet/build-ipk.sh)
-PKG_REL=$(sed -n 's/^PKG_RELEASE=//p' packaging/homenet/build-ipk.sh)
-[ -n "$PKG_VER" ] && [ -n "$PKG_REL" ] || { echo "FAIL: cannot read homenet version from build-ipk.sh"; exit 1; }
-build_ipk() {
-  pkgarch="$1"; bin="$2"
-  sh packaging/homenet/build-ipk.sh "$pkgarch" "$bin" "$WORK"
-  ipk="$WORK/homenet_${ASSET_VER}-${PKG_REL}_${pkgarch}.ipk"
-  [ -f "$ipk" ] || { echo "FAIL: $ipk was not built"; exit 1; }
-  sz=$(stat -c%s "$ipk")
-  echo "$(basename "$ipk") size: $sz bytes"
-  [ "$sz" -le "$HOMENET_IPK_MAX" ] || { echo "FAIL: $(basename "$ipk") exceeds $HOMENET_IPK_MAX B"; exit 1; }
-}
-build_ipk aarch64_cortex-a53 "$ROOT/homenet-arm64"
-build_ipk x86_64 "$ROOT/homenet-amd64"
-mkdir -p "$TMP/luci-dist"
-sh luci-app-homenet/build-ipk.sh "$TMP/luci-dist"
-ls -l "$TMP/luci-dist" "$WORK"/*.ipk
+echo "== gate 6: verify package staging for both architectures"
+for arch in arm64 amd64; do
+  python3 packaging/common/stage.py homenet "$TMP/stage-$arch" "$ROOT/homenet-$arch"
+done
+python3 packaging/common/stage.py luci-app-homenet "$TMP/stage-luci"
+for driver in $(python3 scripts/packages/catalog.py backends); do
+  gate="$ROOT/scripts/packages/$driver/g2.sh"
+  if [ -e "$gate" ]; then ( . "$gate" ); fi
+done
 echo "ALL G2 FINAL GATES PASSED"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PR-G3 S3-5 final gates (blueprint §1.3, rulings C2.4 / C2.9). Every gate
 # fails hard; nothing is skipped or relaxed. Run on an Ubuntu runner with
-# Go 1.24. The G2 gates (scripts/g2-final-gates.sh) stay unchanged.
+# Go 1.26.11. The complementary G2 checks run in scripts/g2-final-gates.sh.
 set -euo pipefail
 
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -19,8 +19,8 @@ VERSION="$(git describe --always --dirty 2>/dev/null || echo unknown)"
 # gate 1: scripts/size-gate.sh (limits in scripts/size-limits.conf; shared with G2)  # T-C V2-3, v1.3 B1, v1.4 S1
 bash "$ROOT/scripts/size-gate.sh" "$TMP" "$VERSION"
 
-echo "== gate 2: packaging/homenet Makefile install list == build-ipk.sh MANIFEST"
-sh "$PKG/build-ipk.sh" --manifest > "$TMP/manifest.txt"
+echo "== gate 2: packaging/homenet Makefile install list == package spec MANIFEST"
+python3 packaging/common/files.py common homenet --manifest > "$TMP/manifest.txt"
 cat "$TMP/manifest.txt"
 # Manifest rows normalised to "<mode> <dest> <Makefile source>": the binary
 # comes from bin/$(HOMENET_ARCH)/homenet, every share file from
@@ -56,6 +56,10 @@ while read -r mode dst src; do
       [ "$dst" = "$DOC_PREFIX$src" ] || { echo "FAIL: $src must install at $DOC_PREFIX$src, got $dst"; exit 1; }
       continue ;;
   esac
+  if [ "$dst" = "etc/homenet/keys.d/homenet.pub" ]; then
+    [ "$mode:$src" = "0644:packaging/apk/keys/homenet.pub" ] || exit 1
+    continue
+  fi
   if [ "$dst" = "etc/init.d/homenet-media" ]; then
     [ "$src" = "packaging/homenet/media.init" ] || { echo "FAIL: unexpected media hook source"; exit 1; }
     continue
@@ -70,40 +74,16 @@ for n in LICENSE THIRD_PARTY_NOTICES.md; do
   [ "$(awk -v d="$DOC_PREFIX$n" '$2 == d' "$TMP/manifest.txt" | wc -l)" -eq 1 ] || { echo "FAIL: MANIFEST must ship /$DOC_PREFIX$n exactly once"; exit 1; }
 done
 mk_dep=$(sed -n 's/^[[:space:]]*DEPENDS:=//p' "$PKG/Makefile" | head -n 1 | sed 's/+//g; s/^[[:space:]]*//; s/[[:space:]]*$//; s/[[:space:]]\{1,\}/, /g')
-sh_dep=$(sh "$PKG/build-ipk.sh" --depends)
-echo "Makefile DEPENDS -> '$mk_dep'; build-ipk.sh Depends -> '$sh_dep'"
-[ "$mk_dep" = "$sh_dep" ] || { echo "FAIL: DEPENDS differ between Makefile and build-ipk.sh"; exit 1; }
+sh_dep=$(python3 packaging/common/files.py common homenet --depends)
+echo "Makefile DEPENDS -> '$mk_dep'; package spec Depends -> '$sh_dep'"
+[ "$mk_dep" = "$sh_dep" ] || { echo "FAIL: DEPENDS differ between Makefile and package spec"; exit 1; }
 
-echo "== gate 3: homenet IPK per arch: <=$HOMENET_IPK_MAX B, payload == MANIFEST, sha256 == repo originals (incl. /usr/share/doc/homenet notices)"
+echo "== gate 3: verify installed members against the manifest"
 build_and_check() {
-  pkgarch="$1"; bin="$2"
-  out="$TMP/ipk-$pkgarch"
-  sh "$PKG/build-ipk.sh" "$pkgarch" "$bin" "$out"
-  ipk="$out/homenet_1.0.0-rc.3-1_${pkgarch}.ipk"
-  sz=$(stat -c%s "$ipk")
-  echo "homenet_1.0.0-rc.3-1_${pkgarch}.ipk size: $sz bytes ($(awk -v s="$sz" 'BEGIN{printf "%.2f", s/1048576}') MiB)"
-  [ "$sz" -le "$HOMENET_IPK_MAX" ] || { echo "FAIL: $pkgarch IPK exceeds $HOMENET_IPK_MAX B"; exit 1; }
-  x="$out/x"; mkdir -p "$x/outer" "$x/root" "$x/ctrl"
-  tar -xzf "$ipk" -C "$x/outer"
-  tar -xzf "$x/outer/control.tar.gz" -C "$x/ctrl"
-  tar -xzf "$x/outer/data.tar.gz" -C "$x/root"
-  # Keep the SDK and the standalone package lifecycle identical, including
-  # Make's doubled dollars in the upgrade argument and the cron marker.
-  for hook in postinst prerm; do
-    sh -n "$x/ctrl/$hook"
-    awk -v hook="$hook" '$0=="define Package/homenet/" hook {found=1; next}
-      found && $0=="endef" {exit}
-      found {gsub(/\$\$/, "$"); print}' "$PKG/Makefile" > "$x/$hook.expected"
-    diff -u "$x/$hook.expected" "$x/ctrl/$hook"
-  done
-  cat "$x/ctrl/control"
-  grep -qx "Architecture: $pkgarch" "$x/ctrl/control" || { echo "FAIL: $pkgarch control Architecture"; exit 1; }
-  if [ -n "$sh_dep" ]; then
-    grep -qx "Depends: $sh_dep" "$x/ctrl/control" || { echo "FAIL: $pkgarch control Depends"; exit 1; }
-  else
-    ! grep -q '^Depends:' "$x/ctrl/control" || { echo "FAIL: $pkgarch control must not declare Depends"; exit 1; }
-  fi
-  ! grep -qi 'bash' "$x/ctrl/control" || { echo "FAIL: $pkgarch depends on bash"; exit 1; }
+  pkgarch=$1; bin=$2
+  x="$TMP/stage-$pkgarch"
+  mkdir -p "$x"
+  python3 packaging/common/stage.py homenet "$x/root" "$bin"
   got=$(cd "$x/root" && find . \( -type f -o -type l \) | sed 's#^\./##' | LC_ALL=C sort)
   want=$(awk '{print $2}' "$TMP/manifest.txt" | LC_ALL=C sort)
   [ "$got" = "$want" ] || { echo "FAIL: $pkgarch payload differs from MANIFEST"; echo "$got"; exit 1; }
@@ -135,12 +115,13 @@ build_and_check() {
 }
 build_and_check aarch64_cortex-a53 "$TMP/homenet-arm64"
 build_and_check x86_64 "$TMP/homenet-amd64"
-# parameterised PKGARCH (blueprint §1.3 cross matrix)
-build_and_check aarch64_generic "$TMP/homenet-arm64"
-build_and_check aarch64_cortex-a53_neon-vfpv4 "$TMP/homenet-arm64" # v1.4.1: OpenWrt 23.05 IPQ53xx (e.g. some GL.iNet models)
+for driver in $(python3 scripts/packages/catalog.py backends); do
+  gate="$ROOT/scripts/packages/$driver/g3.sh"
+  if [ -e "$gate" ]; then ( . "$gate" ); fi
+done
 
 echo "== gate 4: installed x86_64 payload compiles a schema 5 intent from the /usr/share/homenet layout (sync --dry-run)"
-IROOT="$TMP/ipk-x86_64/x/root"
+IROOT="$TMP/stage-x86_64/root"
 SFIX="$TMP/sync-share"
 mkdir -p "$SFIX/oc/config" "$SFIX/backups" "$SFIX/etc"
 fixture_env() {

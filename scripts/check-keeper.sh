@@ -18,7 +18,6 @@ for arch in amd64 arm64; do
 done
 # Exercise the actual bound package and the separately built tool. No SDK,
 # installed router files, live service manager, or remote inputs.
-tar -xOzf "$out"/homenet_*_x86_64.ipk ./data.tar.gz > "$work/data.tar.gz"
-tar -xOzf "$work/data.tar.gz" ./usr/bin/homenet > "$work/homenet"
+python3 -B scripts/packages/build.py program "$out" "$work/homenet"
 chmod 700 "$work/homenet"
 python3 -B tests/public_switch_linux.py "$work/homenet" rotate "$keeper/rule-keeper-amd64"

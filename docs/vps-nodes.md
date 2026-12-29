@@ -16,10 +16,10 @@ VPS 侧脚本是 [`vps/node-manager.sh`](https://github.com/nbsean/HomeNet/blob/
 | 来源 | 说明 |
 |---|---|
 | Docker | 本脚本创建，每个节点一个容器，镜像按校验值固定 |
-| 宿主机 | 本脚本以 systemd 服务直接运行在系统里的节点（六种协议，不需要 Docker） |
+| 宿主机 | 本脚本以 systemd 服务直接运行在系统里的节点（七种协议，不需要 Docker） |
 | 第三方 | 「识别已有节点」找到的节点：第三方面板、脚本、手工部署，或别人的 Docker 容器 |
 
-第三方节点按**运行它的程序**分组（一个 systemd 服务、一个容器或一个进程）。同一组里的节点只能一起接管、一起停用或一起还原；操作前，界面会列出受影响的全部节点。
+第三方 Caddy 和包含 Naive 的 sing-box 实例只显示识别提示，不加入下述分组。其余第三方节点按**运行它的程序**分组（一个 systemd 服务、一个容器或一个进程）。同一组里的节点只能一起接管、一起停用或一起还原；操作前，界面会列出受影响的全部节点。
 
 接管或停用前记录原程序、端口和启动设置。还原时先暂停托管服务，保留配置，等原服务启动且端口通过检查再清理。原服务启动失败时尝试恢复托管服务。端口在本机监听只说明服务已启动，仍需从客户端核对实际连接。
 
@@ -35,14 +35,14 @@ VPS 侧脚本是 [`vps/node-manager.sh`](https://github.com/nbsean/HomeNet/blob/
 - 升级按节点保存进度。已确认升级的节点会保留新版本，中断时正在替换的节点尝试恢复旧版本。恢复后核对列表，再次执行升级即可处理剩余节点。
 - 编辑或轮换凭据时，只把目标节点的旧配置和节点目录内的证书、私钥临时保存在 VPS 的 `/etc/homenet-nodes/nodes.json`（权限 `0600`）。恢复时先校验记录，再还原文件。共享域名证书仍由[证书续期流程](./acme-renew.md)管理。
 - 保存新清单时同步清除临时备份。此后若中断，继续完成清理和导出，保留已确认的配置。导出文件、状态和所在目录都写入成功后才清除恢复记录。空列表也会确认旧导出已删除。恢复再次中断或检查失败时保留记录，可排查存储、服务及端口后重试 `list`。请勿将状态文件发给其他人。
-- **回退版本前先完成恢复。** 有未完成操作时，VPS 上的节点清单会临时使用新格式，旧管理脚本会停止操作。先用当前版本在目标 VPS 上执行节点管理的 `list`，核对节点和端口。恢复完成后清单自动回到兼容格式。不要手动删除记录或修改格式编号。
+- **回退版本前先完成恢复。** 有未完成操作时，VPS 上的节点清单会临时使用新格式，旧管理脚本会停止操作。先用当前版本在目标 VPS 上执行节点管理的 `list`，核对节点和端口。没有 Naive 节点时，恢复完成后清单自动回到兼容格式。有 Naive 节点的清单保持版本 4，旧脚本会停止操作。不要手动删除记录或修改格式编号。
 - 普通进程恢复后可能更换进程号。列表用原命令和工作目录核实运行状态。再次管理此类进程前请重新发现节点，获取当前进程号。
 
 ## 操作
 
 | 操作 | Docker | 宿主机 | 第三方 |
 |---|---|---|---|
-| 新建 `add` | `--method docker`（默认） | `--method host`：六种协议都可以，同一协议可建多个，每个节点单独端口（必填，不能用共享端口） | — |
+| 新建 `add` | `--method docker`（默认） | `--method host`：七种协议都可以，同一协议可建多个，每个节点单独端口（必填，不能用共享端口） | — |
 | 编辑 `edit` | 直接修改（端口、SNI、回落目标、地区，或更换凭据） | 直接修改服务，新设置起不来时恢复原设置 | 先提示，整组接管进 Docker，再修改 |
 | 删除 `remove` | 删除容器与配置 | 停止并删除服务与配置，关闭它的端口 | 运行中的组：提示后**停用**整组（服务停止并禁止开机启动 / 容器停止并取消自动重启 / 进程结束；**不删除任何文件**）。已停用的记录：可再次点删除以移除该条记录，并一并移除路由器上已导入的同名节点（仍被落地池引用的会保留并提示） |
 | 接管 `takeover` | — | — | 整组重建进 Docker，原程序停用但保留 |
@@ -80,18 +80,77 @@ VPS 侧脚本是 [`vps/node-manager.sh`](https://github.com/nbsean/HomeNet/blob/
 | `anytls` | sing-box | 可共享；没有自有证书时用自签证书并固定指纹 |
 | `hysteria2` | Xray | UDP；自签证书并固定指纹 |
 | `vmess-ws` | Xray | 必须单独端口 |
+| `naive` | sing-box、标准 Caddy 或本机登记的兼容 Caddy | HTTPS 可共享 TCP，QUIC 独占 UDP，需受管域名证书 |
 | `ss2022` | sing-box | 必须单独端口；路由器暂不能把它作为自建节点导入，只在列表中显示 |
 
 - **共享端口**：一个 nginx 容器（`hn-front`，stream 模块的 `ssl_preread`）监听 TCP 共享端口，只读取 TLS 握手中的 SNI 并转发到各节点的本机端口，**不解密流量**。同一共享端口上的节点 SNI 必须不同。UDP 端口与 TCP 端口互不冲突。
 - **未登记的域名**：共享端口收到未登记域名（或不带域名）的连接时，如果有 Reality 节点在共享这个端口，就转给它（Reality 会把这类连接原样转给伪装网站，保持伪装效果）；没有时直接断开，以免转给证书对不上的节点。
 - **伪装目标在 CDN 上**：新建或修改 Reality 节点后，VPS 会探测一次伪装目标响应头，命中常见 CDN（Cloudflare / CloudFront / Fastly / Akamai / G-Core / Bunny）时提示更换（仅提示不拦截）。因为 Reality 会原样转发非客户端流量，目标在 CDN 上时可能被借用中转同 CDN 其他站点（实测 `www.microsoft.com` 亦走 Akamai）。
-- **固定镜像**：Xray 26.11.9、sing-box 1.14.5、nginx 1.28，按多架构镜像索引 sha256 固定（amd64 / arm64），随 HomeNet 版本更新；「升级内核」即切换至当前版本固定镜像。
+- **固定镜像**：Xray 26.11.9、sing-box 1.14.11、nginx 1.28，按多架构镜像索引 sha256 固定（amd64 / arm64），随 HomeNet 版本更新；「升级内核」即切换至当前版本固定镜像。
 - **自有域名证书**。新建或重建的 Docker 节点只读挂载本域名的证书目录。宿主机节点沿用原路径。迁移与续期见下文。
+
+## Naive 部署
+
+先在 VPS 上准备受信任的域名证书、检查工具和自有回显服务。账号由 VPS 随机生成。HTTPS 或 QUIC 指客户端到服务器的传输。使用 QUIC 不会自动转发应用的 UDP 流量。
+
+| 后端 | 网站 | UoT | 运行条件 |
+|---|---|---|---|
+| `sing-box` | 普通请求返回 400 | 只允许关闭 | 新建固定 1.14.11。读取、编辑和失败回退仍可使用已有的 1.14.5 制品，升级需手动触发。 |
+| `caddy` | 默认静态首页，可选固定反代 | 只允许关闭 | 官方 Caddy 2.11.9 加锁定的 forwardproxy 模块，零补丁。 |
+| `custom` | 同上 | 本机档案明确声明支持后可选 1 或 2 | 仅支持与这里的 Caddy JSON、校验和启动命令兼容的制品。部署前必须单独审核。 |
+
+受管 sing-box 在解析目标前拒绝应用层 UDP。UoT v1 和 v2 都无法在当前配置中保证每个目标都经过保留地址检查。[上游的 udp_connect 说明](https://raw.githubusercontent.com/SagerNet/sing-box/v1.14.11/docs/configuration/route/rule_action.md#udp_connect)也没有提供这一保证。使用 HTTPS 或 QUIC 均须保留 `uot_version=off`。标准 Caddy 同样只代理 TCP。自定义制品和外部节点默认关闭 UoT。只有确认服务端逐目标执行访问控制后，才考虑显式启用 UoT v1 或 v2。UDP 回显通过只能证明该目标可达。
+
+### VPS 上的准备工作
+
+1. 按[证书续期](./acme-renew.md)准备域名证书与密钥。证书需要正确的 DNS SAN、有效完整链和系统信任，私钥仅 root 可读。缺少证书时停止部署。使用企业 CA 时应在 VPS 和客户端分别配置对应信任。客户端所需的内联 CA 由用户单独提供，不随 VPS 发现或导出传递。
+2. 从独立的 **VPS Caddy** 工作流取回对应架构的制品。核验主分支手动构建的证明和清单，例如在下载目录运行下方两条命令。将校验后的 `naive-check-linux-<架构>` 安装成 `/usr/local/lib/homenet-nodes/naive-check`，在同目录放置已独立校验、支持 Naive 的 Linux `mihomo`，文件由 root 持有、权限 0755。它们只在变更和换证验证时短时运行。
+3. 标准 Caddy 还需将同批次的 `caddy-linux-<架构>` 安装成 `/usr/local/lib/homenet-nodes/caddy-2.11.9/caddy`。脚本核对 ELF 架构和内置 SHA-256。Docker 直接从该 ELF 和空文件系统导入本机镜像，记录镜像 ID。systemd 直接运行校验过的二进制。二者都不要求提供仓库登录令牌。
+4. 创建 `/etc/homenet-nodes/probe.json`，权限 0600，父目录 0700，均由 root 持有。`address` 是自有回显服务的可路由 IPv4 字符串，`port` 是端口整数。对应 TCP 服务须原样回送随机字节，启用 UoT 时同一端口还须提供 UDP 回显。只允许来自该 VPS 的流量，避免开放公共回显服务。反代模式还需 `site_sha256`，填写站点首页响应正文的 64 位小写十六进制摘要。
+5. 在节点管理中选择部署方式、Naive、后端、传输和证书域名。示例命令使用文档域名。
+
+```sh
+gh attestation verify SHA256SUMS --repo nbsean/HomeNet --signer-workflow nbsean/HomeNet/.github/workflows/vps-caddy.yml
+sha256sum --check SHA256SUMS
+```
+
+```sh
+sh vps/node-manager.sh add --vps-id 29 --method docker --name edge --region JP \
+  --proto naive --backend sing-box --transport https --sni edge.example.test --uot_version off
+```
+
+Docker 的 HTTPS 节点默认通过受管 Nginx 的 SNI 分流。前端只转发 TLS，私有监听使用本机 TCP。QUIC 仅开 UDP，和 Hysteria2 等端口互斥。systemd 必须指定独占端口，可在空闲时使用 443，不会为此创建 Nginx。不同传输分别建节点。后端、传输和制品选择在新建时确定。变更这些选项时先在独立端口建新节点，确认通流后再迁移客户端。
+
+Caddy 的 `site=static` 提供固定首页。选择 `site=local` 时，只向回环 18080 转发同域名 GET 和 HEAD，去除代理认证及认证头。请在这个端口部署仅供公开访问的站点，避免暴露管理页面。鉴权失败的 CONNECT 不会进入反代。默认拒绝保留地址目标，未打开跳过证书验证或代理日志。
+
+脚本在提交前通过节点使用的本地端口检查 TLS 证书链、HTTP/2 或 HTTP/3 协商、匿名和错认证的网页响应，再通过临时 Mihomo 连接核对随机内容。配置 UoT 时还必须核对 UDP。失败会触发恢复。该验证只覆盖本机到回显站的路径，公网防火墙与客户端侧仍需另测。
+
+### 自定义制品
+
+仅在确认自定义实现会对每个目标执行地址限制后，才可设置 `supports_uot=true`。默认关闭。启用时必须通过 TCP 和 UDP 随机内容验证。校验器检查指定回显服务的连通性，无法证明制品对所有目的地址都执行了访问控制。使用自定义制品前请独立审核其访问控制与实际启用的功能，`uot_version` 只指定导出的客户端配置和验收范围。
+
+先在 VPS 本机建立 `/etc/homenet-nodes/artifacts/`（0700）。档案使用 `<名称>.json`（0600），均由 root 持有，名称只允许 1 到 24 个小写字母、数字或下划线。控制台只提交 `artifact` 名称。只允许以下两种结构，示例中的摘要须替换成实际核验值。
+
+```json
+{"image":"registry.example.invalid/tools/caddy@sha256:<64位小写十六进制摘要>","supports_uot":false}
+```
+
+```json
+{"path":"/opt/verified/caddy","sha256":"<64位小写十六进制摘要>","supports_uot":false}
+```
+
+Docker 按镜像摘要使用缓存，缺少时通过宿主机原有登录状态拉取，拒绝浮动标签及额外字段。systemd 只接受 VPS 本机的绝对路径、正确架构和匹配 SHA-256，并将内容复制到按摘要命名的目录。不要在档案中放入令牌、登录信息或命令。向本机登记自定义制品意味着信任其代码，摘要只核对内容。自动升级会跳过自定义节点。更换档案内容后需另建节点。
+
+### 独立构建与回退
+
+[工作流](https://github.com/nbsean/HomeNet/blob/main/.github/workflows/vps-caddy.yml)仅构建和归档 VPS 工具，不加入路由器四包。[锁文件](https://github.com/nbsean/HomeNet/blob/main/vps/caddy/sources.json)记录 Go 镜像、Caddy、xcaddy 和插件提交。仓库保留审阅过的标准入口、原模块占位版本、替换、完整模块图与校验和。下载阶段通过公开 Go 模块校验服务核实依赖，后续两轮在无网环境使用不同工作目录和空缓存，逐架构比对 ELF 和实际链接模块。归档包含 CycloneDX 清单、许可证和 SHA256SUMS。仅主分支手动任务生成 GitHub 来源证明，拉取请求构建不具有签名权限。
+
+回退前先完成 `list` 恢复。保留同一代受管目录、证书、服务定义、原二进制和镜像。清单中包含 Naive 时不得手工降格式编号或用旧管理脚本覆盖。恢复旧版前先在当前版本迁移引用，再恢复经过验证的整套旧状态。
 
 ## 宿主机方式
 
 - **运行方式**：每节点一个 systemd 服务 `homenet-node-<名称>.service`，配置在 `/etc/homenet-nodes/<名称>/config.json`，启用 `NoNewPrivileges`、`ProtectSystem=full`、`ProtectHome`、`PrivateTmp`。
-- **内核安装**：Xray 26.11.9 与 sing-box 1.14.5（与 Docker 同版，支持 x86_64 / aarch64），从官方 GitHub Release 下载并校验 sha256（不符不做改动），装在 `/usr/local/lib/homenet-nodes/<内核>-<版本>/`；识别 arm64 和 aarch64、amd64 和 x86_64 这两组等价架构名。先校验归档和可执行文件架构，在临时目录确认能读取版本后再安装。复用同版本缓存时再次核对架构，不再使用的旧版本自动清理。
+- **内核安装**：Xray 26.11.9 与 sing-box 1.14.11（与 Docker 同版，支持 x86_64 / aarch64），从官方 GitHub Release 下载并校验 sha256（不符不做改动），装在 `/usr/local/lib/homenet-nodes/<内核>-<版本>/`；识别 arm64 和 aarch64、amd64 和 x86_64 这两组等价架构名。先校验归档和可执行文件架构，在临时目录确认能读取版本后再安装。复用同版本缓存时再次核对架构，不再使用的旧版本自动清理。
 - **端口**：每个节点单独端口，不使用共享端口（共享端口的 SNI 分流只在 Docker 方式下提供）。防火墙规则和 Docker 节点一样自动放行、删除时关闭。
 - **证书**：Hysteria2、AnyTLS 默认自签证书并固定指纹；VLESS+TLS 和带自有域名的 AnyTLS 直接读取 `/etc/homenet-xray/tls/` 里的证书，续期后先等待热加载。70 分钟后验证仍不通过时，只重启受影响且正在运行的受管宿主机服务。再次验证失败时尝试恢复旧证书，详见[证书续期](./acme-renew.md)。
 - **升级**：「升级内核」时，新版本起不来就换回原版本，原版本在新版本确认运行后才删除。
