@@ -59,6 +59,21 @@ test('homenet-web present: one srcdoc frame of the same-origin console, assets p
 	assert.equal(f.style.height, '772px', 'frame fits between header and footer');
 });
 
+test('the generated index keeps one version across all LuCI srcdoc script and style URLs', async () => {
+	const www = path.join(__dirname, '../../homenet-web/www');
+	const html = fs.readFileSync(path.join(www, 'index.html'), 'utf8');
+	const id = fs.readFileSync(path.join(www, 'asset.txt'), 'utf8');
+	const r = await render(async () => ({ ok: true, text: async () => html }));
+	assert.equal(r.fetches[0].init.cache, 'no-store');
+	const doc = r.byId('hn-console').srcdoc;
+	const refs = Array.from(doc.matchAll(/\s(?:src|href)="([^"#][^"]*)"/g), m => m[1]);
+	assert.equal(refs.length, 9);
+	for (const url of refs) {
+		assert.ok(url.startsWith('/luci-static/resources/homenet-web/'));
+		assert.ok(url.endsWith('?v=' + id));
+	}
+});
+
 test('homenet-web absent (404, network error, not a page): install hint, no frame', async () => {
 	for (const impl of [() => Promise.resolve({ ok: false, status: 404 }), () => Promise.reject(new Error('net')),
 		() => Promise.resolve({ ok: true, text: () => Promise.resolve('not found') })]) {

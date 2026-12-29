@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
@@ -107,6 +106,9 @@ func (e *Engine) uciChanges(ctx context.Context) bool {
 
 // hotApply runs the hot path; it returns the apply exit code.
 func (e *Engine) hotApply(ctx context.Context, h *hotState) int {
+	parent := ctx
+	id := runtime.CoreIdentity{PID: h.pid, Ticks: h.ticks, Cfg: h.running}
+	ctx = runtime.WithController(parent, id)
 	e.Log("[apply] 热重载：仅订阅 / 节点 / 策略组 / 规则变化，经控制器重新加载，不重启 OpenClash 与 dnsmasq")
 	if !h.original.matches(h.source) || !h.before.same() || !e.v4.stage.matches(e.v4.staged.Manifest.ConfigSHA256) {
 		return e.fail("热重载输入已变化，请重新检查")
@@ -197,6 +199,11 @@ func (e *Engine) hotApply(ctx context.Context, h *hotState) int {
 		}
 		if !e.previousIntact(h) {
 			return e.hotUnconfirmed()
+		}
+		// Undoing our running-copy write replaces the inode. Bind a fresh
+		// controller operation only after rechecking the original bytes.
+		if wrote {
+			ctx = runtime.WithController(parent, id)
 		}
 		if ready && (!e.ctlReload(ctx, h.running, h.running) || !e.hotSettled(ctx, h, false)) {
 			e.RecoveryReason = ReasonHotRevertFailed
@@ -307,9 +314,9 @@ func ruleNames(raw []byte) []string {
 	if err != nil || root.Kind != policy.YMap {
 		return nil
 	}
-	for i, key := range root.Keys {
-		if key == "rule-providers" && root.Vals[i].Kind == policy.YMap {
-			return root.Vals[i].Keys
+	for i, key := range root.Keys() {
+		if key == "rule-providers" && root.Vals()[i].Kind == policy.YMap {
+			return root.Vals()[i].Keys()
 		}
 	}
 	return nil
@@ -359,20 +366,8 @@ func (e *Engine) ctlResponse(ctx context.Context, cfg, method, path, data string
 	if e.Ctl != nil { // test seam: "<body>\n<status>"
 		return e.Ctl(method, path, data), ctx.Err() == context.DeadlineExceeded
 	}
-	ep, tok := e.ProbeEnv(true).ResolveEndpoints(ctx, cfg)
-	if tok != "" || ep.CtrlConnectHost == "" || ep.CtrlPort < 1 {
-		return "", ctx.Err() == context.DeadlineExceeded
-	}
-	host := ep.CtrlConnectHost
-	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
-		host = "[" + host + "]"
-	}
-	args := []string{"-q", "-s", "--connect-timeout", "3", "--max-time", strconv.Itoa(sec), "--noproxy", "*", "-X", method,
-		"--header", "@-", "--write-out", "\n%{http_code}"}
-	if data != "" {
-		args = append(args, "-H", "Content-Type: application/json", "--data-raw", data)
-	}
-	args = append(args, "--", "http://"+host+":"+strconv.Itoa(ep.CtrlPort)+path)
-	out, _, rc, _ := e.Run.Run(ctx, "curl", args, []byte(ep.ControllerHeader()))
-	return strings.TrimRight(string(out), "\n"), rc == 28 || ctx.Err() == context.DeadlineExceeded
+	p := e.ProbeEnv(true)
+	p.ProbeCurlBin = "" // CLI probe overrides never control transaction writes.
+	out, rc := p.Controller(ctx, cfg, runtime.ControllerRequest{Method: method, Path: path, Data: data, Connect: 3, Timeout: sec})
+	return string(out), rc == 28 || ctx.Err() == context.DeadlineExceeded
 }

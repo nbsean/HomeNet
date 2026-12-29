@@ -107,8 +107,8 @@ func Decode(b []byte) (*Store, error) {
 	}
 	s := New()
 	var sawVersion, sawMeta bool
-	for i, k := range root.Keys {
-		v := root.Vals[i]
+	for i, k := range root.Keys() {
+		v := root.Vals()[i]
 		switch k {
 		case "schema_version":
 			if err := checkSchema(v); err != nil {
@@ -149,10 +149,10 @@ func checkSchema(v *policy.BoundedNode) error {
 }
 
 func decodeMeta(v *policy.BoundedNode) ([]byte, error) {
-	if v.Kind != policy.YMap || len(v.Keys) != 1 || v.Keys[0] != "salt" {
+	if v.Kind != policy.YMap || len(v.Keys()) != 1 || v.Keys()[0] != "salt" {
 		return nil, ErrCorrupt
 	}
-	raw, ok := strScalar(v.Vals[0])
+	raw, ok := strScalar(v.Vals()[0])
 	if !ok {
 		return nil, ErrCorrupt
 	}
@@ -177,11 +177,11 @@ func (s *Store) decodeRefs(v *policy.BoundedNode) error {
 	if v.Kind != policy.YMap {
 		return ErrCorrupt
 	}
-	for i, ref := range v.Keys {
-		if !RefRE.MatchString(ref) {
+	for i, ref := range v.Keys() {
+		if !ValidRef(ref) {
 			return ErrCorrupt
 		}
-		c, err := decodeCred(v.Vals[i])
+		c, err := decodeCred(v.Vals()[i])
 		if err != nil {
 			return err
 		}
@@ -196,8 +196,8 @@ func decodeCred(v *policy.BoundedNode) (Cred, error) {
 		return c, ErrCorrupt
 	}
 	var hasValue, hasFields bool
-	for i, k := range v.Keys {
-		val := v.Vals[i]
+	for i, k := range v.Keys() {
+		val := v.Vals()[i]
 		var ok bool
 		switch k {
 		case "type":
@@ -225,13 +225,13 @@ func decodeCred(v *policy.BoundedNode) (Cred, error) {
 }
 
 func decodeFields(v *policy.BoundedNode) (map[string]string, bool) {
-	if v.Kind != policy.YMap || len(v.Keys) > maxCredFields {
+	if v.Kind != policy.YMap || len(v.Keys()) > maxCredFields {
 		return nil, false
 	}
 	out := map[string]string{}
-	for i, k := range v.Keys {
-		s, ok := strScalar(v.Vals[i])
-		if !ok || !reFieldKey.MatchString(k) {
+	for i, k := range v.Keys() {
+		s, ok := strScalar(v.Vals()[i])
+		if !ok || !ValidRef(k) {
 			return nil, false
 		}
 		out[k] = s
@@ -295,7 +295,7 @@ func (s *Store) PutIfChanged(ref string, c Cred, stamp string) error {
 
 // Put stores c under ref with updatedAt, creating the salt on first write.
 func (s *Store) Put(ref string, c Cred, updatedAt string) error {
-	if !RefRE.MatchString(ref) || !knownType(c.Type) || c.Type == TypeNode && c.Fields["protocol"] == "naive" && len(checkFields(c.Type, c.Fields)) != 0 {
+	if !ValidRef(ref) || !knownType(c.Type) || c.Type == TypeNode && c.Fields["protocol"] == "naive" && len(checkFields(c.Type, c.Fields)) != 0 {
 		return errors.New("invalid credential")
 	}
 	if len(s.salt) == 0 {

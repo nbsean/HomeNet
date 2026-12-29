@@ -7,7 +7,6 @@ package runtime
 import (
 	"fmt"
 	"os"
-	"regexp"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/platform"
@@ -27,8 +26,8 @@ func strOrNull(s string) any {
 }
 
 var (
-	reGen = regexp.MustCompile(`^gen-[A-Za-z0-9._-]+$`)
-	reTS  = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$`)
+	reGen = platform.LazyRegexp(`^gen-[A-Za-z0-9._-]+$`)
+	reTS  = platform.LazyRegexp(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$`)
 )
 
 func txPhaseValue(v string) string {
@@ -39,14 +38,14 @@ func txPhaseValue(v string) string {
 }
 
 func txGenerationValue(v string) string {
-	if len(v) <= len("gen-")+128 && reGen.MatchString(v) {
+	if len(v) <= len("gen-")+128 && reGen().MatchString(v) {
 		return v
 	}
 	return redact.Redacted
 }
 
 func txUpdatedValue(v string) string {
-	if reTS.MatchString(v) {
+	if reTS().MatchString(v) {
 		return v
 	}
 	return redact.Redacted

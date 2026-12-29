@@ -531,7 +531,7 @@ func (v *validator) toolValue(p string, x any) (any, bool) {
 	if !ok {
 		return nil, false
 	}
-	if !reToolName.MatchString(s) || reToolDeny.MatchString(s) {
+	if !reToolName().MatchString(s) || reToolDeny().MatchString(s) {
 		v.add(p, vault.CodePattern)
 		return nil, false
 	}
@@ -555,7 +555,7 @@ func ruleValue(t, s string) (string, bool) {
 		}
 		return pf.Masked().String(), true
 	case "GEOSITE", "GEOIP":
-		return s, reGeo.MatchString(s)
+		return s, reGeo().MatchString(s)
 	case "DST-PORT":
 		return s, portSpec(s)
 	}

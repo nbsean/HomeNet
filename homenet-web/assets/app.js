@@ -284,9 +284,21 @@
   const ERR_ZH = window.HomeNetMessages.ERR_ZH;
   /* task failure reasons (task_status.reason) */
   const REASON_ZH = window.HomeNetMessages.REASON_ZH;
+  const syncReasons = Object.assign(Object.create(null),window.HomeNetMessages.SYNC_ZH);
+  const syncReason = code => typeof code === 'string' && syncReasons[code] || syncReasons.unknown;
+  const panelPrefix = /^(whoami|server_list|fs_read|node_status)_/;
+  function panelReason(code) {
+    return REASON_ZH[code] && panelPrefix.test(code) ? REASON_ZH[code] : syncReason(String(code).replace(panelPrefix,''));
+  }
+  function syncState(d) {
+    if (d?.router_synced === true) return '路由器已同步';
+    if (d?.router_synced !== false) return '同步未确认';
+    const stage = ({__proto__:null, inventory:'服务器清单', export:'导出文件', status:'状态文件', cache:'路由器缓存', pull:'拉取节点状态'})[d.router_sync_stage];
+    return '未同步 · ' + (stage ? stage + ' · ' : '') + syncReason(d.router_sync_reason);
+  }
   /* v2.3.0: missing_dependency:<a,b> from a VPS script's dependency check */
   function reasonText(r) {
-    if (r && /^(whoami|server_list)_/.test(r)) return '读取节点面板失败（' + r + '）';
+    if (panelPrefix.test(r)) return panelReason(r);
     if (r && /^missing_dependency:/.test(r)) return '服务器缺少依赖：' + r.slice(19).split(',').join('、') + '（未做任何改动；安装后重试）';
     return r ? (REASON_ZH[r] || r) : '';
   }
@@ -849,7 +861,7 @@
             if (t.statusUnknown) state = '状态未知';
             else if (t.state === 'running') state = '进行中';
             else if (t.state !== 'ok') state = '失败';
-            else if (t.result?.router_synced === false) state = '未同步';
+            else state = syncState(t.result);
           }
           return '<li>' + label + ' · ' + state + ' · ' + (ms / 1000).toFixed(2) + ' 秒</li>';
         }).join('')+'</ol>' : '') +
@@ -1429,6 +1441,8 @@
   /* ---------------------------------------------------------------- 18. router + render */
   // Relative to the static bundle, including LuCI's same-origin srcdoc. No script name
   // comes from a URL or input. Keep a successful half if the other has to retry.
+  H.syncState = syncState;
+  H.panelReason = panelReason;
   const scriptURL = window.HomeNetAssetURL;
   let loadingInbound;
   function loadInbound() {
@@ -1436,7 +1450,7 @@
     if (loadingInbound) return loadingInbound;
     const load = (file, ready) => ready() || new Promise((resolve,reject) => {
       const script=document.createElement('script');
-      script.src = new URL(file,scriptURL).href;
+      script.src = new URL(file + new URL(scriptURL).search,scriptURL).href;
       script.onload = () => ready() ? resolve() : script.onerror();
       script.onerror = () => { script.remove(); reject(); };
       document.head.appendChild(script);

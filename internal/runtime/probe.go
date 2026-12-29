@@ -20,7 +20,6 @@ type probeRun struct {
 	id       CoreIdentity
 	ep       policy.Endpoints
 	curl     string
-	auth     []byte // "Authorization: Bearer <secret>\n" or "\n"; stdin only
 	ctrlBind string
 	allOK    bool
 	curlRC   int
@@ -54,13 +53,12 @@ func (p ProbeEnv) ProbeOnce(ctx context.Context, explicitCfg string) (CoreIdenti
 	r := &probeRun{p: p, ctx: ctx, allOK: true}
 	if !r.locateAndService(explicitCfg) {
 		r.fail("config/service")
-	} else if failure := r.endpoints(r.id.PID); failure != "" {
+	} else if failure := r.endpoints(r.id.PID, p.Groups == nil); failure != "" {
 		r.fail(failure)
 	}
 	if !r.allOK {
 		return CoreIdentity{}, false
 	}
-	r.auth = []byte(r.ep.ControllerHeader())
 	code, _ := r.ctrlGet("/version")
 	ctrlOK := code == "200" && r.curlRC == 0
 	if ctrlOK {
@@ -179,6 +177,7 @@ func (r *probeRun) locateAndService(explicitCfg string) bool {
 		return false
 	}
 	r.id, r.cfg = id, id.Cfg
+	r.ctx = WithController(r.ctx, id)
 	if st, err := os.Stat(r.cfg); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
 		p.Log("PASS config (" + r.cfg + ")")
 	} else {
@@ -201,9 +200,9 @@ func (r *probeRun) locateAndService(explicitCfg string) bool {
 	return true
 }
 
-func (r *probeRun) endpoints(pid string) string {
+func (r *probeRun) endpoints(pid string, mixed bool) string {
 	p := &r.p
-	ep, e := p.ResolveEndpoints(r.ctx, r.cfg)
+	ep, e := p.resolveEndpoints(r.ctx, r.cfg, mixed)
 	if e != "" {
 		p.Warn("FAIL endpoints: 活动配置监听端点非法 (" + e + ")")
 		return "endpoints"
@@ -251,12 +250,22 @@ func (r *probeRun) curlCall(stdin []byte, args ...string) (code, body string) {
 
 // ctrlGet calls the controller API with the bearer header on stdin only.
 func (r *probeRun) ctrlGet(path string) (string, string) {
-	return r.ctrlGetTimed(r.auth, "http://"+r.ctrlBind+path, "3", "9")
+	return r.ctrlGetTimed(path, 3, 9)
 }
 
-func (r *probeRun) ctrlGetTimed(auth []byte, url, connect, timeout string) (string, string) {
-	return r.curlCall(auth, "-q", "-s", "--connect-timeout", connect, "--max-time", timeout, "--noproxy", "*",
-		"--header", "@-", "--write-out", "\n%{http_code}", "--", url)
+func (r *probeRun) ctrlGetTimed(path string, connect, timeout int) (string, string) {
+	p := r.p
+	p.ProbeCurlBin = r.curl
+	out, rc := p.Controller(r.ctx, r.cfg, ControllerRequest{Method: "GET", Path: path, Connect: connect, Timeout: timeout})
+	r.curlRC = rc
+	if rc != 0 {
+		return "", ""
+	}
+	code := string(out[len(out)-3:])
+	if code != "200" {
+		return code, ""
+	}
+	return code, string(out[:len(out)-4])
 }
 
 func orZeros(code string) string {
@@ -292,7 +301,7 @@ func (r *probeRun) egress() {
 // listener. It deliberately does not require a direct or relay role to exist.
 func (p *ProbeEnv) CheckNetwork(ctx context.Context, cfg, pid string) bool {
 	r := probeRun{p: *p, ctx: ctx, cfg: cfg, allOK: true}
-	if r.endpoints(pid) != "" {
+	if r.endpoints(pid, true) != "" {
 		return false
 	}
 	r.dns()

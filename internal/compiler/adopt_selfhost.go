@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/nbsean/HomeNet/internal/intent"
+	"github.com/nbsean/HomeNet/internal/platform"
 	"github.com/nbsean/HomeNet/internal/policy"
 	"github.com/nbsean/HomeNet/internal/vault"
 )
@@ -55,7 +56,7 @@ type shState struct {
 	sensPool string            // the pool AI / HQ are pinned to
 }
 
-var reCost = regexp.MustCompile(`(?i)成本|low|cost`)
+var reCost = platform.LazyRegexp(`(?i)成本|low|cost`)
 
 // selfHosted adopts one self-hosted provider; false = blocker (reported).
 func (a *adoptCtx) selfHosted(name string, p *policy.BoundedNode, row *adSub) bool {
@@ -70,7 +71,7 @@ func (a *adoptCtx) selfHosted(name string, p *policy.BoundedNode, row *adSub) bo
 		return false
 	}
 	role := "standard"
-	if reCost.MatchString(scalar(get(get(p, "override"), "dialer-proxy"))) || reCost.MatchString(name) {
+	if reCost().MatchString(scalar(get(get(p, "override"), "dialer-proxy"))) || reCost().MatchString(name) {
 		role = "low_cost"
 	}
 	f := scalar(get(p, "filter"))
@@ -95,7 +96,7 @@ func (a *adoptCtx) selfHosted(name string, p *policy.BoundedNode, row *adSub) bo
 				row.Reason = "naive_dialer"
 				return false
 			}
-			for _, k := range override.Keys {
+			for _, k := range override.Keys() {
 				if k != "dialer-proxy" && k != "additional-prefix" {
 					row.Reason = "naive_field"
 					return false
@@ -253,8 +254,8 @@ func providerIndex(data []byte, selfOnly bool) map[string]providerInfo {
 	if pp == nil || pp.Kind != policy.YMap {
 		return out
 	}
-	for i, n := range pp.Keys {
-		p := pp.Vals[i]
+	for i, n := range pp.Keys() {
+		p := pp.Vals()[i]
 		if selfOnly && scalar(get(get(p, "override"), "dialer-proxy")) == "" {
 			continue
 		}

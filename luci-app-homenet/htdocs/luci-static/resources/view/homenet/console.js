@@ -36,7 +36,7 @@ return view.extend({
 				E('p', {}, [ E('code', {}, [ INSTALL_CMD ]) ])
 			]);
 		}
-		var doc = html.replace(/(\s(?:href|src)=")([a-z][a-z0-9-]*\.(?:css|js))"/g, function(m, a, f) { return a + DIR + f + '"'; });
+		var doc = html.replace(/(\s(?:href|src)=")([a-z][a-z0-9-]*\.(?:css|js)(?:\?v=[a-f0-9]{16})?)"/g, function(m, a, f) { return a + DIR + f + '"'; });
 		var frame = E('iframe', {
 			'id': 'hn-console',
 			'title': 'HomeNet',

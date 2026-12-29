@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -358,16 +359,18 @@ type adoptProbeRunner struct{ *uciRec }
 func (r adoptProbeRunner) Run(ctx context.Context, name string, args []string, input []byte) ([]byte, []byte, int, error) {
 	if filepath.Base(name) == "curl" {
 		url := args[len(args)-1]
+		var body string
 		switch {
 		case strings.HasSuffix(url, "/version"):
-			return []byte("{}\n200"), nil, 0, nil
+			body = "{}"
 		case strings.HasSuffix(url, "/providers/proxies"):
-			return []byte(`{"providers":{"sub_empty":{"proxies":[]},"sub_private":{"proxies":[1]}}}` + "\n200"), nil, 0, nil
+			body = `{"providers":{"sub_empty":{"proxies":[]},"sub_private":{"proxies":[1]}}}`
 		case strings.Contains(url, "/proxies/"):
-			return []byte(`{"now":"private-name"}` + "\n200"), nil, 0, nil
+			body = `{"now":"private-name"}`
 		default:
 			return []byte("\n000"), nil, 28, nil
 		}
+		return []byte(body + "\n200:" + strconv.Itoa(len(body)) + "\x1e"), nil, 0, nil
 	}
 	return r.uciRec.Run(ctx, name, args, input)
 }

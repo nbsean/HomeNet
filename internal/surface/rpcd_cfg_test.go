@@ -15,6 +15,27 @@ import (
 // Linux subprocess tests in rpcd_cfg_linux_test.go cover the full __rpcd
 // path, the .cfg.lock and the session canary.
 
+func TestGuardedBytes(t *testing.T) {
+	for _, v := range []string{
+		`{"x":1,"\u0078":2}`,
+		`{"array":[{"nzp_synthetic_key":1}]}`,
+		`{"x":"Bearer synthetic"}`,
+		`{}{}`,
+		`{"x":"` + string([]byte{0xff}) + `"}`,
+		strings.Repeat("[", 129) + "0" + strings.Repeat("]", 129),
+	} {
+		if b, _, ok := guardedJSON(map[string]any{"value": json.RawMessage(v)}); ok || b != nil {
+			t.Error("unsafe bytes passed")
+		}
+	}
+	body := map[string]any{"ok": true, "value": json.RawMessage(`{"n":9007199254740993}`)}
+	addEnvelope(body)
+	b, m, ok := guardedJSON(body)
+	if !ok || !strings.Contains(string(b), "9007199254740993") || m["envelope"].(map[string]any)["ok"] != true {
+		t.Error("unexpected wire bytes")
+	}
+}
+
 func mustCfgMethod(t *testing.T, name string) *cfgMethod {
 	t.Helper()
 	spec, ok := lookupCfg(name)

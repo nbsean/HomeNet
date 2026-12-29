@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -58,6 +59,7 @@ var (
 		"qr.js": "application/javascript; charset=utf-8", "lang.js": "application/javascript; charset=utf-8",
 		"lang-en.js":       "application/javascript; charset=utf-8",
 		"static.bin":       "application/octet-stream",
+		"asset.txt":        "text/plain; charset=utf-8",
 		"page-overview.js": "application/javascript; charset=utf-8", "page-routes.js": "application/javascript; charset=utf-8", // v2.1.2
 		"page-inbound.js": "application/javascript; charset=utf-8", "page-maintenance.js": "application/javascript; charset=utf-8",
 		"page-vps.js": "application/javascript; charset=utf-8",
@@ -177,6 +179,22 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	// Mark only the served document. The shared files on disk stay on /ubus.
 	if name == "index.html" {
 		b = bytes.Replace(b, []byte("<html "), []byte(`<html data-homenet-route="b" `), 1)
+	} else {
+		// Hash the bytes we actually serve. Reproducible packages may share
+		// both mtime and size across upgrades and rollbacks.
+		sum := sha256.Sum256(b)
+		tag := `"` + hex.EncodeToString(sum[:]) + `"`
+		w.Header().Set("ETag", tag)
+		w.Header().Set("Cache-Control", "private, no-cache")
+		for _, field := range r.Header.Values("If-None-Match") {
+			for _, item := range strings.Split(field, ",") {
+				item = strings.TrimSpace(item)
+				if item == "*" || strings.TrimPrefix(item, "W/") == tag {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+			}
+		}
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Write(b)

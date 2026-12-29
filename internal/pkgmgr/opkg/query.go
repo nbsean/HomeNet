@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 type Driver struct{}
@@ -22,7 +23,7 @@ func info(root string) string {
 }
 func (Driver) Present(root string) bool { s, e := os.Stat(info(root)); return e == nil && s.IsDir() }
 
-var valid = regexp.MustCompile(`^[0-9]+(\.[0-9]+){1,3}(~rc[1-9][0-9]*)?(-[0-9]+)?$`)
+var valid = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[0-9]+(\.[0-9]+){1,3}(~rc[1-9][0-9]*)?(-[0-9]+)?$`) })
 
 func (Driver) Metadata(root string, names []string) (map[string]string, bool) {
 	out := make(map[string]string)
@@ -37,7 +38,7 @@ func (Driver) Metadata(root string, names []string) (map[string]string, bool) {
 		for _, ln := range strings.Split(string(b), "\n") {
 			if v, ok := strings.CutPrefix(ln, "Version: "); ok {
 				v = strings.TrimSpace(v)
-				if name == "homenet" && !valid.MatchString(v) {
+				if name == "homenet" && !valid().MatchString(v) {
 					return nil, false
 				}
 				if _, exists := out[name]; exists {

@@ -184,16 +184,16 @@ func sameEndpoint(a, b *policy.BoundedNode) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if a.Kind != b.Kind || a.Value != b.Value || len(a.Keys) != len(b.Keys) || len(a.Items) != len(b.Items) {
+	if a.Kind != b.Kind || a.Value != b.Value || len(a.Keys()) != len(b.Keys()) || len(a.Items()) != len(b.Items()) {
 		return false
 	}
-	for i, k := range a.Keys {
-		if !sameEndpoint(a.Vals[i], get(b, k)) {
+	for i, k := range a.Keys() {
+		if !sameEndpoint(a.Vals()[i], get(b, k)) {
 			return false
 		}
 	}
-	for i, v := range a.Items {
-		if !sameEndpoint(v, b.Items[i]) {
+	for i, v := range a.Items() {
+		if !sameEndpoint(v, b.Items()[i]) {
 			return false
 		}
 	}

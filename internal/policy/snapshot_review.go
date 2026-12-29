@@ -4,6 +4,8 @@ package policy
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // Compare only our two fixed regular files. No arbitrary path from a manifest
@@ -45,7 +47,7 @@ func SnapshotReview(dir, file, root string) map[string]any {
 			default:
 				v, _ := t.spec.raw("sha256")
 				expected, ok := rawJSONString(v)
-				if !ok || !sha256HexPattern.MatchString(expected) {
+				if !ok || !platform.ValidSHA256(expected) {
 					continue
 				}
 				if current, e := SHA256File(path); e == nil {

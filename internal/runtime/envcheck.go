@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
@@ -142,7 +143,9 @@ const envRecordCap = ` (supported|unsupported|unknown)`
 const envRecordTail = ` (fw3|fw4|none) (0|[1-9a-f][0-9a-f]{0,7}|1[0-9a-f]{8}) (null|0|[1-9][0-9]{0,15}) (null|0|[1-9][0-9]{0,15}) (-|supported|unsupported) ([^\x00-\x1f\x7f]*)$`
 
 // envRecordRe is the compiled record gate (compiled once, not per render).
-var envRecordRe = regexp.MustCompile(envRecord + strings.Repeat(envRecordCap, 6) + strings.Repeat(` (yes|no|unknown)`, 4) + envRecordTail)
+var envRecordRe = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(envRecord + strings.Repeat(envRecordCap, 6) + strings.Repeat(` (yes|no|unknown)`, 4) + envRecordTail)
+})
 
 // envRecordOf joins the record fields; envRender(envRecordOf(a), ...) is the
 // writer-side gate.
@@ -170,7 +173,7 @@ const envMissing = `{"schema_version":1,"state":"not_checked","cache_state":"mis
 // writes only an ok record; status passes the clock (stale: older than
 // 86,400 s or the core size/mtime changed, marked only).
 func envRender(rec string, now time.Time) (string, bool) {
-	re := envRecordRe
+	re := envRecordRe()
 	m := re.FindStringSubmatch(rec)
 	if m == nil {
 		return "", false
@@ -260,7 +263,7 @@ func fileStamp(p string) (string, string) {
 // that does embed a release ("v1.19.10-alpha-smart-1a2b") already yields it.
 func ParseCoreVersion(out []byte) (version, flavor string) {
 	// canonical vX.Y.Z or "" (cached as null): never raw -v text
-	if m := reCoreVersion.FindStringSubmatch(string(out)); m != nil && intent.CoreAtLeast(m[0], "v0.0.0") {
+	if m := reCoreVersion().FindStringSubmatch(string(out)); m != nil && intent.CoreAtLeast(m[0], "v0.0.0") {
 		version = m[0]
 	}
 	s := strings.ToLower(string(out))
@@ -446,7 +449,7 @@ func EnvCheck(ctx context.Context, run platform.Runner, probe CoreProbe, e *plat
 	m.add(cOverlayLow, freeLow(root+platform.HostOverlayDir, e.MinFreeMiB+8))
 	m.add(cTmpLow, freeLow(root+platform.HostTmpDir, 16))
 	ocv := meta["luci-app-openclash"]
-	ov := reCoreVersion.FindStringSubmatch("v" + ocv) // 0.48.002 -> 0, 48, 002
+	ov := reCoreVersion().FindStringSubmatch("v" + ocv) // 0.48.002 -> 0, 48, 002
 	m.add(cOCVersion, ov != nil && !intent.CoreAtLeast("v"+ov[1]+"."+ov[2]+"."+strconv.Itoa(atoi(ov[3])), "v0.48.2"))
 	busy := exists(e.BackupDir+"/pending") || exists(e.BackupDir+"/tx-state.json")
 

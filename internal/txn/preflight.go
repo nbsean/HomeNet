@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
@@ -117,12 +118,14 @@ func (e *Engine) corePrecheck(ctx context.Context, cfg string) bool {
 }
 
 func (e *Engine) checkCandidate(ctx context.Context, cfg, pending string, read func() (memorySample, bool)) bool {
-	raw, err := platform.ReadRegularFile(cfg, maxSeedBytes)
-	if err != nil {
+	start := time.Now()
+	raw := platform.ReadInspectionCache(cfg, maxSeedBytes)
+	if raw == nil {
 		return false
 	}
 	var proof precheckProof
 	miss := e.inputKey(ctx, raw, &proof)
+	e.Log("precheck_key_ms=" + strconv.FormatInt(time.Since(start).Milliseconds(), 10))
 	if miss != "" {
 		e.Log("precheck_miss=" + miss)
 	} else if e.reusePrecheck(raw, proof.key) {
@@ -142,26 +145,38 @@ func (e *Engine) checkCandidate(ctx context.Context, cfg, pending string, read f
 	admit, cancel := context.WithTimeout(ctx, 135*time.Second)
 	defer cancel()
 	budget := 135
+	// Keep only the digest across the child lifetime. Re-read the exact
+	// candidate for the required post-check instead of retaining up to
+	// four MiB in the parent while the packed core unpacks.
+	var digest string
+	if miss == "" {
+		digest = policy.SHA256Bytes(raw)
+	}
 	if !e.waitForHeadroom(admit, read, debug.FreeOSMemory, &budget) ||
 		!e.runCandidate(ctx, admit, cfg, raw, read, &budget, &proof) {
 		return false
 	}
 	if miss == "" {
-		digest, err := platform.RegularSHA256(cfg, maxSeedBytes)
+		start = time.Now()
+		current := platform.ReadInspectionCache(cfg, maxSeedBytes)
 		switch {
 		case proof.key == "":
 			e.Log("precheck_skip=private_inputs")
-		case err != nil || digest != policy.SHA256Bytes(raw) || proof.key != e.precheckKey(raw):
+		case current == nil || digest != policy.SHA256Bytes(current) || proof.key != e.precheckKey(current):
 			e.Log("precheck_skip=inputs_changed")
+		case ctx.Err() != nil:
+			return false
 		case platform.WritePrivateFile(cache, []byte(proof.key)) != nil:
 			e.Log("precheck_skip=write_failed")
 		}
+		e.Log("precheck_recheck_ms=" + strconv.FormatInt(time.Since(start).Milliseconds(), 10))
 	}
-	return true
+	return ctx.Err() == nil
 }
 
 // Release the private copies before rehashing the live inputs.
 func (e *Engine) runCandidate(ctx, admit context.Context, cfg string, raw []byte, read func() (memorySample, bool), budget *int, proof *precheckProof) bool {
+	start := time.Now()
 	tmp, err := e.precheckDir()
 	if err != nil {
 		return false
@@ -187,11 +202,58 @@ func (e *Engine) runCandidate(ctx, admit context.Context, cfg string, raw []byte
 	proof.verifyPrivate(tmp)
 	// Retire parsing and digest buffers before the packed core starts.
 	debug.FreeOSMemory()
+	e.Log("precheck_prepare_ms=" + strconv.FormatInt(time.Since(start).Milliseconds(), 10))
 	if !e.waitForHeadroom(admit, read, nil, budget) || !e.executeCheck(ctx, cfg, tmp, true, false) {
 		return false
 	}
 	proof.verifyPrivate(tmp)
 	return true
+}
+
+// The pressure watcher already samples every 100 ms. Share it with the
+// local counters, without another ticker or retaining individual readings.
+type checkMetrics struct {
+	sync.Mutex
+	pid, peak, available, free, total, samples int
+}
+
+func (m *checkMetrics) observe(pid int) {
+	m.Lock()
+	defer m.Unlock()
+	m.pid = pid
+	if pid != 0 {
+		m.peak = max(m.peak, platform.PairedRSSKiB(pid))
+	}
+}
+
+func (m *checkMetrics) pressure() error {
+	now, ok := sampleMemory()
+	if !ok {
+		return os.ErrInvalid
+	}
+	m.Lock()
+	if m.samples == 0 || now.available < m.available {
+		m.available = now.available
+	}
+	if m.samples == 0 || now.free < m.free {
+		m.free, m.total = now.free, now.total
+	}
+	m.samples++
+	if m.pid != 0 {
+		m.peak = max(m.peak, platform.PairedRSSKiB(m.pid))
+	}
+	m.Unlock()
+	return now.critical()
+}
+
+func (m *checkMetrics) summary() string {
+	m.Lock()
+	defer m.Unlock()
+	return "precheck_pair_peak_kib=" + strconv.Itoa(m.peak) +
+		" mem_available_min_kib=" + strconv.Itoa(m.available) +
+		" swap_free_min_kib=" + strconv.Itoa(m.free) +
+		" swap_total_kib=" + strconv.Itoa(m.total) +
+		" samples=" + strconv.Itoa(m.samples)
 }
 
 func (e *Engine) executeCheck(ctx context.Context, cfg, dir string, guard, quiet bool) bool {
@@ -205,9 +267,16 @@ func (e *Engine) executeCheck(ctx context.Context, cfg, dir string, guard, quiet
 		"GOMEMLIMIT="+platform.EnvOr("CORE_PRECHECK_GOMEMLIMIT", "24MiB"),
 		"GOMAXPROCS="+platform.EnvOr("CORE_PRECHECK_GOMAXPROCS", "1"))
 	var child context.Context
+	var observe func(int)
 	if guard {
+		pressure := readPressure
+		if !quiet {
+			m := &checkMetrics{peak: -1, available: -1, free: -1, total: -1}
+			pressure, observe = m.pressure, m.observe
+			defer func() { e.Log(m.summary()) }()
+		}
 		var stop context.CancelFunc
-		child, stop = watchPrecheck(ctx, readPressure)
+		child, stop = watchPrecheck(ctx, pressure)
 		defer stop()
 		if child.Err() != nil {
 			if ctx.Err() == nil {
@@ -222,19 +291,12 @@ func (e *Engine) executeCheck(ctx context.Context, cfg, dir string, guard, quiet
 	start := time.Now()
 	runner := platform.ExecRunner{Env: env}
 	args := []string{"-d", dir, "-t", "-f", cfg}
-	var out, errb []byte
-	var ok bool
 	if quiet {
 		runner.Dir = dir
-		ok = runner.CheckQuiet(child, e.Env.CoreBin, args)
-	} else {
-		var code int
-		var err error
-		out, errb, code, err = runner.Run(child, e.Env.CoreBin, args, nil)
-		ok = err == nil && code == 0
-		if guard {
-			e.Log("precheck_core_ms=" + strconv.FormatInt(time.Since(start).Milliseconds(), 10))
-		}
+	}
+	code, err := runner.CheckQuiet(child, e.Env.CoreBin, args, observe)
+	if guard && !quiet {
+		e.Log("precheck_core_ms=" + strconv.FormatInt(time.Since(start).Milliseconds(), 10))
 	}
 	if child.Err() != nil && ctx.Err() == nil {
 		e.Warn("内存余量下降，已停止候选预检，现有配置未变" + e.pressureMessage(child))
@@ -243,10 +305,17 @@ func (e *Engine) executeCheck(ctx context.Context, cfg, dir string, guard, quiet
 	if ctx.Err() != nil {
 		return false
 	}
-	if !quiet && (e.v4 == nil || len(compiler.NaiveProfiles(e.v4.mode)) == 0) {
-		e.passthrough(out, errb)
+	if (code != 0 || err != nil) && !quiet && e.Log != nil {
+		// No arbitrary stdout, stderr, paths or error strings in task logs.
+		reason := "exit_" + strconv.Itoa(code)
+		if err != nil {
+			reason = "exec"
+		} else if code < 0 {
+			reason = "signal"
+		}
+		e.Log("precheck_failure=" + reason)
 	}
-	return ok
+	return err == nil && code == 0
 }
 
 // precheckDir creates the homenet-precheck.* dir through the engine temp
@@ -421,6 +490,10 @@ func readPressure() error {
 	if !ok {
 		return os.ErrInvalid
 	}
+	return m.critical()
+}
+
+func (m memorySample) critical() error {
 	if _, critical := m.pressure(); critical {
 		return m
 	}

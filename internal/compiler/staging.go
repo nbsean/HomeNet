@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/platform"
@@ -38,14 +37,8 @@ const (
 	maxManifest = 64 << 10
 )
 
-var reGen = regexp.MustCompile(`^g4-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
-
-// reTaskID is the task id form (same pattern as task.reTaskID; compiled
-// once, not per TaskGeneration call).
-var reTaskID = regexp.MustCompile(`^t-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
-
 // ValidGenerationID reports the v4 generation id format.
-func ValidGenerationID(s string) bool { return reGen.MatchString(s) }
+func ValidGenerationID(s string) bool { return platform.ValidStampedID(s, "g4-") }
 
 // CutRecord is data for deterministic reconstruction from a retained
 // receipt, never an authorization. Positions are one-based within the
@@ -443,7 +436,7 @@ func retireConfig(dir string, m *Manifest) bool {
 // TaskGeneration reads generation_id from a task record (read-only), so
 // render_report can bind a task_id without importing the task package.
 func TaskGeneration(runDir, taskID string) (string, bool) {
-	if !reTaskID.MatchString(taskID) {
+	if !platform.ValidStampedID(taskID, "t-") {
 		return "", false
 	}
 	b, err := platform.ReadRegularFile(filepath.Join(runDir, "tasks", taskID+".json"), 64<<10)

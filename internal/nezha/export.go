@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -44,7 +43,7 @@ const (
 	RejectTransport = "transport_integrity"
 )
 
-var reNodeName = regexp.MustCompile(`^[a-z0-9_]{1,24}$`)
+var reNodeName = platform.LazyRegexp(`^[a-z0-9_]{1,24}$`)
 
 // privateMarkers: any hit anywhere in the raw file rejects it.
 var privateMarkers = []string{"-----begin", "private", "privkey", "acme", "certificate", "fullchain", `"cert`, `"key"`}
@@ -148,7 +147,7 @@ func parseNode(x any) (Node, map[string]string, string) {
 		return Node{}, nil, RejectProtocol
 	}
 	name, region := flat["name"], flat["region"]
-	if !reNodeName.MatchString(name) || !slices.Contains(intent.Regions, region) {
+	if !reNodeName().MatchString(name) || !slices.Contains(intent.Regions, region) {
 		return Node{}, nil, RejectSchema
 	}
 	fields := map[string]string{}

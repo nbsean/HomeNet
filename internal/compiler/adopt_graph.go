@@ -78,8 +78,8 @@ func (a *adoptCtx) members(name string) []string {
 // Only follow MATCH through the exact two-way catch-all selector. No
 // group ordering or choice currently pinned on the device is consulted.
 func (a *adoptCtx) inlineRoot() string {
-	if rules := get(a.root, "rules"); rules != nil && len(rules.Items) > 0 {
-		last := scalar(rules.Items[len(rules.Items)-1])
+	if rules := get(a.root, "rules"); rules != nil && len(rules.Items()) > 0 {
+		last := scalar(rules.Items()[len(rules.Items())-1])
 		if name, ok := strings.CutPrefix(last, "MATCH,"); ok {
 			if scalar(get(a.groups[name], "type")) == "fallback" {
 				return name
@@ -203,14 +203,14 @@ func (a *adoptCtx) inlineAliases() {
 			delete(a.groups, n)
 		}
 		if m := get(g, "proxies"); m != nil {
-			for _, edge := range m.Items {
+			for _, edge := range m.Items() {
 				if role := alias[scalar(edge)]; role != "" {
 					edge.Value = role
 				}
 			}
 		}
 	}
-	for i, node := range get(a.root, "rules").Items {
+	for i, node := range get(a.root, "rules").Items() {
 		node.Value = rules[i]
 	}
 }

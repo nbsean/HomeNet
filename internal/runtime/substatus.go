@@ -3,11 +3,12 @@
 package runtime
 
 import (
-	"encoding/json"
 	"hash/maphash"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
 	"github.com/nbsean/HomeNet/internal/intent"
@@ -79,95 +80,195 @@ func (m SubMembership) Changes(next SubMembership) (added, removed int, ok bool)
 	return added, removed, true
 }
 func parseSubs(body, sub string, members *SubMembership, incomplete *[]string) ([]SubStatus, bool) {
-	root, ok := decodeJSONObject(body)
-	if !ok {
-		return nil, false
-	}
-	provs, ok := root["providers"].(map[string]any)
+	providers, ok := subscriptionObject(body)
 	if !ok {
 		return nil, false
 	}
 	out := []SubStatus{}
-	var filters map[string]*regexp.Regexp
+	var filters []regionFilter
 	if incomplete != nil {
-		filters = compiler.RegionFilters()
+		filters = subscriptionRegions()
 	}
-	for k, v := range provs {
-		if !strings.HasPrefix(k, "sub_") || members != nil && k != "sub_"+sub {
-			continue
+	seen := make(map[string]bool)
+	ok = providers.each('{', func(k string, provider subJSON) bool {
+		id, subKey := strings.CutPrefix(k, "sub_")
+		if !subKey || members != nil && id != sub {
+			return true
 		}
-		m, _ := v.(map[string]any)
-		s := SubStatus{ID: strings.TrimPrefix(k, "sub_"), Upload: -1, Download: -1, Total: -1, Expire: -1}
-		if incomplete != nil && !intent.ValidID(s.ID) {
-			continue // unrelated provider, never expose a raw controller name
+		if !intent.ValidID(id) {
+			return incomplete != nil
 		}
-		ps, listed := m["proxies"].([]any)
-		if members != nil && listed {
-			members.present = true
-			members.counts = map[uint64]int{}
+		// Bound returned rows independently of the byte budget. An
+		// oversized table cannot be an authoritative HomeNet snapshot.
+		if seen[id] || len(seen) >= intent.MaxAirports {
+			return false
 		}
-		s.Nodes = len(ps)
-		complete := listed && len(ps) <= 20000
-		if incomplete != nil && complete {
-			s.Regions = map[string][2]int{}
-			for code := range filters {
-				s.Regions[code] = [2]int{}
+		seen[id] = true
+		s := SubStatus{ID: strings.Clone(id), Upload: -1, Download: -1, Total: -1, Expire: -1}
+		if !s.readProvider(provider, members, filters) {
+			if incomplete == nil {
+				return false
 			}
-		}
-		for _, p := range ps {
-			pm, _ := p.(map[string]any)
-			name, _ := pm["name"].(string)
-			if !complete || len(name) > 1024 || strings.TrimSpace(name) == "" {
-				complete = false
-				break
-			}
-			if members != nil {
-				members.counts[maphash.String(membershipSeed, name)]++
-			}
-			a, hasAlive := pm["alive"].(bool)
-			if !hasAlive {
-				s.Unknown++
-			}
-			if s.Regions != nil {
-				if !hasAlive {
-					s.Regions = nil
-				} else {
-					for code, pattern := range filters {
-						if pattern.MatchString(name) {
-							c := s.Regions[code]
-							if a {
-								c[0]++
-							}
-							c[1]++
-							s.Regions[code] = c
-						}
-					}
-				}
-			}
-			if a {
-				s.Alive++
-			}
-		}
-		if !complete {
-			if incomplete != nil {
-				*incomplete = append(*incomplete, s.ID)
-				continue
-			}
-			if members != nil {
-				members.counts = nil
-			}
-			return nil, false // never authorize a backup on partial evidence
-		}
-		if u, _ := m["updatedAt"].(string); u != "" && !strings.HasPrefix(u, "0001-") {
-			s.UpdatedAt = u
-		}
-		if si, _ := m["subscriptionInfo"].(map[string]any); si != nil {
-			s.Upload, s.Download, s.Total, s.Expire = num(si["Upload"]), num(si["Download"]), num(si["Total"]), num(si["Expire"])
+			*incomplete = append(*incomplete, s.ID)
+			return true
 		}
 		out = append(out, s)
+		return true
+	})
+	if !ok {
+		if members != nil {
+			members.counts = nil
+		}
+		return nil, false
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, true
+}
+
+func (s *SubStatus) readProvider(provider subJSON, members *SubMembership, filters []regionFilter) bool {
+	var fields [3]subJSON
+	if !provider.fields(fields[:], "proxies", "updatedAt", "subscriptionInfo") || !fields[0].starts('[') {
+		return false
+	}
+	if members != nil {
+		members.present = true
+		members.counts = make(map[uint64]int)
+	}
+	if filters != nil {
+		s.Regions = make(map[string][2]int, len(filters))
+		for _, r := range filters {
+			s.Regions[r.code] = [2]int{}
+		}
+	}
+	if !fields[0].each('[', func(_ string, p subJSON) bool {
+		var node [2]subJSON
+		if s.Nodes >= 20000 || !p.fields(node[:], "name", "alive") || len(node[0]) > 6*1024+2 {
+			return false
+		}
+		name, ok := node[0].text()
+		if !ok || len(name) > 1024 || strings.TrimSpace(name) == "" {
+			return false
+		}
+		s.Nodes++
+		if members != nil {
+			members.counts[maphash.String(membershipSeed, name)]++
+		}
+		switch node[1] {
+		case "true":
+			s.Alive++
+		case "false":
+		default:
+			s.Unknown++
+			s.Regions = nil
+		}
+		if s.Regions != nil {
+			s.countRegions(name, node[1] == "true", filters)
+		}
+		return true
+	}) {
+		return false
+	}
+	if u, ok := fields[1].text(); ok && len(u) <= 64 && !strings.HasPrefix(u, "0001-") {
+		if _, err := time.Parse(time.RFC3339Nano, u); err == nil {
+			s.UpdatedAt = strings.Clone(u)
+		}
+	}
+	if fields[2] != "" && fields[2] != "null" {
+		var info [4]subJSON
+		if !fields[2].fields(info[:], "Upload", "Download", "Total", "Expire") {
+			return false
+		}
+		for i, dst := range []*int64{&s.Upload, &s.Download, &s.Total, &s.Expire} {
+			if v, err := strconv.ParseUint(string(info[i]), 10, 63); err == nil {
+				*dst = int64(v)
+			}
+		}
+	}
+	return true
+}
+
+// Use literal alternatives only for simple ASCII choices in the compiler's
+// fixed region table. For Unicode names (including non-ASCII case folds),
+// or a new expression outside this grammar, keep the original regexp.
+type regionFilter struct {
+	code  string
+	re    *regexp.Regexp
+	ascii []string
+}
+
+func subscriptionRegions() []regionFilter {
+	filters := compiler.RegionFilters()
+	out := make([]regionFilter, 0, len(filters))
+	for code, re := range filters {
+		out = append(out, regionFilter{code, re, regionLiterals(re.String())})
+	}
+	return out
+}
+
+func regionLiterals(expr string) []string {
+	body, ok := strings.CutPrefix(expr, "(?i)")
+	if !ok {
+		return nil
+	}
+	var literals []string
+	for _, token := range strings.Split(body, "|") {
+		word := strings.Replace(token, " ?", "", 1)
+		if word == "" {
+			return nil
+		}
+		ascii := true
+		for _, c := range word {
+			switch {
+			case 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
+			case 0x4e00 <= c && c <= 0x9fff:
+				ascii = false
+			default:
+				return nil
+			}
+		}
+		if ascii {
+			literals = append(literals, strings.ToLower(word))
+			if token != word {
+				literals = append(literals, strings.ToLower(strings.Replace(token, " ?", " ", 1)))
+			}
+		}
+	}
+	return literals
+}
+
+func (s *SubStatus) countRegions(name string, alive bool, filters []regionFilter) {
+	ascii := true
+	for i := 0; i < len(name); i++ {
+		if name[i] >= 128 {
+			ascii = false
+			break
+		}
+	}
+	var lower string
+	if ascii {
+		lower = strings.ToLower(name)
+	}
+	for _, r := range filters {
+		hit := false
+		if ascii && r.ascii != nil {
+			for _, w := range r.ascii {
+				if strings.Contains(lower, w) {
+					hit = true
+					break
+				}
+			}
+		} else {
+			hit = r.re.MatchString(name)
+		}
+		if hit {
+			c := s.Regions[r.code]
+			if alive {
+				c[0]++
+			}
+			c[1]++
+			s.Regions[r.code] = c
+		}
+	}
 }
 
 // SubNodeCounts (v2.4.0) is provider name (sub_<id>) -> node count from a
@@ -182,24 +283,4 @@ func SubNodeCounts(body string) map[string]int {
 		m["sub_"+s.ID] = s.Nodes
 	}
 	return m
-}
-
-// num reads a json.Number (decodeJSONObject uses UseNumber); -1 = absent or invalid.
-func num(x any) int64 {
-	n, ok := x.(json.Number)
-	if !ok {
-		return -1
-	}
-	v, err := n.Int64()
-	if err != nil {
-		f, ferr := n.Float64()
-		if ferr != nil {
-			return -1
-		}
-		v = int64(f)
-	}
-	if v < 0 {
-		return -1
-	}
-	return v
 }

@@ -330,7 +330,7 @@ function taskStatus(p) {
     const rm = {};
     (t.removed || []).forEach(x => { rm[x] = 'removed'; });
     return env('task_status', Object.assign(base, { state: 'succeeded', exit_code: 0, result_code: 'VPS_NODES_OK', reason: null,
-      result: { action: t.node_action, events: (t.removed || []).map(x => 'removed ' + x), exported: mnodes.length,
+      result: { action: t.node_action, router_synced:true, events: (t.removed || []).map(x => 'removed ' + x), exported: mnodes.length,
         notices: scn.nodesCdn && t.node_action === 'add' ? ['reality_target_cdn ' + (t.options || {}).name + ' cloudflare'] : [],
         cloud_firewall_hint: t.node_action === 'add' ? ['443/tcp'] : [], router_nodes_removed: rm,
         ...(t.node_action==='upgrade'&&scn.checkUpgrade?{
@@ -669,7 +669,7 @@ function withEnvelope(r) {
   r.envelope = e;
 }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.bin': 'application/octet-stream' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.bin': 'application/octet-stream', '.txt': 'text/plain' };
 function readBody(req) {
   return new Promise((resolve) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => resolve(b)); });
 }
@@ -736,7 +736,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, Object.assign({ jsonrpc: '2.0', id: b.id }, rpcCall(sid, obj, method, params)));
   }
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
-  if ((rel !== 'static.bin' && !/^[a-z][a-z-]*\.(html|js|css)$/.test(rel)) || !fs.existsSync(path.join(WWW, rel))) { res.writeHead(404); return res.end('not found'); }
+  if ((rel !== 'static.bin' && rel !== 'asset.txt' && !/^[a-z][a-z-]*\.(html|js|css)$/.test(rel)) || !fs.existsSync(path.join(WWW, rel))) { res.writeHead(404); return res.end('not found'); }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(rel)], 'Cache-Control': 'no-store' });
   const data = fs.readFileSync(path.join(WWW, rel));
   res.end(scn.routeB && rel === 'index.html'

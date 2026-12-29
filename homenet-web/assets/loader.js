@@ -87,7 +87,9 @@ if (!g.document?.currentScript) {
   g.HomeNetLoad = load; // Synchronous verification in the build VM.
 } else {
   // Capture the trusted script URL now. Deferred page initializers have no currentScript.
-  const url = new URL('static.bin', document.currentScript.src);
+  const script = new URL(document.currentScript.src);
+  const version = '?v=' + ASSET_ID;
+  const url = new URL('static.bin' + version, script);
   g.HomeNetAssetURL = url.href;
   g.HomeNetReady = new Promise(resolve => {
     async function start() {
@@ -95,9 +97,38 @@ if (!g.document?.currentScript) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15000);
       try {
-        const res = await fetch(url, {mode:'same-origin', redirect:'error', cache:'no-store', signal:controller.signal});
-        if (!res.ok) throw Error('Static resource');
-        load(new Uint8Array(await res.arrayBuffer()));
+        const get = (target,cache) => fetch(target, {mode:'same-origin', redirect:'error', cache, signal:controller.signal});
+        // uhttpd can validate an old index by mtime alone. Check a tiny
+        // uncached ID in parallel before accepting even a matching old pair.
+        // LuCI fetches the index no-store; Route B marks its dynamic entry.
+        async function entry() {
+          if (location.protocol === 'about:' || document.documentElement.dataset.homenetRoute === 'b') return true;
+          const response = await get(new URL('asset.txt', script),'no-store');
+          const id = response.ok ? await response.text() : '';
+          if (!/^[a-f0-9]{16}$/.test(id) && response.status !== 404) throw Error();
+          const current = '?v=' + (id || 'legacy');
+          if (current === version && script.search === version) return true;
+          // A downgrade to an older package may remove the ID file entirely.
+          if (current === location.search) throw Error();
+          location.replace(current + location.hash);
+          return false;
+        }
+        async function read(cache) {
+          const res = await get(url,cache);
+          if (!res.ok) throw Error();
+          return new Uint8Array(await res.arrayBuffer());
+        }
+        const checked = entry();
+        try {
+          const [valid, bytes] = await Promise.all([checked, read('no-cache')]);
+          if (!valid) return;
+          if (script.search !== version) throw Error();
+          load(bytes);
+        } catch {
+          // No validator or cached body on recovery. Keep the same deadline.
+          if (!await checked || script.search !== version || controller.signal.aborted) throw Error();
+          load(await read('no-store'));
+        }
       } catch {
         // No login or RPCs while dependencies are incomplete. Retry just the local asset.
         const retry = document.createElement('button');
@@ -109,6 +140,7 @@ if (!g.document?.currentScript) {
         host.replaceChildren(retry);
         return;
       } finally {
+        controller.abort();
         clearTimeout(timer);
       }
       host.replaceChildren();

@@ -164,7 +164,7 @@ func secretInput(p map[string]any) (*string, map[string]string, bool) {
 }
 
 func refErr(ref string) map[string]any {
-	if vault.RefRE.MatchString(ref) {
+	if vault.ValidRef(ref) {
 		return nil
 	}
 	return cfgFieldError("ref", vault.CodePattern)

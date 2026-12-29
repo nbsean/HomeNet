@@ -135,9 +135,12 @@
     let state = '未检查', cls = '';
     if (r) {
       if (r.state === 'ok') {
-        if(r.verification==='rolled_back'){state='已恢复原证书';cls='amber';}
-        else if(r.verification==='pending'){state='证书待核验';cls='amber';}
-        else if(r.verification==='verified'){state='证书握手已通过';cls='green';}
+        if(r.verification==='verified'){state='证书握手已通过';cls='green';}
+        else if(r.verification){
+          const label=window.HomeNetMessages.ACME_ZH[r.verification];
+          state=typeof label==='string'?label:'证书待核验';
+          cls='amber';
+        }
         else state=r.result==='not_due'?'暂未到续期时间':r.result==='unchanged'?'证书未更换':r.result==='renewed'?'已换证，握手未确认':'检查已结束';
       }
       else { state = '上次续期失败' + (r.reason ? ' · ' + reasonText(r.reason) : ''); cls = 'amber'; }
@@ -435,11 +438,15 @@
             '<div class="item-actions">' + (nezhaTop ? '' : '<button type="button" class="btn ghost sm" id="btnNezhaTop">面板设置</button>') +
               '<button type="button" class="btn sm" id="btnPull"' + (nezhaTop ? ' disabled title="尚未配置节点面板"' : '') + '>立即拉取状态</button>' +
             '</div></div>' +
+          (nz.warnings || []).map(({code}) => {
+            const message=window.HomeNetMessages.PAT_ZH[code];
+            return typeof message==='string' ? '<div class="notice '+(code==='pat_file_write'?'':'amber')+'">'+esc(message)+'</div>' : '';
+          }).join('') +
           (nz.vps.length ? '' : '<div class="card-sub" id="nodesEmpty">' + (nezhaTop ? '尚未配置节点面板。' : nz.read_failed ? '读取节点状态失败，可点「立即拉取状态」重试。' : '白名单内暂无服务器。') + '</div>') +
           '<div class="row-list">' + nz.vps.map(v =>
             '<div class="item-row vps-row"><div class="item-main"><div class="item-title"><span class="dot ' + ({ online: 'green', offline: 'red' }[v.status] || 'amber') + '"></span>' +
-              '<span>#' + esc(v.id) + (v.name ? ' ' + esc(v.name) : '') + '</span><span class="pill ' + ({ online: 'green', offline: 'red' }[v.status] || 'amber') + '"' + (v.status === 'unknown' && v.reason ? ' title="' + esc(reasonText(v.reason)) + '"' : '') + '>' + ({ online: '在线', offline: '离线' }[v.status] || '状态未知') + '</span>' +
-                (v.status === 'unknown' && v.reason ? '<span class="item-meta">' + esc(reasonText(v.reason)) + '</span>' : '') +
+              '<span>#' + esc(v.id) + (v.name ? ' ' + esc(v.name) : '') + '</span><span class="pill ' + ({ online: 'green', offline: 'red' }[v.status] || 'amber') + '">' + ({ online: '在线', offline: '离线' }[v.status] || '状态未知') + '</span>' +
+                (v.status !== 'offline' && v.reason ? '<span class="item-meta">' + esc(H.panelReason(v.reason)) + '</span>' : '') +
                   /* v2.4.x: the discover action at the end of the title line, so the node rows take the full width */
                   (hasCap('vps_discover') ? '<button type="button" class="btn ghost sm btn-disc vps-disc" data-id="' + esc(v.id) + '">识别已有节点</button>' : '') + '</div>' +
               '<div class="item-meta">' + esc(v.load ? (v.fresh===false?'上次缓存 ':'最近成功 ') + fmtAt(v.load) : '—') + ' · 受管服务：' + esc(v.managed.length ? v.managed.map(p => PROTO_ZH[p] || p).join('、') : '无') + '</div>' +
@@ -497,7 +504,7 @@
   }
 
   /* v1.4 B3: Nezha panel settings (0 B Go). Source of truth = intent_get
-     (nezha section) + secret_list metadata. The panel URL and the read-only
+     (nezha section) + secret_list metadata. The panel URL and the daily pull
      token are write-only: an empty field keeps the stored value and sends
      nothing. tools is shown, never edited. */
   function nezhaCard() {
@@ -506,7 +513,7 @@
     const st = (s) => !s ? '未设置' : (s.configured ? '已保存' + (s.host_masked ? ' · ' + esc(s.host_masked) : '') + (s.fp ? ' · #' + esc(s.fp) : '') : '<span style="color:var(--red);">引用的凭据不存在</span>');
     return '<section class="card" id="cardNezha"><div class="card-head" style="margin-bottom:0;"><div><div class="card-title-row"><h2 class="card-title">节点面板设置</h2>' +
         '<span class="pill ' + (n.enabled ? 'green' : '') + '">' + (n.enabled ? '已启用' : '未启用') + '</span></div>' +
-        '<div class="card-sub">面板地址：' + st(url) + ' · 只读令牌：' + st(tok) + ' · 服务器白名单：' + esc(n.vps_whitelist.length ? n.vps_whitelist.join('、') : '—') + '</div></div>' +
+        '<div class="card-sub">面板地址：' + st(url) + ' · 日常拉取令牌：' + st(tok) + ' · 服务器白名单：' + esc(n.vps_whitelist.length ? n.vps_whitelist.join('、') : '—') + '</div></div>' +
         '<div class="item-actions"><button type="button" class="btn sm" id="btnNezhaCfg">编辑</button></div></div></section>';
   }
 
@@ -514,7 +521,7 @@
     const n = S.draft.nezha;
     const tools = (n.tools || (S.enums && S.enums.nezha_tools) || []);
     const spec = [
-      { k: 'enabled', label: '启用节点面板同步', t: 'bool', hint: '启用后需同时配置面板地址与只读令牌' },
+      { k: 'enabled', label: '启用节点面板同步', t: 'bool', hint: '启用前需要面板地址与日常拉取令牌' },
       { k: 'vps_whitelist', label: '服务器 ID 白名单（每行一个正整数，最多 16 个）', t: 'lines' }
     ];
     const has = (ref) => !!ref && secretOf(ref).configured;
@@ -524,7 +531,8 @@
       '<div class="field"><label class="field-label" for="nzUrl">面板地址（https://…）' + (has(n.panel_ref) ? '；已保存，留空沿用' : '') + '</label>' +
         '<input class="input mono" id="nzUrl" spellcheck="false" autocomplete="off" placeholder="' + (has(n.panel_ref) ? '已保存（不显示）' : '以 https:// 开头的面板地址') + '">' +
         H.errorSlot('nzUrlE') + '</div>' +
-      '<div class="field"><label class="field-label" for="nzTok">只读令牌（PAT）' + (has(n.pat_ref) ? '；已保存，留空沿用' : '') + '</label>' +
+      '<div class="field"><label class="field-label" for="nzTok">日常拉取令牌（PAT）' + (has(n.pat_ref) ? '；已保存，留空沿用' : '') + '</label>' +
+        '<div class="field-hint">HomeNet 只调用读取工具。新版哪吒读文件需要实际写权限。请用独立非管理员账号，仅授权所需服务器。</div>' +
         '<input class="input mono" id="nzTok" type="password" spellcheck="false" autocomplete="off" placeholder="' + (has(n.pat_ref) ? '已保存（不显示）' : '') + '">' +
         H.errorSlot('nzTokE') + '</div>' +
       fieldHtml('nz1', spec[1], n.vps_whitelist.map(String)) +
@@ -547,9 +555,9 @@
     if (!errAt('nz1E', ids.some(x => !(x >= 1 && x <= 2147483647)) ? '每行一个正整数' : (new Set(ids).size !== ids.length ? '有重复的 ID' : (ids.length > 16 ? '最多 16 个' : '')))) return;
     const url = $('nzUrl').value.trim(), tok = $('nzTok').value.trim();
     if (!errAt('nzUrlE', url && !H.validSecretURL(url) ? '请输入以 https 开头的链接' : '')) return;
-    if (!errAt('nzTokE', tok && !H.patOk(tok) ? '只读令牌格式不正确' : '')) return;
+    if (!errAt('nzTokE', tok && !H.patOk(tok) ? '日常拉取令牌格式不正确' : '')) return;
     const hasUrl = !!url || (!!n.panel_ref && secretOf(n.panel_ref).configured), hasTok = !!tok || (!!n.pat_ref && secretOf(n.pat_ref).configured);
-    if (!errAt('nzTokE', v.enabled && (!hasUrl || !hasTok) ? '启用前需要面板地址与只读令牌' : '')) return;
+    if (!errAt('nzTokE', v.enabled && (!hasUrl || !hasTok) ? '启用前需要面板地址与日常拉取令牌' : '')) return;
     const urlRef = n.panel_ref || freeRef('nz_panel'), tokRef = n.pat_ref || freeRef('nz_pat');
     await H.withSave('nzSave', async current => {
       const items = [];

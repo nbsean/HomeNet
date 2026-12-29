@@ -212,8 +212,8 @@ test('static data: a mismatched bundle blocks startup and the retry loads the la
   await reset(page);
   let assets = 0, calls = 0;
   page.on('request', r => { if (new URL(r.url()).pathname === '/ubus') calls++; });
-  await page.route('**/static.bin', async route => {
-    if (++assets > 1) return route.continue();
+  await page.route(/\/static\.bin\?v=[a-f0-9]{16}$/, async route => {
+    if (++assets > 2) return route.continue();
     const response = await route.fetch();
     const body = Buffer.from(await response.body());
     body[0] ^= 1;
@@ -229,7 +229,45 @@ test('static data: a mismatched bundle blocks startup and the retry loads the la
   await page.click('#btnLogin');
   await page.locator('.nav-tab[data-tab=inbound]').click();
   await expect(page.locator('#viewHost .stack')).toBeVisible();
-  expect(assets).toBe(2);
+  expect(assets).toBe(3);
+});
+
+test('a missing asset ID during downgrade cannot open login or invoke RPC',async({page})=>{
+  await reset(page);
+  const calls=homenetCalls(page);
+  let count=0;
+  await page.route('**/asset.txt',route=>{
+    count++;
+    return route.fulfill({status:404});
+  });
+  await page.goto('/#/overview');
+  await expect(page.locator('#viewHost > button')).toBeVisible();
+  expect(count).toBe(2);
+  expect(page.url()).toContain('?v=legacy#/overview');
+  await expect(page.locator('#inpPass')).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+for (const failure of ['stale', 'bare304', 'legacy']) test('static revalidation recovers once: '+failure, async ({page}) => {
+  await reset(page);
+  await page.addInitScript(kind => {
+    const native = window.fetch.bind(window);
+    const modes:string[] = (window as any).assetModes = [];
+    window.fetch = async (url, init) => {
+      if (String(url).includes('/static.bin?')) {
+        modes.push(String(init?.cache));
+        if (modes.length === 1) {
+          if (kind === 'legacy') throw new TypeError('unsupported cache mode');
+          if (kind === 'bare304') return new Response(null,{status:304});
+          return new Response('stale');
+        }
+      }
+      return native(url,init);
+    };
+  }, failure);
+  await page.goto('/');
+  await expect(page.locator('#inpPass')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).assetModes)).toEqual(['no-cache','no-store']);
 });
 
 test('login: username prefilled root and editable; wrong password rejected', async ({ page }) => {
@@ -1903,7 +1941,7 @@ test('B3 nezha: enabling without URL/token is refused; a bad whitelist is refuse
   await page.click('#btnNezhaCfg');
   await page.locator('label.switch', { has: page.locator('#nz0') }).click();
   await page.click('#nzSave');
-  await expect(page.locator('#nzTokE')).toHaveText('启用前需要面板地址与只读令牌');
+  await expect(page.locator('#nzTokE')).toHaveText('启用前需要面板地址与日常拉取令牌');
   await page.fill('#nz1', '7\nabc');
   await page.click('#nzSave');
   await expect(page.locator('#nz1E')).toHaveText('每行一个正整数');
@@ -3813,6 +3851,46 @@ test('a VPS without a node list: new node reads the forms first (list with the o
   expect([t.p.vps_id, t.p.action, JSON.stringify(t.p.options)]).toEqual([9, 'list', '{}']);
   await expect(page.locator('#mnMethod')).toBeVisible({ timeout: 15000 });
   await expect(page.locator('#mnMethod option')).toHaveCount(2);
+});
+
+test('Nezha pull warnings, sync failures and old results remain distinct',async({page})=>{
+  await reset(page,{caps:true,checkUpgrade:true});
+  const sent = await nodeCalls(page);
+  await page.route('**/ubus',async route=>{
+    const method=route.request().postDataJSON().params?.[2];
+    if (!['nezha_status','task_status'].includes(method)) return route.continue();
+    const response=await route.fetch(),json=await response.json(),data=json.result[1];
+    if (method==='nezha_status') {
+      data.warnings=['pat_file_write','pat_scope_extra_servers','pat_scope_excessive','pat_scope_unknown','DO_NOT_RENDER'].map(code=>({code}));
+      Object.assign(data.vps[0], {reason:'node_status_missing_read',export_fresh:false});
+    } else if (data.result?.action==='upgrade') {
+      Object.assign(data.result,{router_synced:false,router_sync_stage:'export',router_sync_reason:'missing_write'});
+    }
+    await route.fulfill({response,json});
+  });
+  await login(page,{hash:'#/maintenance'});
+  await page.click('[data-section=maintNodes]');
+  const card=page.locator('#cardNodes');
+  await expect(card.locator('.notice:not(.amber)')).toContainText('读文件所需的写权限已启用');
+  for (const label of ['令牌权限过高','令牌权限未确认','令牌可访问白名单外的服务器','缺少 nezha:server:read']) await expect(card).toContainText(label);
+  await expect(card).not.toContainText('DO_NOT_RENDER');
+  const states=await page.evaluate(()=>{
+    const ui=(window as any).HomeNetUI;
+    return [ui.syncState({}),ui.syncState({router_synced:true}),ui.syncState({router_synced:false,router_sync_reason:'DO_NOT_RENDER'}),
+      ui.panelReason('fs_read_missing_write'),ui.panelReason('fs_read_tool_error'),ui.panelReason('server_list_missing_inventory')];
+  });
+  expect(states).toEqual(['同步未确认','路由器已同步','未同步 · 原因未知','缺少 nezha:server:write','面板或 agent 拒绝读取文件','缺少 nezha:inventory:read']);
+  await page.locator('.btn-mn-up').first().click();
+  await page.fill('#mnPat',NPAT);
+  await page.click('#mnGo');
+  const note=page.locator('#taskNote');
+  await expect(note).toContainText('未同步 · 导出文件 · 缺少 nezha:server:write',{timeout:15000});
+  await expect(note).toContainText('请点「立即拉取状态」，不要重复部署');
+  await expect(note).not.toContainText('路由器已同步');
+  await preference(page,'#selLang','en');
+  await expect(note).toContainText('Missing nezha:server:write');
+  await expect(note).toContainText('do not redeploy');
+  expect(sent.filter(x=>x.m==='task_start_vps_nodes')).toHaveLength(1);
 });
 
 test('upgrade checks distinguish process, certificate, incomplete results and router sync',async({page})=>{
@@ -6591,11 +6669,11 @@ test('duplicate and reordered rules retain both positions, priorities and manual
 test('inbound scripts deferred on standalone, recover a failed load and remain usable offline',async({page})=>{
   await reset(page,{caps:true});
   const scripts:string[]=[];
-  page.on('request',r=>{if(r.url().endsWith('.js'))scripts.push(new URL(r.url()).pathname);});
+  page.on('request',r=>{const u = new URL(r.url()); if(u.pathname.endsWith('.js'))scripts.push(u.pathname);});
   await login(page);
   expect(scripts).not.toContain('/qr.js');
   expect(scripts).not.toContain('/page-inbound.js');
-  await page.route('**/qr.js',r=>r.abort(),{times:1});
+  await page.route(/\/qr\.js\?v=[a-f0-9]{16}$/,r=>r.abort(),{times:1});
   await page.click('[data-tab="inbound"]');
   await page.click('#retryInbound');
   await expect(page.locator('#btnAddLn')).toBeVisible();
@@ -6622,10 +6700,10 @@ test('lazy inbound resolves both scripts against LuCI srcdoc asset paths',async(
   await page.evaluate(async()=>{
     const html=await (await fetch('/index.html')).text();
     const frame=document.querySelector('#hn') as HTMLIFrameElement;
-    frame.srcdoc=html.replace(/(\s(?:href|src)=")([a-z][a-z0-9-]*\.(?:css|js))"/g,'$1/host-assets/resources/homenet-web/$2"');
+    frame.srcdoc=html.replace(/(\s(?:href|src)=")([a-z][a-z0-9-]*\.(?:css|js)\?v=[a-f0-9]{16})"/g,'$1/host-assets/resources/homenet-web/$2"');
   });
   const f=page.frameLocator('#hn');
-  await expect(f.locator('[src$="/homenet-web/app.js"]')).toHaveCount(1);
+  await expect(f.locator('[src^="/host-assets/resources/homenet-web/app.js?v="]')).toHaveCount(1);
   await expect(f.locator('#viewHost .stack')).toBeVisible();
   await f.locator('[data-tab="inbound"]').click();
   await expect(f.locator('#btnAddLn')).toBeVisible();
@@ -7006,10 +7084,13 @@ test('cache history is local, optional and distinguishes partial totals on mobil
 });
 
 for (const [result, verification, label] of [
+  ['renewed', 'inactive', '服务未运行'], ['renewed', 'site_pending', '站点待核验'],
+  ['renewed', 'echo_pending', '回显待核验'], ['renewed', 'tls_pending', 'TLS 握手待核验'],
+  ['renewed', 'config_pending', '配置待核验'], ['renewed', 'future_code', '证书待核验'],
   ['not_due', '', '暂未到续期时间'], ['unchanged', 'pending', '证书待核验'],
   ['unchanged', 'verified', '证书握手已通过'], ['renewed', '', '已换证，握手未确认'],
   ['unchanged', 'rolled_back', '已恢复原证书'], ['unchanged', '', '证书未更换']
-]) test('ACME distinguishes ' + label, async ({page}) => {
+]) test('ACME distinguishes ' + label + ' ' + verification, async ({page}) => {
   await reset(page,{renewResult:{last_result:result,verification},taskPolls:1});
   await login(page,{hash:'#/maintenance'});
   await page.click('[data-section=maintNodes]');
@@ -7017,6 +7098,11 @@ for (const [result, verification, label] of [
   await page.fill('#rnPat',['nzp','qa'.repeat(13)].join('_'));
   await page.click('#rnGo');
   await expect(page.locator('#acmeState')).toContainText(label);
+  if (verification && verification!=='verified') {
+    await expect(page.locator('#acmeState')).toHaveClass(/amber/);
+    await preference(page,'#selLang','en');
+    await expect(page.locator('#acmeState')).not.toHaveText(/[\u3400-\u9fff]|handshake verified|future_code/);
+  }
 });
 
 

@@ -180,6 +180,9 @@ func parseEndpointSpec(m map[string]any) (endpointSpec, string) {
 	if ecCls == "wildcard" && !secOK {
 		return spec, "wildcard_controller_without_secret"
 	}
+	if strings.ContainsAny(sec, "\n\r\x00") {
+		return spec, "controller_secret_invalid"
+	}
 
 	authCred := ""
 	if arr, ok := m["authentication"].([]any); ok && len(arr) > 0 {
@@ -258,8 +261,18 @@ func classifyHost(h string) (class, connect string) {
 	// The existing endpoint format preserves an IPv6 scope in the
 	// connection string, but excludes it from classification.
 	host, scope, scoped := strings.Cut(s, "%")
-	if scoped && strings.Contains(scope, "%") {
-		return "invalid", ""
+	if scoped {
+		// Scope names are part of a URL authority. Allow interface labels,
+		// never userinfo, delimiters or a second encoded escape.
+		if scope == "" || len(scope) > 15 {
+			return "invalid", ""
+		}
+		for i := range scope {
+			c := scope[i]
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-_.", c) >= 0) {
+				return "invalid", ""
+			}
+		}
 	}
 	addr, err := netip.ParseAddr(host)
 	if err != nil {

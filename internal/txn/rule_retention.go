@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +15,7 @@ import (
 	"github.com/nbsean/HomeNet/internal/policy"
 )
 
-var pinnedCache = regexp.MustCompile(`^hn-([a-f0-9]{40})-[a-z0-9][a-z0-9_!.-]*_domain\.mrs$`)
+var pinnedCache = platform.LazyRegexp(`^hn-([a-f0-9]{40})-[a-z0-9][a-z0-9_!.-]*_domain\.mrs$`)
 
 type ruleHistory struct {
 	Current  string
@@ -56,9 +55,9 @@ func (e *Engine) retainRules(now time.Time) {
 	}
 	var active []string
 	rev := ""
-	for _, p := range providerPath.FindAllSubmatch(raw, -1) {
+	for _, p := range providerPath().FindAllSubmatch(raw, -1) {
 		name, ok := strings.CutPrefix(string(p[1]), "rule_provider/")
-		m := pinnedCache.FindStringSubmatch(name)
+		m := pinnedCache().FindStringSubmatch(name)
 		if ok && m == nil {
 			if url := compiler.ManagedRuleURL(name); url != "" && bytes.Contains(raw, []byte(`url: "`+url+`"`)) {
 				active = append(active, name)
@@ -85,7 +84,7 @@ func (e *Engine) retainRules(now time.Time) {
 		h.Prior, h.Active = h.Active, active
 	}
 	for name, since := range h.Files {
-		m := pinnedCache.FindStringSubmatch(name)
+		m := pinnedCache().FindStringSubmatch(name)
 		if m == nil && compiler.ManagedRuleURL(name) == "" {
 			return
 		}

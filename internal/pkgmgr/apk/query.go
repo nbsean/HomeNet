@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 type Driver struct{}
@@ -23,7 +24,7 @@ func (Driver) Present(root string) bool {
 	return e == nil && s.Mode().IsRegular()
 }
 
-var native = regexp.MustCompile(`^[0-9]+(\.[0-9]+){1,3}(_rc[1-9][0-9]*)?-r[0-9]+$`)
+var native = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[0-9]+(\.[0-9]+){1,3}(_rc[1-9][0-9]*)?-r[0-9]+$`) })
 
 // Diagnostic snapshots read the installed database once, without spawning
 // one package manager per dependency. Mutating actions always query apk.
@@ -40,7 +41,7 @@ func (Driver) Metadata(root string, names []string) (map[string]string, bool) {
 		if key == "" {
 			return true
 		}
-		if _, dup := result[key]; dup || val == "" || key == "homenet" && !native.MatchString(val) {
+		if _, dup := result[key]; dup || val == "" || key == "homenet" && !native().MatchString(val) {
 			return false
 		}
 		result[key] = val

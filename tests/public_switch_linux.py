@@ -225,29 +225,30 @@ esac
 exit 0
 ''')
     program("curl",r'''
+export LC_ALL=C
 case "$*" in
-*'/configs?'*) echo PUT >> "$TRIAL/puts"; printf '\n204';;
-*'/providers/rules'*) /usr/bin/python3 - <<'PY'
+*'/configs?'*) echo PUT >> "$TRIAL/puts"; printf '\n204:0\036'; exit;;
+*'/providers/rules'*) b=$(/usr/bin/python3 - <<'PY'
 import os,re,json
 from pathlib import Path
 p=Path(os.environ["RUNTIME_ACTIVE_CFG"])
 q=Path(str(p)+".homenet-new")
 s=(q if q.is_file() else p).read_text().split("\nrule-providers:\n")[1].split("\nrules:\n")[0]
 print(json.dumps({"providers":{k.strip('"'):{"ruleCount":1} for k in re.findall('^  ([^ \\n].*):$',s,re.M)}}))
-print(200)
 PY
-;;
-*'/providers/proxies'*) printf '{"providers":{"sub_s1":{"proxies":[{"name":"synthetic"}]}}}\n200';;
+);;
+*'/providers/proxies'*) b='{"providers":{"sub_s1":{"proxies":[{"name":"synthetic"}]}}}';;
 # A managed switch also verifies the fresh, URL-specific Proxies sample.
 *'/proxies/Proxies/delay?'*'expected=204&url='*)
     date -u +%Y-%m-%dT%H:%M:%S.%NZ > "$TRIAL/daily-at"
-    printf '{"delay":20}\n200';;
+    b='{"delay":20}';;
 *'/proxies/Proxies')
-    printf '{"extra":{"https://www.gstatic.com/generate_204":{"alive":true,"history":[{"time":"%s","delay":20}]}}}\n200' "$(cat "$TRIAL/daily-at")";;
-*'/delay?'*) printf '{"delay":20}\n200';;
-*'generate_204'*) printf '\n204';;
-*) printf '{}\n200';;
+    b=$(printf '{"extra":{"https://www.gstatic.com/generate_204":{"alive":true,"history":[{"time":"%s","delay":20}]}}}' "$(cat "$TRIAL/daily-at")");;
+*'/delay?'*) b='{"delay":20}';;
+*'generate_204'*) printf '\n204'; exit;;
+*) b='{}';;
 esac
+printf '%s\n200:%s\036' "$b" "${#b}"
 ''')
     env.update(RUNTIME_ACTIVE_CFG=str(run),RUNTIME_CORE_SMART="0",
         PROBE_ATTEMPTS="1",MIN_FREE_MIB="0",APPLY_SETTLE_SECS="0",PROBE_SERVICE_CMD="true",

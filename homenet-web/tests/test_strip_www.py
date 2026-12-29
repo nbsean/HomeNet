@@ -22,7 +22,7 @@ import sys
 sys.path.insert(0, os.path.dirname(PKG))
 from packaging.common import files
 SHIPPED_CAP = files.limits()["WWW_SHIPPED_CAP"]
-FILES = ["index.html", "app.css", "app.js", "page-overview.js", "page-routes.js", "page-inbound.js", "page-vps.js", "page-maintenance.js", "api.js", "qr.js", "lang.js", "lang-en.js", "static.bin"]
+FILES = ["index.html", "asset.txt", "app.css", "app.js", "page-overview.js", "page-routes.js", "page-inbound.js", "page-vps.js", "page-maintenance.js", "api.js", "qr.js", "lang.js", "lang-en.js", "static.bin"]
 
 
 def strip(path: str, mode: str) -> tuple[int, str, str]:

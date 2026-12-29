@@ -99,7 +99,8 @@ func TestRenewDeployUploadsAcmeScriptAndParsesResult(t *testing.T) {
 }
 
 func TestRenewVerificationEvidence(t *testing.T) {
-	for _, v := range []string{"pending", "verified", "rolled_back", "unknown", "invalid"} {
+	for _, v := range []string{"pending", "verified", "rolled_back", "inactive", "site_pending", "echo_pending",
+		"tls_pending", "config_pending", "unknown", "invalid"} {
 		d := renewDone(renewLine + "unchanged verification=" + v + "\n").Renew.Data()
 		if v == "unknown" || v == "invalid" {
 			if d["verification"] != nil {

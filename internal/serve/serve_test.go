@@ -117,6 +117,9 @@ func TestAuthRequiredAndTokenNeverEchoed(t *testing.T) {
 		}
 	}
 	resp, body := req(t, "POST", ts.URL+"/api/v1/call/status", "Bearer "+tok, "{}")
+	if resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("ETag") != "" {
+		t.Fatal("authenticated response must not be cached")
+	}
 	if resp.StatusCode != 200 || !strings.Contains(body, `"contract":2`) || strings.Contains(body, tok) {
 		t.Fatalf("authorised call: %d %s", resp.StatusCode, body)
 	}
@@ -216,12 +219,63 @@ func TestStaticConsoleData(t *testing.T) {
 	})
 	resp, body := req(t, "GET", ts.URL+"/static.bin", "", "")
 	if resp.StatusCode != 200 || body != payload || resp.Header.Get("Content-Type") != "application/octet-stream" ||
-		resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		resp.Header.Get("Cache-Control") != "private, no-cache" || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("static.bin: status %d, headers %v, bytes %x", resp.StatusCode, resp.Header, body)
 	}
 	for _, file := range []string{"other.bin", "sub/static.bin"} {
 		if r, _ := req(t, "GET", ts.URL+"/"+file, "", ""); r.StatusCode != http.StatusNotFound {
 			t.Fatalf("unexpected asset %s: %d", file, r.StatusCode)
+		}
+	}
+}
+
+func TestAssetRevalidation(t *testing.T) {
+	s, _ := newTest(t, nil)
+	h := s.Handler()
+	get := func(method, url, match string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, url, nil)
+		r.Header.Set("If-None-Match", match)
+		r.Header.Set("If-Modified-Since", "Thu, 01 Jan 2099 00:00:00 GMT")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	const url = "/static.bin?v=abcd"
+	file := filepath.Join(s.cfg.WWW, "static.bin")
+	write := func(body string) string {
+		if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		stamp := time.Unix(123, 0)
+		if err := os.Chtimes(file, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		return get("GET", url, "").Header().Get("ETag")
+	}
+	tag := write("aa")
+	if tag == "" {
+		t.Fatal("missing content validator")
+	}
+	for _, method := range []string{"GET", "HEAD"} {
+		for i := 0; i < 20; i++ {
+			w := get(method, url, `"stale", W/`+tag)
+			if w.Code != 304 || w.Body.Len() != 0 || w.Header().Get("ETag") != tag || w.Header().Get("Cache-Control") != "private, no-cache" {
+				t.Fatalf("revalidate %s: %v", method, w)
+			}
+		}
+	}
+	updated := write("bb")
+	if w := get("GET", url, tag); updated == tag || w.Code != 200 || w.Body.String() != "bb" {
+		t.Fatalf("upgrade returned stale data: %v", w)
+	}
+	if reverted := write("aa"); reverted != tag || get("GET", url, updated).Code != 200 {
+		t.Fatal("rollback did not restore original validator")
+	}
+	for _, path := range []string{"/", "/index.html", "/secret.txt", "/api/v1/health",
+		"/api/v1/tasks/t-20200101T000000Z-12345678/events", "/api/v1/call/status"} {
+		w := get("GET", path, "*")
+		if w.Code == 304 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("ETag") != "" {
+			t.Errorf("unexpected cache policy %s: %v", path, w)
 		}
 	}
 }
@@ -266,6 +320,9 @@ func TestSSEStreamsUntilTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	if resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("ETag") != "" {
+		t.Fatal("SSE response must not be cached")
+	}
 	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
 		t.Fatalf("content-type %q", ct)
 	}

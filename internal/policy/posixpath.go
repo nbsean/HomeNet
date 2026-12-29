@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // Python path/serialisation primitives shared by safe-restore and
@@ -33,7 +34,7 @@ var (
 		"etc/config/network":  true,
 		"etc/config/wireless": true,
 	}
-	partialRuntimeRe = regexp.MustCompile(`\.(tmp|restore|prerestore|txnext|txbak)\.[0-9A-Za-z._-]+$`)
+	partialRuntimeRe = platform.LazyRegexp(`\.(tmp|restore|prerestore|txnext|txbak)\.[0-9A-Za-z._-]+$`)
 )
 
 // pyNormpath mirrors posixpath.normpath: collapse "//", "." and ".."; a single
@@ -118,7 +119,7 @@ func isExcludedRuntimePath(rel string) bool {
 	if strings.HasPrefix(base, restoreStagePrefix) {
 		return true
 	}
-	return partialRuntimeRe.MatchString(base)
+	return partialRuntimeRe().MatchString(base)
 }
 
 // symlinkTargetUnderPrefix mirrors _symlink_target_under_prefix: it returns the
@@ -251,7 +252,7 @@ func cleanPartialFilesInDir(dirPath string) {
 		return
 	}
 	for _, entry := range entries {
-		if !partialRuntimeRe.MatchString(entry.Name()) {
+		if !partialRuntimeRe().MatchString(entry.Name()) {
 			continue
 		}
 		if entry.IsDir() {

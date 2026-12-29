@@ -5,14 +5,12 @@ package surface
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
 	"github.com/nbsean/HomeNet/internal/intent"
 	"github.com/nbsean/HomeNet/internal/platform"
-	"github.com/nbsean/HomeNet/internal/policy"
 	"github.com/nbsean/HomeNet/internal/runtime"
 )
 
@@ -42,107 +40,11 @@ var subCtlGet = func(ctx context.Context, path string) string {
 	if cfg == "" {
 		return ""
 	}
-	ep, ok := controllerEndpoints(cfg)
-	if !ok {
-		return ""
-	}
-	return strings.TrimRight(string(controllerRequest(ctx, &ep, path, false, false)), "\n")
+	p := runtime.ProbeEnv{Run: platform.ExecRunner{}}
+	out, _ := p.Controller(ctx, cfg, runtime.ControllerRequest{Method: "GET", Path: path, Connect: 2, Timeout: 5})
+	return string(out)
 }
 
-// The caller chooses the configuration source. Both paths require the
-// same validated controller address and port before invoking curl.
-func controllerEndpoints(cfg string) (policy.Endpoints, bool) {
-	ep, tok := policy.ResolveEndpoints(cfg)
-	return ep, tok == "" && ep.CtrlConnectHost != "" && ep.CtrlPort >= 1
-}
-
-// Only the fixed connections/rules pair shares a curl process and one local
-// connection. Keep credentials on stdin and request status per response.
-func controllerRequest(ctx context.Context, ep *policy.Endpoints, path string, pair, unpin bool) []byte {
-	return requestTable(ctx, ep, path, pair, unpin, nil)
-}
-
-func requestTable(ctx context.Context, ep *policy.Endpoints, path string, pair, unpin bool, index *compiler.ReviewIndex) []byte {
-	head := ep.ControllerHeader()
-	host := ep.CtrlConnectHost
-	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
-		host = "[" + host + "]"
-	}
-	args := []string{"-q", "-s", "--connect-timeout", "2", "--max-time", "5",
-		"--noproxy", "*", "--header", "@-", "--write-out", "\n%{http_code}"}
-	serviceSample := path == "service-sample"
-	stream := index != nil && path == "/proxies" || path == "/connections" || strings.HasPrefix(path, "front-")
-	var limit string
-	switch path {
-	case "front-burst":
-		path, limit = "/connections", "32768"
-	case "front-burst-end", "service-sample":
-		path, limit = "/connections", "16384"
-	case "front-streams":
-		path, limit = "/connections", "262144"
-	case "/proxies", "/connections":
-		limit = "2097152"
-	case "/rules":
-		limit = "1048576"
-	}
-	if limit != "" {
-		args = append(args, "--max-filesize", limit)
-	}
-	if unpin || strings.HasPrefix(path, "/connections/") {
-		args = append(args, "--request", "DELETE", "--max-filesize", "1024")
-	}
-	base := "http://" + host + ":" + strconv.Itoa(ep.CtrlPort)
-	if strings.HasPrefix(path, "/dns/query?") {
-		// The public domain and bearer token stay off the process command line.
-		if strings.ContainsAny(ep.Secret+base+path, "\r\n") {
-			return nil
-		}
-		args = []string{"-q", "-s", "--connect-timeout", "2", "--max-time", "4", "--noproxy", "*", "--max-filesize", "65536", "--write-out", "\n%{http_code}", "--config", "-"}
-		head = "url = " + strconv.Quote(base+path) + "\n"
-		if ep.Secret != "" {
-			head += "header = " + strconv.Quote("Authorization: Bearer "+ep.Secret) + "\n"
-		}
-	} else if strings.HasPrefix(path, "/proxies/") {
-		parts := strings.Split(path, "\x1e")
-		if len(parts) > 3 {
-			return nil
-		}
-		args = append(args, "--max-filesize", "65536")
-		if len(parts) > 1 {
-			args = append(args, "--write-out", "\n%{http_code}\x1e")
-		}
-		args = append(args, "--")
-		for _, part := range parts {
-			if !strings.HasPrefix(part, "/proxies/") {
-				return nil
-			}
-			args = append(args, base+part)
-		}
-	} else if pair {
-		args = append(args, "--write-out", "\n%{http_code}\x1e", "--", base+"/connections", base+"/rules")
-	} else {
-		args = append(args, "--", base+path)
-	}
-	if stream && limit != "" && !pair {
-		n, _ := strconv.Atoi(limit)
-		f := runtime.ControllerTable{Limit: n + 4, Index: index}
-		rc, err := (platform.ExecRunner{}).RunTo(ctx, "curl", args, []byte(head), &f)
-		if rc != 0 || err != nil || ctx.Err() != nil {
-			return nil
-		}
-		return f.Bytes()
-	}
-	out, _, rc, e := platform.ExecRunner{}.Run(ctx, "curl", args, []byte(head))
-	if serviceSample && rc == 63 { // curl file size exceeded, never retain a partial body
-		return []byte{}
-	}
-	if e != nil || rc != 0 {
-		return nil
-	}
-	return out
-}
-
-// Only publish update times of built-in service providers.
 func runServiceRules(p map[string]any) map[string]any {
 	if platform.PairPending(cfgDir()) {
 		return cfgErr("E_RECOVERY_REQUIRED")

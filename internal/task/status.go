@@ -33,6 +33,7 @@ func Get(dir, id string) (Status, error) {
 		return Status{}, ErrNotFound
 	}
 	rec.sanitize()
+	rec.Action, rec.State, rec.AcceptedAt = field(rec.Action), State(field(string(rec.State))), field(rec.AcceptedAt)
 	if rec.LogTail == nil {
 		rec.LogTail = []string{}
 	}

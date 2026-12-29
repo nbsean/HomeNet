@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // Result is one engine operation's exact process result (stdout text,
@@ -31,11 +33,16 @@ type Endpoints struct {
 // ResolveEndpoints parses a running config's endpoints (same validation
 // order and error tokens as the probe has always used).
 func ResolveEndpoints(cfgPath string) (Endpoints, string) {
-	st, err := os.Stat(cfgPath)
-	if err != nil || !st.Mode().IsRegular() {
+	b, err := platform.ReadRegularFile(cfgPath, MaxRuntimePolicyBytes)
+	if err != nil {
 		return Endpoints{}, "runtime_config_unreadable"
 	}
-	root, err := LoadRuntimePolicyFile(cfgPath)
+	return ParseEndpoints(b)
+}
+
+// ParseEndpoints decodes exactly the bytes bound to a controller operation.
+func ParseEndpoints(b []byte) (Endpoints, string) {
+	root, err := ParseRuntimePolicy(b)
 	if err != nil {
 		return Endpoints{}, "yaml_invalid"
 	}

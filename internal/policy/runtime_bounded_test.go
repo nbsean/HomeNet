@@ -9,11 +9,11 @@ import (
 
 func TestParseBoundedYAMLMapsScalarsAndSequences(t *testing.T) {
 	n, err := ParseBoundedYAML([]byte("a: \"x\"\nb: 2\nc:\n  - 1\n  - \"y\"\nd: {}\ne: null\n"), 1024, 0)
-	if err != nil || n.Kind != YMap || strings.Join(n.Keys, ",") != "a,b,c,d,e" {
+	if err != nil || n.Kind != YMap || strings.Join(n.Keys(), ",") != "a,b,c,d,e" {
 		t.Fatalf("parse: %v", err)
 	}
-	if n.Vals[0].Tag != "!!str" || n.Vals[1].Tag != "!!int" || n.Vals[2].Kind != YSeq || len(n.Vals[2].Items) != 2 ||
-		n.Vals[3].Kind != YMap || n.Vals[4].Tag != "!!null" {
+	if n.Vals()[0].Tag != "!!str" || n.Vals()[1].Tag != "!!int" || n.Vals()[2].Kind != YSeq || len(n.Vals()[2].Items()) != 2 ||
+		n.Vals()[3].Kind != YMap || n.Vals()[4].Tag != "!!null" {
 		t.Fatalf("node shapes wrong")
 	}
 }

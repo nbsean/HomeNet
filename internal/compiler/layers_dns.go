@@ -45,13 +45,23 @@ func layerDNS(m *model, compact bool) (dnsModel, map[string][]string) {
 	payloads := map[string][]string{}
 	seen := map[string]bool{}
 	last, group := "", ""
+	var joined strings.Builder
+	extend := func(key string) {
+		current := &d.policy[len(d.policy)-1].key
+		if joined.Len() == 0 {
+			joined.WriteString(*current)
+		}
+		joined.WriteByte(',')
+		joined.WriteString(key)
+		*current = joined.String()
+	}
 	// A DNS run may contain both MRS and inline providers. Fold only
 	// adjacent equal resolvers, never across a different policy.
 	prefix := inlinePrefix
 	var literals map[string]bool
 	if compact {
 		prefix += "b"
-		literals = map[string]bool{}
+		literals = make(map[string]bool, min(len(m.rules), 512))
 	}
 
 	for i, r := range m.rules {
@@ -83,7 +93,7 @@ func layerDNS(m *model, compact bool) (dnsModel, map[string][]string) {
 			// other side of this source, even for the same resolver.
 			group = ""
 			if !compact && last == target && len(d.policy) > 0 && !strings.HasPrefix(d.policy[len(d.policy)-1].key, "rule-set:"+inlinePrefix) {
-				d.policy[len(d.policy)-1].key += "," + key
+				extend(key)
 				continue
 			}
 		case "DOMAIN", "DOMAIN-SUFFIX":
@@ -107,10 +117,11 @@ func layerDNS(m *model, compact bool) (dnsModel, map[string][]string) {
 			continue
 		}
 		if compact && last == target {
-			d.policy[len(d.policy)-1].key += "," + key
+			extend(key)
 			continue
 		}
 		last = target
+		joined.Reset()
 		d.addSet(key, last)
 	}
 	return d, payloads

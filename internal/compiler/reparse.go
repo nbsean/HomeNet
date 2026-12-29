@@ -17,8 +17,8 @@ func modelFromYAML(root *policy.BoundedNode) (*model, bool) {
 func modelWithTrial(root *policy.BoundedNode, trial map[string]string) (*model, bool) {
 	m := newModel()
 	ok := true
-	for i, k := range root.Keys {
-		v := root.Vals[i]
+	for i, k := range root.Keys() {
+		v := root.Vals()[i]
 		if strings.HasPrefix(k, "include-all") || hasIncludeAll(v) && k != "proxy-groups" {
 			m.topIncl = true
 		}
@@ -48,12 +48,12 @@ func hasIncludeAll(n *policy.BoundedNode) bool {
 	if n == nil {
 		return false
 	}
-	for i, k := range n.Keys {
-		if strings.HasPrefix(k, "include-all") || hasIncludeAll(n.Vals[i]) {
+	for i, k := range n.Keys() {
+		if strings.HasPrefix(k, "include-all") || hasIncludeAll(n.Vals()[i]) {
 			return true
 		}
 	}
-	for _, it := range n.Items {
+	for _, it := range n.Items() {
 		if hasIncludeAll(it) {
 			return true
 		}
@@ -69,9 +69,9 @@ func get(n *policy.BoundedNode, key string) *policy.BoundedNode {
 	if n == nil || n.Kind != policy.YMap {
 		return nil
 	}
-	for i, k := range n.Keys {
+	for i, k := range n.Keys() {
 		if k == key {
-			return n.Vals[i]
+			return n.Vals()[i]
 		}
 	}
 	return nil
@@ -93,8 +93,8 @@ func strList(n *policy.BoundedNode) ([]string, bool) {
 	if n.Kind != policy.YSeq {
 		return nil, false
 	}
-	out := make([]string, 0, len(n.Items))
-	for _, it := range n.Items {
+	out := make([]string, 0, len(n.Items()))
+	for _, it := range n.Items() {
 		if it.Kind != policy.YScalar {
 			return nil, false
 		}
@@ -111,7 +111,7 @@ func seqOrEmpty(n *policy.BoundedNode) ([]*policy.BoundedNode, bool) {
 	if n.Kind != policy.YSeq {
 		return nil, false
 	}
-	return n.Items, true
+	return n.Items(), true
 }
 
 func readProxies(m *model, n *policy.BoundedNode) bool {
@@ -141,8 +141,8 @@ func readProviders(m *model, n *policy.BoundedNode) bool {
 	if n == nil || n.Kind != policy.YMap {
 		return false
 	}
-	for i, k := range n.Keys {
-		v := n.Vals[i]
+	for i, k := range n.Keys() {
+		v := n.Vals()[i]
 		m.providers[k] = provider{exclude: scalar(get(v, "exclude-filter")), lazy: scalar(get(get(v, "health-check"), "lazy")) == "true",
 			direct: scalar(get(v, "proxy")) == "DIRECT"}
 	}

@@ -3,9 +3,10 @@
 package nezha
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // Router-triggered certificate renewal (v1.3 B3b, task_start_acme_renew):
@@ -36,8 +37,7 @@ const (
 )
 
 var (
-	reStamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`)
-	reSHA   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	reStamp = platform.LazyRegexp(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`)
 )
 
 // validateRenew: host is optional (the issued host by default) and follows
@@ -82,13 +82,14 @@ func renewDone(out string) DeployOutcome {
 		switch {
 		case k == "host" && hy2Name(v):
 			res.Host = v
-		case k == "not_after" && reStamp.MatchString(v):
+		case k == "not_after" && reStamp().MatchString(v):
 			res.NotAfter = v
-		case k == "verification" && (v == "pending" || v == "verified" || v == "rolled_back"):
+		case k == "verification" && slices.Contains([]string{"pending", "verified", "rolled_back",
+			"inactive", "site_pending", "echo_pending", "tls_pending", "config_pending"}, v):
 			res.Verification = v
 		case k == "chain_sha256":
 			for _, h := range strings.Split(v, ",") {
-				if reSHA.MatchString(h) {
+				if platform.ValidSHA256(h) {
 					res.Chain = append(res.Chain, h)
 				}
 			}

@@ -183,8 +183,8 @@ func readDNS(m *model, n *policy.BoundedNode) bool {
 		if p.Kind != policy.YMap {
 			return false
 		}
-		for i, k := range p.Keys {
-			v := p.Vals[i]
+		for i, k := range p.Keys() {
+			v := p.Vals()[i]
 			vals, lok := strList(v)
 			if v.Kind == policy.YScalar {
 				vals, lok = []string{v.Value}, true
@@ -204,8 +204,8 @@ func readRuleProviders(m *model, n *policy.BoundedNode, trial map[string]string)
 	}
 	m.ruleSets = map[string]string{}
 	m.ruleShapes = map[string]ruleShape{}
-	for i, k := range n.Keys {
-		v := n.Vals[i]
+	for i, k := range n.Keys() {
+		v := n.Vals()[i]
 		if v == nil || v.Kind != policy.YMap {
 			return false
 		}
@@ -215,7 +215,7 @@ func readRuleProviders(m *model, n *policy.BoundedNode, trial map[string]string)
 			shape.urlSum = sha256Hex([]byte(url))
 		}
 		if shape.typ == "file" {
-			if len(v.Keys) != 4 || fileDigest(k, shape) == "" && !trialFile(trial, k, shape) {
+			if len(v.Keys()) != 4 || fileDigest(k, shape) == "" && !trialFile(trial, k, shape) {
 				return false
 			}
 		} else if strings.HasPrefix(shape.path, managedPrefix) {
@@ -223,8 +223,8 @@ func readRuleProviders(m *model, n *policy.BoundedNode, trial map[string]string)
 		}
 		m.ruleSets[k] = shape.behavior
 		if strings.HasPrefix(k, inlinePrefix) {
-			list, ok := strList(get(n.Vals[i], "payload"))
-			if !ok || len(list) == 0 || m.ruleSets[k] != "domain" || scalar(get(n.Vals[i], "type")) != "inline" {
+			list, ok := strList(get(n.Vals()[i], "payload"))
+			if !ok || len(list) == 0 || m.ruleSets[k] != "domain" || scalar(get(n.Vals()[i], "type")) != "inline" {
 				return false
 			}
 			if m.inlineDNS == nil {

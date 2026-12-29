@@ -12,13 +12,10 @@ import (
 // itself stays immutable for confirmation and drift detection.
 func naiveFields(it *policy.BoundedNode) (map[string]string, string) {
 	f := map[string]string{"protocol": "naive", "transport": "https", "uot_version": "off"}
-	n := &policy.BoundedNode{Kind: policy.YMap}
-	add := func(k, v string) {
-		n.Keys = append(n.Keys, k)
-		n.Vals = append(n.Vals, &policy.BoundedNode{Kind: policy.YScalar, Value: v})
-	}
-	for i, k := range it.Keys {
-		field := it.Vals[i]
+	var fields [][2]string
+	add := func(k, v string) { fields = append(fields, [2]string{k, v}) }
+	for i, k := range it.Keys() {
+		field := it.Vals()[i]
 		s := scalar(field)
 		if (k == "username" || k == "password") && strings.TrimSpace(s) == "" {
 			return nil, "naive_auth"
@@ -83,7 +80,7 @@ func naiveFields(it *policy.BoundedNode) (map[string]string, string) {
 		}
 		return nil, "naive_field"
 	}
-	if !endpointMatches(n, scalar(get(it, "name")), scalar(get(it, "dialer-proxy")), c.Fields, false) {
+	if !endpointMatches(policy.ScalarMapping(fields), scalar(get(it, "name")), scalar(get(it, "dialer-proxy")), c.Fields, false) {
 		return nil, "naive_field"
 	}
 	return c.Fields, ""

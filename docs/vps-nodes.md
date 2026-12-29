@@ -1,6 +1,6 @@
 # VPS 节点管理：`task_start_vps_nodes`
 
-路由器经哪吒（Nezha V2 MCP）统一管理 VPS 上的**全部**代理节点：HomeNet 用 Docker 或 systemd 部署的，以及第三方面板、脚本或手工部署的。控制台对每台 VPS 只有一个节点列表，每个节点能做什么、新建和编辑表单有哪些字段，都由 VPS 上报，界面按上报内容生成。每次操作都使用**一次性部署 PAT**（只在内存中传递，任务结束即可在面板吊销）；日常状态由只读 PAT 的定时拉取读取。
+路由器经哪吒（Nezha V2 MCP）统一管理 VPS 上的**全部**代理节点：HomeNet 用 Docker 或 systemd 部署的，以及第三方面板、脚本或手工部署的。控制台对每台 VPS 只有一个节点列表，每个节点能做什么、新建和编辑表单有哪些字段，都由 VPS 上报，界面按上报内容生成。每次操作都使用**一次性部署 PAT**（只在内存中传递，任务结束即可在面板吊销）；日常状态通过[专用拉取 PAT](./nezha-export.md#6-日常拉取-pat-的权限)读取。新版面板读文件也要求服务器写权限。远端操作成功但 `router_synced=false` 时，排查日常令牌与缓存后只重试拉取，避免重复执行变更。
 
 VPS 侧脚本是 [`vps/node-manager.sh`](https://github.com/nbsean/HomeNet/blob/main/vps/node-manager.sh)，随 `homenet` 包安装在路由器的 `/usr/share/homenet/vps/`。每次节点管理任务只上传 node-manager.sh。VPS 在暂存目录校验 SHA-256 后安装并执行。
 

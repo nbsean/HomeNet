@@ -52,19 +52,19 @@ func endpointMatches(it *policy.BoundedNode, name, front string, f map[string]st
 		return false
 	}
 	root, err := policy.ParseBoundedYAML(e.b.Bytes(), policy.MaxRuntimePolicyBytes, 0)
-	if err != nil || root == nil || len(root.Items) != 1 {
+	if err != nil || root == nil || len(root.Items()) != 1 {
 		return false
 	}
 	if !cached {
-		return sameEndpoint(it, root.Items[0])
+		return sameEndpoint(it, root.Items()[0])
 	}
 	// A cache may omit defaults. Every option actually present must survive,
 	// including transport headers, paths and certificate-related fields.
-	for i, k := range it.Keys {
-		if k == "tls" && scalar(it.Vals[i]) == "false" {
+	for i, k := range it.Keys() {
+		if k == "tls" && scalar(it.Vals()[i]) == "false" {
 			continue
 		}
-		if !sameEndpoint(it.Vals[i], get(root.Items[0], k)) {
+		if !sameEndpoint(it.Vals()[i], get(root.Items()[0], k)) {
 			return false
 		}
 	}
@@ -201,7 +201,7 @@ func inlineProvider(p *policy.BoundedNode) bool {
 	if scalar(get(p, "type")) != "http" || scalar(get(p, "proxy")) != "DIRECT" || scalar(get(p, "exclude-filter")) != selfExclude {
 		return false
 	}
-	for _, k := range p.Keys {
+	for _, k := range p.Keys() {
 		switch k {
 		case "url", "type", "path", "proxy", "interval", "health-check", "exclude-filter", "header":
 		default:
@@ -210,7 +210,7 @@ func inlineProvider(p *policy.BoundedNode) bool {
 	}
 	if h := get(p, "header"); h != nil {
 		ua, _ := strList(get(h, "User-Agent"))
-		return len(h.Keys) == 1 && len(ua) == 1 && ua[0] == providerUA
+		return len(h.Keys()) == 1 && len(ua) == 1 && ua[0] == providerUA
 	}
 	return true
 }
@@ -270,7 +270,7 @@ func (a *adoptCtx) inlineGraph(d *adDoc, ids, rename map[string]string) bool {
 	p := newPlan(decodeObj(raw))
 	expected := p.build()
 	for i, it := range d.Nodes {
-		rename[scalar(get(get(a.root, "proxies").Items[i], "name"))] = p.nodeName(it.ID)
+		rename[scalar(get(get(a.root, "proxies").Items()[i], "name"))] = p.nodeName(it.ID)
 	}
 	seen := map[string]bool{}
 	for _, name := range a.order {
@@ -356,7 +356,7 @@ func (a *adoptCtx) inlineGraph(d *adDoc, ids, rename map[string]string) bool {
 
 func (p *plan) inlineOptions(g *policy.BoundedNode, match group) bool {
 	url, status := p.groupProbe(match)
-	for _, k := range g.Keys {
+	for _, k := range g.Keys() {
 		switch k {
 		case "name", "type", "use", "proxies", "interval", "timeout", "lazy", "max-failed-times", "tolerance", "filter":
 		case "uselightgbm":

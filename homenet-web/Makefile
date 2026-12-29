@@ -80,6 +80,7 @@ define Package/homenet-web/install
 	$(INSTALL_DATA) ./assets/NOTICE.md $(1)/usr/share/doc/homenet-web/NOTICE.md
 	$(INSTALL_DIR) $(1)/usr/share/homenet/www
 	$(INSTALL_DATA) ./www/index.html $(1)/usr/share/homenet/www/index.html
+	$(INSTALL_DATA) ./www/asset.txt $(1)/usr/share/homenet/www/asset.txt
 	test -s ./www/static.bin
 	$(INSTALL_DATA) ./www/static.bin $(1)/usr/share/homenet/www/static.bin
 	$(call HomeNetWebStrip,css,app.css)

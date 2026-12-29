@@ -39,6 +39,26 @@ func ReadRegularFileInfo(path string, max int) ([]byte, os.FileInfo, error) {
 		return nil, nil, err
 	}
 	defer f.Close()
+	// Size regular inputs once. Verify the end on the same descriptor:
+	// neither truncation nor a prefix of a growing file is evidence.
+	// Small and size-less virtual files keep the bounded streaming path.
+	if n := st.Size(); n >= 512 {
+		if n > int64(max) {
+			return nil, nil, ErrTooLarge
+		}
+		b := make([]byte, int(n))
+		if _, err := io.ReadFull(f, b); err != nil {
+			return nil, nil, err
+		}
+		var extra [1]byte
+		if count, err := f.Read(extra[:]); count != 0 || err != io.EOF {
+			if n == int64(max) {
+				return nil, nil, ErrTooLarge
+			}
+			return nil, nil, io.ErrUnexpectedEOF
+		}
+		return b, st, nil
+	}
 	b, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
 	if err != nil {
 		return nil, nil, err

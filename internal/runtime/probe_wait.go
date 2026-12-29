@@ -66,17 +66,20 @@ func (r *probeRun) readyOnce(explicitCfg string) bool {
 	if e != "" {
 		return false
 	}
-	ep, e := quiet.ResolveEndpoints(r.ctx, id.Cfg)
+	// A new readiness sample must be able to observe a rewritten config.
+	root := r.ctx
+	r.ctx = WithController(root, id)
+	defer func() { r.ctx = root }()
+	r.cfg = id.Cfg
+	ep, e := quiet.resolveEndpoints(r.ctx, r.cfg, false)
 	if e != "" || !quiet.checkEndpoints(r.ctx, id.PID, &ep) {
 		return false
 	}
-	auth := []byte(ep.ControllerHeader())
-	bind := ep.CtrlConnectHost + ":" + strconv.Itoa(ep.CtrlPort)
-	code, _ := r.ctrlGetTimed(auth, "http://"+bind+"/version", "2", "4")
+	code, _ := r.ctrlGetTimed("/version", 2, 4)
 	if code != "200" {
 		return false
 	}
-	code, body := r.ctrlGetTimed(auth, "http://"+bind+"/providers/proxies", "2", "5")
+	code, body := r.ctrlGetTimed("/providers/proxies", 2, 5)
 	if code != "200" {
 		return false
 	}

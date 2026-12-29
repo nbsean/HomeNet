@@ -56,6 +56,7 @@ func (e *Engine) SubUpdate(ctx context.Context, sub string) (int, SubUpdateState
 		st.Reason = "core_not_running"
 		return ExitErr, st
 	}
+	ctx = runtime.WithController(ctx, id)
 	if e.ctlCall(ctx, id.Cfg, "GET", "/version", "") != "200" {
 		e.Warn("[sub-update] 控制器不可达：未更新")
 		st.Reason = "controller_unreachable"

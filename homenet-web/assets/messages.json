@@ -35,8 +35,8 @@
     "hot_reload_reverted": "热重载未通过检查，已恢复上一份配置（未重启）",
     "hot_reload_revert_failed": "热重载恢复失败，请手动检查代理插件（未自动重启）",
     "maintenance_window_required": "此改动需要重启代理插件，请勾选维护窗口确认后再应用",
-    "not_listed": "只读令牌看不到这台服务器",
-    "fs_read_disabled": "只读令牌没有 fs.read 工具",
+    "not_listed": "日常拉取令牌看不到这台服务器",
+    "fs_read_disabled": "未启用 fs.read",
     "fs_read_tool_error": "面板或 agent 拒绝读取文件",
     "fs_read_transport": "连接节点面板失败",
     "fs_read_too_large": "导出文件过大",
@@ -47,6 +47,41 @@
     "pat_scope_multiple_servers": "一次性 PAT 限定了多台服务器，请只勾选这一台",
     "pat_scope_wrong_server": "一次性 PAT 限定的不是这台服务器",
     "tools_missing": "节点面板没有提供需要的工具（fs.write、server.exec；识别还需要 fs.read）"
+  },
+  "ACME_ZH": {
+    "inactive": "服务未运行",
+    "site_pending": "站点待核验",
+    "echo_pending": "回显待核验",
+    "tls_pending": "TLS 握手待核验",
+    "config_pending": "配置待核验",
+    "rolled_back": "已恢复原证书"
+  },
+  "PAT_ZH": {
+    "pat_file_write": "读文件所需的写权限已启用",
+    "pat_scope_excessive": "令牌权限过高",
+    "pat_scope_unknown": "令牌权限未确认",
+    "pat_scope_extra_servers": "令牌可访问白名单外的服务器",
+    "pat_scope_unbounded": "令牌未限制服务器",
+    "vps_not_visible": "部分服务器不可见"
+  },
+  "SYNC_ZH": {
+    "missing_write": "缺少 nezha:server:write",
+    "missing_read": "缺少 nezha:server:read",
+    "missing_inventory": "缺少 nezha:inventory:read",
+    "auth": "鉴权失败",
+    "pull_budget": "拉取超时",
+    "not_listed": "日常拉取令牌看不到这台服务器",
+    "offline": "离线",
+    "tool_disabled": "工具未启用",
+    "agent_disabled": "Agent 禁止文件操作",
+    "file_missing": "文件不存在",
+    "invalid_data": "文件校验失败",
+    "cache_mismatch": "两份列表不同步",
+    "cache_read": "缓存读取失败",
+    "cache_write": "路由器写入缓存失败",
+    "transport": "连接节点面板失败",
+    "tool_error": "面板或 agent 拒绝读取文件",
+    "unknown": "原因未知"
   },
   "FINDING_ZH": {
     "naive_unsupported": "当前内核不支持 Naive 出站，请更换支持该功能的标准核心",

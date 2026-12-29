@@ -127,7 +127,7 @@ The installer takes a release tag. Keep original filenames for `sha256sums`. The
 
 **Optional integrations**
 
-- [Nezha V2](docs/nezha-export.md) sync requires a read-only PAT and a server allowlist. [VPS management](docs/vps-nodes.md) uses a separate one-time deployment PAT and can run remote commands. Check the target OS, ports and recovery plan first.
+- [Nezha V2](docs/nezha-export.md) sync uses a dedicated PAT and a server allowlist. New dashboards require both `nezha:server:read` and `nezha:server:write` for file reads. The PAT grants actual write access. [VPS management](docs/vps-nodes.md) uses a separate one-time deployment PAT and can run remote commands. Check the target OS, ports and recovery plan first.
 - [ACME](docs/acme-renew.md) requires a domain you control and a configured acme.sh or lego client on the VPS. The router does not perform domain validation.
 - [Tailscale exit management](docs/homenet-web.md#dedicated-access) requires system Tailscale and the matching `homenet-access` package. Add `--with-access` to install it. Sign in, advertise the exit, approve it in the admin console, then select it on the client.
 
@@ -186,7 +186,7 @@ homenet tidy                # preview only. Use homenet tidy --apply to save, th
 | **Rule Sets & Geo/Model Updates** | Custom rule sets with add, batch import, disable, and ordering (private URLs stored in vault); weekly hot updates for GeoIP/GeoSite and Smart-core LightGBM models without restart |
 | **Controlled rule updates** | Use **Updates & checks → Rule updates → Local review** to compare service ownership, traffic and DNS. Scheduled checks cannot authorize a switch. [Scope and recovery](docs/homenet-web.md#local-review) |
 | **Isolated Inbound Listeners** | `local` and `public` (encrypted-only) listeners with per-listener `sub-rules` and 3-stage LAN/router isolation; `inbound rotate` & `export` (never exports server private keys) |
-| **Nezha V2 & Unified VPS Node Management** | Read-only PAT limited to 4 closed MCP tools and a server allowlist; a separate one-time PAT for management tasks; unified management for Docker-hosted nodes (one container per node, shared port (default 443) with read-only SNI routing, adopt/edit/restore, rolling core upgrades), host nodes as systemd services (all six protocols, no Docker), and existing third-party node discovery (`homenet vps discover`) — see [docs/vps-nodes.md](docs/vps-nodes.md) |
+| **Nezha V2 & Unified VPS Node Management** | Daily sync limited to four read-only MCP tools and a server allowlist; a separate one-time PAT for management tasks; unified management for Docker-hosted nodes (one container per node, shared port (default 443) with read-only SNI routing, adopt/edit/restore, rolling core upgrades), host nodes as systemd services (all six protocols, no Docker), and existing third-party node discovery (`homenet vps discover`) — see [docs/vps-nodes.md](docs/vps-nodes.md) |
 | **Consoles & Diagnostics** | `homenet-web` (standalone LAN console, ZH/EN), `luci-app-homenet` (LuCI 1/2), optional `homenet-serve` (REST+SSE binary in Release assets); `homenet doctor` diagnostics and Smart/DNS drift detection |
 
 > See [CHANGELOG.md](CHANGELOG.md) for candidate notes.

@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"net/netip"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +32,7 @@ func RouterAddrs(ctx context.Context, run platform.Runner) ([]netip.Prefix, erro
 	return inbound.ParseInterfaceDump(out)
 }
 
-var reCoreVersion = regexp.MustCompile(`\bv([0-9]+)\.([0-9]+)\.([0-9]+)\b`)
+var reCoreVersion = platform.LazyRegexp(`\bv([0-9]+)\.([0-9]+)\.([0-9]+)\b`)
 
 // CoreVersion runs `<core> -v` and returns "vX.Y.Z" ("" when the version
 // cannot be read: the caller treats that as unknown, i.e. too old).

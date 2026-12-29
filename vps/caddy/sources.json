@@ -21,7 +21,7 @@
   "sha256": {
     "caddy-linux-amd64": "fcb050ee60dc4711afec6d9f12706da3a391b241b7ca5b6437f4919cc8bda15e",
     "caddy-linux-arm64": "7066217303dd2b67f940e0ddc658d99fd50fb85048dce0f92b9e9df92f1b713b",
-    "naive-check-linux-amd64": "d326f66eb6323d0ffbdd399eb012be2ae9e1cae76c80789111af92cb12d3cea2",
-    "naive-check-linux-arm64": "445d2a9d7e4588eaace2badf5db9e1a98083ea9acb6570e4866913907088bef0"
+    "naive-check-linux-amd64": "7153ba98e0ed1a766401f4ac404d6519cf55487ab59e4103d1a3c92122b0ce9d",
+    "naive-check-linux-arm64": "98fad8d080474353dcd7665dc9eb36894cc528f354808737dfe0c3c4412b847c"
   }
 }

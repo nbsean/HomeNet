@@ -93,7 +93,9 @@ func Pull(ctx context.Context, s PullSpec) Outcome {
 			}
 			return finish(s, prev, st, "whoami_"+FailClass(err))
 		}
-		st.Warnings = scopeWarnings(w, s.Whitelist)
+		st.Warnings = scopeWarnings(w, s.Whitelist, c.tools["fs.read"])
+	} else {
+		st.Warnings = []Warning{{Code: WarnScopeUnknown}}
 	}
 	online, listErr := c.serverList(ctx)
 	for _, id := range sortedIDs(s.Whitelist) {
@@ -162,21 +164,27 @@ func (c *client) pullOne(ctx context.Context, s PullSpec, prev State, id int, on
 		v.Reason = firstNonEmpty(v.Reason, "fs_read_disabled")
 		return v
 	}
-	var status chan *NodesStatus
+	var status chan statusRead
 	if s.listTarget == id && state == StatusOnline {
 		// The inventory and permission checks are complete. Reserve a separate
 		// JSON-RPC ID and wait for both validated reads before changing the cache.
 		statusClient := *c
 		c.next++
-		status = make(chan *NodesStatus, 1)
+		status = make(chan statusRead, 1)
 		go func() { status <- statusClient.readStatus(ctx, id) }()
 	}
 	raw, reason := readRemote(ctx, c.tool, id, ExportPath, MaxExportBytes)
 	var nodes *NodesStatus
 	if status != nil {
-		nodes = <-status
-		if nodes == nil || ctx.Err() != nil {
-			v.Reason = "node_status_unavailable"
+		sr := <-status
+		nodes = sr.nodes
+		if nodes == nil {
+			// Prefer a definite scope/auth denial on either side to a
+			// generic failure. A missing export still needs a valid status.
+			v.Reason = reason
+			if reason == "" || reason == "fs_read_"+FailNotFound || !accessFailure(reason) && accessFailure(sr.reason) {
+				v.Reason = sr.reason
+			}
 			return v
 		}
 	}
@@ -184,7 +192,12 @@ func (c *client) pullOne(ctx context.Context, s PullSpec, prev State, id int, on
 	// mismatch must never clear or replace a previously verified pair.
 	match := func(digest string) bool {
 		if status == nil {
-			nodes = c.readStatus(ctx, id)
+			sr := c.readStatus(ctx, id)
+			nodes = sr.nodes
+			if accessFailure(sr.reason) {
+				v.Reason = sr.reason
+				return false
+			}
 		}
 		if nodes != nil && nodes.ExportSHA != "" && nodes.ExportSHA != digest {
 			v.Reason = "cache_mismatch"
@@ -240,18 +253,25 @@ func markListed(v VPS, on bool) VPS {
 	return v
 }
 
-// readStatus (v2.3.0) reads and validates the node status file; nil when
-// absent or invalid.
-func (c *client) readStatus(ctx context.Context, id int) *NodesStatus {
+type statusRead struct {
+	nodes  *NodesStatus
+	reason string
+}
+
+func accessFailure(reason string) bool {
+	return strings.HasSuffix(reason, "_auth") || strings.HasSuffix(reason, "_missing_write") || strings.HasSuffix(reason, "_missing_read")
+}
+
+func (c *client) readStatus(ctx context.Context, id int) statusRead {
 	raw, reason := readRemote(ctx, c.tool, id, StatusPath, maxStatusBytes)
 	if reason != "" {
-		return nil
+		return statusRead{reason: "node_status_" + strings.TrimPrefix(reason, "fs_read_")}
 	}
 	st, ok := ParseStatus(raw, id)
 	if !ok {
-		return nil
+		return statusRead{reason: "node_status_invalid_data"}
 	}
-	return &st
+	return statusRead{nodes: &st}
 }
 
 // checkRead is the size and transport integrity check of one fs.read

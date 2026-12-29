@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Nezha V2 节点导出格式（homenet.node-export v1）
 
-本文说明 VPS 侧导出文件的格式，以及路由器侧（`homenet`）如何通过 Nezha V2 MCP **只读**拉取它。日常拉取使用只读令牌，从白名单内的 VPS 读取节点导出和可选的状态文件，不执行远程命令。手动发起的[节点管理任务](./vps-nodes.md)另用部署令牌，权限和操作范围不同。
+本文说明 VPS 侧导出文件的格式，以及路由器侧（`homenet`）如何通过 Nezha V2 MCP **只读**拉取它。日常拉取使用独立的专用令牌，从白名单内的 VPS 读取节点导出和可选的状态文件，不执行远程命令。手动发起的[节点管理任务](./vps-nodes.md)另用部署令牌，权限和操作范围不同。
 
 ## 1. 固定路径与权限
 
@@ -111,22 +111,25 @@ doc["nodes_sha256"] = hashlib.sha256(canon.encode("utf-8")).hexdigest()
 - 拉取**永不**自动导入或发布。导入需要管理员显式执行 `nezha_import`（或 `homenet nezha import --vps <id> [--node <name>…]`）。导入会更新凭据库和意图，仍需手动同步、检查并生效。
 - **重复导入**时，系统按 VPS 编号和节点名生成的 ID 匹配。命中同一条记录会更新凭据和地区，保留已设置的显示名 `label`、连接模式 `mode` 与前置 `via`。改动上游节点名可能生成新 ID，导入前请核对差异。
 
-## 6. 只读 PAT 的最小 scope 建议
+## 6. 日常拉取 PAT 的权限
 
-在 Nezha 面板为路由器创建专用个人访问令牌（PAT）：
+新版 Nezha V2 的 `fileContentScopes()` 要求 `fs.read` 同时具备读、写权限。**令牌具有实际写能力**，泄露后也可能被用于写操作。请使用非管理员账号创建独立的日常拉取 PAT，绝不复用部署令牌。旧面板若能成功读取，保留已有权限即可。HomeNet 不自动提权。
 
 | 建议 | 说明 |
 |---|---|
-| scope 只给 `nezha:server:read` 与 `nezha:inventory:read` | `fs.read`、`server.get` 需要前者，`server.list` 需要后者；`meta.whoami` 不需要 scope |
+| `nezha:inventory:read`、`nezha:server:read` 以及新版所需的 `nezha:server:write` | `server.list` 读清单，`server.get` 读服务器，`fs.read` 读文件，`meta.whoami` 不需要 scope |
 | 限定服务器列表 | 只勾选白名单里的 VPS |
-| 不给任何 `write` / `exec` / `delete` 或通配 scope | 也不要用管理员账号创建 |
+| 不给其他写权限、`exec`、`delete` 或通配 scope | 也不要用管理员账号创建 |
 | 设置过期时间，定期轮换 | 轮换后用 `secret_set` 更新 `pat_ref` 引用的凭据 |
 
 路由器在每次拉取前调用 `meta.whoami` 检查令牌，发现以下情况会**告警但继续只读拉取**（告警以结构化字段 `warnings[{code, vps_id?}]` 出现在 `nezha_status` 与任务结果中）：
 
 | 告警码 | 含义 |
 |---|---|
-| `pat_scope_excessive` | 令牌含 `write` / `exec` / `delete`、任何通配 scope，或令牌属于管理员 |
+| `pat_file_write` | 仅上述三项且启用读文件。仍有写权限，注意保护 |
+| `pat_scope_excessive` | 额外写入、执行、删除、通配、未识别权限或管理员。优先收紧 |
+| `pat_scope_unknown` | 未启用身份检查或未返回权限，无法证明安全 |
+| `pat_scope_extra_servers` | 还可访问白名单以外的服务器 |
 | `pat_scope_unbounded` | 令牌没有限定服务器列表 |
 | `vps_not_visible` | 白名单里的某台 VPS 不在令牌的服务器列表中（带 `vps_id`） |
 

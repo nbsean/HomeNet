@@ -239,9 +239,13 @@ func writeJSON(v map[string]any) int {
 	if err != nil {
 		return 1
 	}
+	writeJSONBytes(b)
+	return 0
+}
+
+func writeJSONBytes(b []byte) {
 	os.Stdout.Write(b)
 	os.Stdout.WriteString("\n")
-	return 0
 }
 
 func nowUTC() string {

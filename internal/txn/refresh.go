@@ -57,6 +57,7 @@ func (e *Engine) DataRefresh(ctx context.Context) (int, DataRefreshState) {
 		st.Reason = "core_not_running"
 		return e.recordRefresh(ExitErr, st)
 	}
+	ctx = runtime.WithController(ctx, id)
 	if e.ctlCall(ctx, id.Cfg, "GET", "/version", "") != "200" {
 		e.Warn("[data-refresh] 控制器不可达：本次不更新，现有数据文件保持不变")
 		st.Reason = "controller_unreachable"

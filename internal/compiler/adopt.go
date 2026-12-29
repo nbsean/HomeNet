@@ -299,7 +299,7 @@ func runningSetNames(data []byte) []string {
 	if len(data) != 0 {
 		root, _ := policy.ParseBoundedYAML(data, policy.MaxRuntimePolicyBytes, 0)
 		if p := get(root, "rule-providers"); p != nil {
-			return p.Keys
+			return p.Keys()
 		}
 	}
 	return nil
@@ -484,7 +484,7 @@ func Adopt(in AdoptInput) Adoption {
 		digestState.Write(digest[:])
 	}
 	if pp := get(root, "proxy-providers"); pp != nil {
-		for _, p := range pp.Keys {
+		for _, p := range pp.Keys() {
 			if data, ok := in.ProviderFiles[p]; ok {
 				digestState.Write([]byte(p))
 				digest := sha256.Sum256(data)
@@ -527,7 +527,7 @@ func (a *adoptCtx) subscriptions() []adAirport {
 	}
 	first := a.firstProvider()
 	names := []string{}
-	for _, n := range pp.Keys {
+	for _, n := range pp.Keys() {
 		if n == first {
 			names = append([]string{n}, names...)
 		} else {
@@ -620,7 +620,7 @@ func (a *adoptCtx) ruleSets() ([]adRuleSet, map[string]string) {
 	var sets []adRuleSet
 	shared := map[adRuleSet]string{}
 	if rp := get(a.root, "rule-providers"); rp != nil && rp.Kind == policy.YMap {
-		for _, name := range rp.Keys {
+		for _, name := range rp.Keys() {
 			p := get(rp, name)
 			url := scalar(get(p, "url"))
 			row := adSet{Name: name, Behavior: scalar(get(p, "behavior")), Format: scalar(get(p, "format")), Type: scalar(get(p, "type")),

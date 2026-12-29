@@ -303,8 +303,7 @@ func (p *ProbeEnv) WarmReload(ctx context.Context, cfg, pid, ticks string) bool 
 	defer cancel()
 	r := probeRun{p: *p, ctx: ctx, cfg: cfg, id: CoreIdentity{Cfg: cfg, PID: pid, Ticks: ticks}}
 	r.p.refreshed = &probeBudget{reload: true}
-	if r.sameCore() && r.endpoints(pid) == "" {
-		r.auth = []byte(r.ep.ControllerHeader())
+	if r.sameCore() && r.endpoints(pid, false) == "" {
 		return r.warmRelay("")
 	}
 	return false

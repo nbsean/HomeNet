@@ -4,7 +4,6 @@ package nezha
 
 import (
 	"context"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/intent"
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // Docker-managed VPS nodes (v2.3.0, task_start_vps_nodes): a DeployRequest
@@ -24,7 +24,7 @@ import (
 //
 // The action and every option come from a closed table (nodeActions); each
 // value is validated here and shell-quoted. After the script, the router
-// pulls the export with the persisted read-only PAT (stage 5, the deploy's
+// pulls the export with the persisted sync PAT (stage 5, the deploy's
 // pull) so the cache matches the VPS; a removed node's router copy is
 // deleted by the caller (surface), never compiled or applied here.
 
@@ -159,7 +159,7 @@ func checkNodeOpt(k, v string) string {
 			return k
 		}
 	case "name", "artifact":
-		if !reNodeName.MatchString(v) {
+		if !reNodeName().MatchString(v) {
 			return k
 		}
 	case "region":
@@ -182,7 +182,7 @@ func checkNodeOpt(k, v string) string {
 			return k
 		}
 	case "path":
-		if !reWSPathNode.MatchString(v) || strings.Contains(v, "//") || strings.Contains(v, "..") || !neutralName(v) {
+		if !reWSPathNode().MatchString(v) || strings.Contains(v, "//") || strings.Contains(v, "..") || !neutralName(v) {
 			return k
 		}
 	case "transport":
@@ -215,7 +215,7 @@ func checkNodeOpt(k, v string) string {
 	return ""
 }
 
-var reWSPathNode = regexp.MustCompile(`^/[A-Za-z0-9._/-]{0,63}$`)
+var reWSPathNode = platform.LazyRegexp(`^/[A-Za-z0-9._/-]{0,63}$`)
 
 // nodesCommand renders the fixed template; options in sorted key order.
 func nodesCommand(r DeployRequest) string {
@@ -262,7 +262,7 @@ func (r NodesResult) Data() map[string]any {
 	return map[string]any{"action": r.Action, "events": ev, "exported": r.Exported, "cloud_firewall_hint": h, "notices": nt}
 }
 
-var reEventTok = regexp.MustCompile(`^[a-z0-9_./:=>-]{1,40}$`)
+var reEventTok = platform.LazyRegexp(`^[a-z0-9_./:=>-]{1,40}$`)
 
 // parseNodesOut keeps only "homenet-nodes:" lines whose every token is a
 // closed-alphabet word (names, numbers, protocols, states); anything else is
@@ -280,7 +280,7 @@ func parseNodesOut(action, out string) NodesResult {
 		}
 		clean := true
 		for _, t := range f {
-			clean = clean && reEventTok.MatchString(t)
+			clean = clean && reEventTok().MatchString(t)
 		}
 		if !clean {
 			continue
@@ -310,7 +310,7 @@ func parseNodesOut(action, out string) NodesResult {
 func (r NodesResult) RemovedNames() []string {
 	var out []string
 	for _, e := range r.Events {
-		if f := strings.Fields(e); len(f) == 2 && f[0] == "removed" && reNodeName.MatchString(f[1]) {
+		if f := strings.Fields(e); len(f) == 2 && f[0] == "removed" && reNodeName().MatchString(f[1]) {
 			out = append(out, f[1])
 		}
 	}
@@ -402,7 +402,7 @@ func (v VPS) upgradeChecks(events []string, now int64) []map[string]string {
 	out := []map[string]string{}
 	for _, event := range events {
 		f := strings.Fields(event)
-		if len(f) < 3 || f[0] != "node" || !reNodeName.MatchString(f[1]) {
+		if len(f) < 3 || f[0] != "node" || !reNodeName().MatchString(f[1]) {
 			continue
 		}
 		want := "outdated"
@@ -450,7 +450,9 @@ func (s DeploySpec) nodesFinish(ctx context.Context, d *deployer) DeployOutcome 
 	}
 	out.Data["router_synced"] = false // v2.3.2: the VPS did it; whether the router has re-read the result
 	var refreshed VPS
-	if s.Pull.Budget > 0 {
+	if s.Pull.Budget <= 0 {
+		out.Data["router_sync_stage"], out.Data["router_sync_reason"] = "pull", "pull_budget"
+	} else {
 		s.Pull.listTarget = s.Req.VPSID
 		p := Pull(ctx, s.Pull)
 		if v, ok := p.State.Find(s.Req.VPSID); ok && v.ExportFresh {
@@ -462,11 +464,59 @@ func (s DeploySpec) nodesFinish(ctx context.Context, d *deployer) DeployOutcome 
 				out.Data["node_check"] = v.nodeCheck(name, time.Now().Unix())
 				out.Data["node_import"] = v.nodeImport(name)
 			}
-			s.logf("stage 5: export pulled and validated (read-only token)")
+			s.logf("stage 5: export pulled and validated (sync token)")
+		} else {
+			out.Data["router_sync_stage"], out.Data["router_sync_reason"] = syncFailure(p.Reason, v)
 		}
 	}
 	if s.Req.NodeAction == "upgrade" {
 		out.Data["upgrade_checks"] = refreshed.upgradeChecks(res.Events, time.Now().Unix())
 	}
 	return out
+}
+
+// Report only closed codes from the current attempt. In particular a failed
+// cache commit can return the *previous* VPS state, whose reason is stale.
+func syncFailure(global string, v VPS) (string, string) {
+	reason, stage := global, "pull"
+	if reason == "" {
+		switch {
+		case v.Status == StatusOffline:
+			return "inventory", "offline"
+		case v.Reject != "":
+			return "export", "invalid_data"
+		}
+		reason = v.Reason
+	}
+	switch reason {
+	case "pull_budget":
+		return "pull", reason
+	case "cache_read", "cache_write", "cache_mismatch":
+		return "cache", reason
+	case "not_listed":
+		return "inventory", reason
+	}
+	switch {
+	case strings.HasPrefix(reason, "server_list_"):
+		stage, reason = "inventory", strings.TrimPrefix(reason, "server_list_")
+	case strings.HasPrefix(reason, "fs_read_"):
+		stage, reason = "export", strings.TrimPrefix(reason, "fs_read_")
+	case strings.HasPrefix(reason, "node_status_"):
+		stage, reason = "status", strings.TrimPrefix(reason, "node_status_")
+	default:
+		reason = strings.TrimPrefix(reason, "whoami_")
+	}
+	switch reason {
+	case FailNotFound:
+		return stage, "file_missing"
+	case "disabled":
+		return stage, "tool_disabled"
+	case FailParse, RejectTooLarge, RejectTransport, "invalid_data":
+		return stage, "invalid_data"
+	case FailHTTP, FailTransport, FailStream:
+		return stage, "transport"
+	case FailAuth, FailTool, "missing_write", "missing_read", "missing_inventory", "agent_disabled":
+		return stage, reason
+	}
+	return stage, "unknown"
 }

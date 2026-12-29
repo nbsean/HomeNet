@@ -6,7 +6,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -18,7 +17,7 @@ import (
 
 // The compiler emits quoted relative paths. Unrecognized providers or
 // missing inputs are never eligible for reuse.
-var providerPath = regexp.MustCompile(`(?m)^ +path: "\./((?:proxy|rule)_provider/[^/"]+)"$`)
+var providerPath = platform.LazyRegexp(`(?m)^ +path: "\./((?:proxy|rule)_provider/[^/"]+)"$`)
 
 type precheckProof struct {
 	key    string
@@ -103,7 +102,7 @@ func (e *Engine) inputKey(ctx context.Context, raw []byte, proof *precheckProof)
 	if why := add(e.Env.CoreBin, "core", ""); why != "" {
 		return why
 	}
-	paths := providerPath.FindAllSubmatch(raw, -1)
+	paths := providerPath().FindAllSubmatch(raw, -1)
 	if len(paths) == 0 || len(paths) != bytes.Count(raw, []byte("path: \"./")) {
 		return "provider_path"
 	}

@@ -20,6 +20,11 @@ import (
 const envelopeVersion = 1
 
 func envelopeOf(body map[string]any) map[string]any {
+	// Successful replies (including task_status) have a fixed envelope.
+	// Never marshal the dynamic result again to recover one bool.
+	if ok, _ := body["ok"].(bool); ok {
+		return map[string]any{"v": envelopeVersion, "ok": true, "code": "ok"}
+	}
 	b, err := json.Marshal(body)
 	if err != nil {
 		return nil

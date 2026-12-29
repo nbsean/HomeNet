@@ -234,7 +234,7 @@
       const m=/^node ([a-z0-9_]{1,24}) skipped_(stopped|unknown|cleanup_failed)$/.exec(e);
       if(m)notes.push({text:m[1]+' · '+({stopped:'已跳过 · 已停机',unknown:'已跳过 · 状态未确认',cleanup_failed:'已跳过 · 待清理'})[m[2]],warn:true});
     }
-    notes.push({text:(d.router_synced?'路由器已同步':'未同步')+' · 公网连通性待实测',warn:!d.router_synced});
+    notes.push({text:(d.router_synced === true ? '路由器已同步 · ' : '')+'公网连通性待实测'});
     return notes;
   }
   /* a failed task carries no result: the VPS lines are in the task log. The last line
@@ -263,7 +263,7 @@
     const gone = Object.keys(rm).filter(k => rm[k] === 'removed');
     const cdn = (d.notices || []).filter(x => /^reality_target_cdn /.test(x)).map(x => x.split(' ')[2]);
     const cdnHint = cdn.length ? '；伪装目标由 CDN 提供（' + cdn.join('、') + '），服务器可能被人借去中转该 CDN 的其他网站，建议换一个不走 CDN 的网站' : '';
-    const sync = d.router_synced === false ? '；服务器已完成，路由器还没拉取到最新结果，请稍后点「立即拉取状态」' : '';
+    const sync = snap.state === 'ok' && d.router_synced !== true ? '；'+H.syncState(d)+'。请点「立即拉取状态」，不要重复部署' : '';
     toast(snap.state === 'ok' ? title + '完成' + sync + hint + cdnHint + (gone.length ? '；路由器上的 ' + gone.join('、') + ' 已删除，请查看改动并应用' : '') +
       (kept.length ? '；' + kept.join('、') + ' 仍在落地池中，已保留' : '') + upSum(d)
       : title + '未成功' + upFail(snap));

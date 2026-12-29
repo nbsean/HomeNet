@@ -1,7 +1,6 @@
 package nezha
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"maps"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nbsean/HomeNet/internal/intent"
 	"github.com/nbsean/HomeNet/internal/platform"
 	"github.com/nbsean/HomeNet/internal/redact"
 	"github.com/nbsean/HomeNet/internal/vault"
@@ -31,7 +31,7 @@ import (
 //     compile-time command template (one per mode, see renderCommand); every
 //     argument is a whitelisted request field, shell-quoted.
 //  4. (VPS side) the script writes ExportPath.
-//  5. the deploy PAT is cleared; the persisted read-only PAT pulls the
+//  5. the deploy PAT is cleared; the persisted sync PAT pulls the
 //     export back through Pull (schema + sha256 checked LKG cache). With
 //     auto_import the caller's import (nezha_import write order) runs.
 //     Nothing ever syncs or applies.
@@ -637,8 +637,7 @@ func parseResult(r platform.RPCReply, id int) (json.RawMessage, error) {
 		} `json:"error"`
 		Result json.RawMessage `json:"result"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(r.Body))
-	if err := dec.Decode(&rep); err != nil || dec.More() || rep.JSONRPC != "2.0" || string(rep.ID) != strconv.Itoa(id) {
+	if err := json.Unmarshal(r.Body, &rep); err != nil || rep.JSONRPC != "2.0" || string(rep.ID) != strconv.Itoa(id) {
 		return nil, fail(FailParse)
 	}
 	switch {
@@ -653,26 +652,66 @@ func parseResult(r platform.RPCReply, id int) (json.RawMessage, error) {
 }
 
 // toolResult extracts structuredContent of a tools/call result.
-func toolResult(raw json.RawMessage) (json.RawMessage, error) {
+func toolResult(raw json.RawMessage, tool string) (json.RawMessage, error) {
 	var res struct {
 		IsError    bool            `json:"isError"`
 		Structured json.RawMessage `json:"structuredContent"`
-		Content    []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
 	}
 	switch {
 	case json.Unmarshal(raw, &res) != nil:
 		return nil, fail(FailParse)
-	case res.IsError && len(res.Content) == 1 && res.Content[0].Type == "text" && res.Content[0].Text == agentNotFound:
-		return nil, fail(FailNotFound)
 	case res.IsError:
+		// These are exact dashboard/agent messages, never return their text.
+		// A missing file is destructive for the LKG and must not be inferred
+		// from a generic error, ambiguous payload, or missing scope.
+		if msg := toolErrorText(raw); msg != "" {
+			if tool == "fs.read" {
+				switch msg {
+				case agentNotFound:
+					return nil, fail(FailNotFound)
+				case "missing required scope: " + scopeWrite:
+					return nil, fail("missing_write")
+				case "missing required scope: " + scopeRead:
+					return nil, fail("missing_read")
+				case "agent disabled file operations":
+					return nil, fail("agent_disabled")
+				}
+			}
+			if tool == "server.list" && msg == "missing required scope: "+scopeInventory {
+				return nil, fail("missing_inventory")
+			}
+		}
 		return nil, fail(FailTool)
 	case len(res.Structured) == 0 || res.Structured[0] != '{':
 		return nil, fail(FailParse)
 	}
 	return res.Structured, nil
+}
+
+// Decode only small errors strictly. Duplicate keys, case aliases and
+// extra fields must not turn an ambiguous denial into a cache withdrawal.
+func toolErrorText(raw []byte) string {
+	if len(raw) > 1024 {
+		return ""
+	}
+	val, err := intent.DecodeJSON(raw)
+	m, _ := val.(map[string]any)
+	if err != nil || m["isError"] != true || m["structuredContent"] != nil {
+		return ""
+	}
+	if _, ok := m["structuredContent"]; len(m) != 2 && !(ok && len(m) == 3) {
+		return ""
+	}
+	fields, _ := m["content"].([]any)
+	if len(fields) != 1 {
+		return ""
+	}
+	item, _ := fields[0].(map[string]any)
+	if len(item) != 2 || item["type"] != "text" {
+		return ""
+	}
+	msg, _ := item["text"].(string)
+	return msg
 }
 
 func (s DeploySpec) logf(line string) {

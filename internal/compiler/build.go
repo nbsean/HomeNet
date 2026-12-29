@@ -563,7 +563,8 @@ func appendMember(m *[]string, name string) { *m = append(*m, name) }
 // list (already resolved from the vault, "" when none). quicReject is
 // always first.
 func (p *plan) rules(doc map[string]any, personal string) []taggedRule {
-	out := []taggedRule{{segCustom, quicReject}, {segCustom, innerDownload}}
+	out := make([]taggedRule, 0, len(listField(doc, "custom_rules"))+32)
+	out = append(out, taggedRule{segCustom, quicReject}, taggedRule{segCustom, innerDownload})
 	add := func(seg uint8, s string) { out = append(out, taggedRule{seg, s}) }
 	var late []string // v2.1.0: custom rules placed after C3-C6 (C8 slot)
 	for _, r := range listField(doc, "custom_rules") {

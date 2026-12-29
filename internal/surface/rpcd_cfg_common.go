@@ -275,6 +275,19 @@ func emitCfg(method string, body map[string]any) int {
 	if _, has := body["ok"]; !has {
 		body["ok"] = true
 	}
+	// Existing receipts carry their own envelope. Validate those in full
+	// before the transport recomputes it, just as for exempt methods.
+	if _, supplied := body["envelope"]; !supplied && exemptPaths[method] == "" {
+		delete(body, exemptSecretsKey)
+		_, invalid := body[""]
+		addEnvelope(body)
+		if b, _, ok := guardedJSON(body); !invalid && ok {
+			writeJSONBytes(b)
+			return 0
+		}
+		writeJSON(map[string]any{"ok": false, "code": codeInternal, "method": method})
+		return 0
+	}
 	out, ok := guardMethod(method, body)
 	if !ok {
 		out = map[string]any{"ok": false, "code": codeInternal, "method": method}
@@ -333,16 +346,23 @@ func guardMethod(method string, body map[string]any) (map[string]any, bool) {
 // (keys included) to be unchanged by the redactor: anything credential-like
 // fails the whole response closed.
 func guardOutput(body map[string]any) (map[string]any, bool) {
+	_, m, ok := guardedJSON(body)
+	return m, ok
+}
+
+// Only the exact bytes that passed strict decoding and redaction can leave
+// this guard. Never re-run a custom marshaler after validation.
+func guardedJSON(body map[string]any) ([]byte, map[string]any, bool) {
 	b, err := json.Marshal(body)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	v, err := intent.DecodeJSON(b)
 	m, isObj := v.(map[string]any)
 	if err != nil || !isObj || !redactIdentity(withoutPublicSets(m)) {
-		return nil, false
+		return nil, nil, false
 	}
-	return m, true
+	return b, m, true
 }
 
 // withoutPublicSets (v2.1.0) is a shallow view of body whose intent.rule_sets

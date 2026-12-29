@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -42,7 +43,9 @@ type target struct {
 
 var (
 	failed      = errors.New("verification failed")
-	siteFailure = errors.New("TLS or site failed")
+	siteFailure = errors.New("site failed")
+	oldChain    = errors.New("previous chain still served")
+	tlsFailure  = errors.New("unverified TLS chain or transport")
 	tcpFailure  = errors.New("TCP echo failed")
 	udpFailure  = errors.New("UDP echo failed")
 )
@@ -56,6 +59,10 @@ func main() {
 		os.Exit(3)
 	case udpFailure:
 		os.Exit(4)
+	case oldChain:
+		os.Exit(5)
+	case tlsFailure:
+		os.Exit(6)
 	default:
 		os.Exit(1)
 	}
@@ -81,28 +88,49 @@ func check() error {
 	if err != nil {
 		return failed
 	}
+	// Only the renewal worker can opt in to comparison with the public
+	// certificate from the previous generation. Never accept it as success.
+	var previous []byte
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || (os.Args[1] != "prev" && os.Args[1] != "replaced") {
+			return failed
+		}
+		previous, _ = os.ReadFile("/etc/homenet-xray/tls/." + n.SNI + ".crt." + os.Args[1])
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 26*time.Second)
 	defer cancel()
-	if err := n.site(ctx, cert, t.SiteHash); err != nil {
-		return siteFailure
+	if err := n.site(ctx, cert, previous, t.SiteHash); err != nil {
+		return err
 	}
 	return n.traffic(ctx, net.JoinHostPort(t.Address, strconv.Itoa(t.Port)))
 }
 
-func (n node) site(ctx context.Context, cert []byte, siteHash string) error {
+func matches(cs tls.ConnectionState, rest []byte) bool {
+	if len(cs.PeerCertificates) == 0 || cs.DidResume {
+		return false
+	}
+	for _, peer := range cs.PeerCertificates {
+		block, tail := pem.Decode(rest)
+		if block == nil || block.Type != "CERTIFICATE" || !bytes.Equal(peer.Raw, block.Bytes) {
+			return false
+		}
+		rest = tail
+	}
+	return len(bytes.TrimSpace(rest)) == 0
+}
+
+func (n node) site(ctx context.Context, cert, previous []byte, siteHash string) error {
 	// Normal system trust verification (including hostname) is mandatory.
 	// Also require the actual served chain to match this generation exactly.
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: n.SNI, VerifyConnection: func(cs tls.ConnectionState) error {
-		rest := cert
-		for _, peer := range cs.PeerCertificates {
-			var block *pem.Block
-			block, rest = pem.Decode(rest)
-			if block == nil || block.Type != "CERTIFICATE" || !bytes.Equal(peer.Raw, block.Bytes) {
-				return failed
+	// QUIC may wrap TLS callback errors in transport errors.
+	var stale atomic.Bool
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: n.SNI, SessionTicketsDisabled: true, VerifyConnection: func(cs tls.ConnectionState) error {
+		if !matches(cs, cert) {
+			if matches(cs, previous) {
+				stale.Store(true)
+				return oldChain
 			}
-		}
-		if len(bytes.TrimSpace(rest)) != 0 {
-			return failed
+			return tlsFailure
 		}
 		return nil
 	}}
@@ -123,7 +151,7 @@ func (n node) site(ctx context.Context, cert []byte, siteHash string) error {
 	for _, bad := range []bool{false, true} {
 		req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("https://127.0.0.1:%d/", n.Port), nil)
 		if err != nil {
-			return failed
+			return tlsFailure
 		}
 		req.Host = n.SNI
 		if bad {
@@ -131,29 +159,35 @@ func (n node) site(ctx context.Context, cert []byte, siteHash string) error {
 		}
 		r, err := tr.RoundTrip(req)
 		if err != nil {
-			return failed
+			if stale.Load() {
+				return oldChain
+			}
+			return tlsFailure
 		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		r.Body.Close()
-		if err != nil || r.ProtoMajor != major || len(body) >= 1<<20 {
-			return failed
+		if r.ProtoMajor != major {
+			return tlsFailure
+		}
+		if err != nil || len(body) >= 1<<20 {
+			return siteFailure
 		}
 		if n.Backend == "sing-box" {
 			if r.StatusCode != 400 {
-				return failed
+				return siteFailure
 			}
 			continue
 		}
 		if r.StatusCode != 200 {
-			return failed
+			return siteFailure
 		}
 		if n.Site == "local" {
 			sum := sha256.Sum256(body)
 			if hex.EncodeToString(sum[:]) != siteHash {
-				return failed
+				return siteFailure
 			}
 		} else if string(body) != "Welcome\n" {
-			return failed
+			return siteFailure
 		}
 	}
 	return nil

@@ -6,11 +6,10 @@ import (
 
 	"github.com/nbsean/HomeNet/internal/platform"
 	"github.com/nbsean/HomeNet/internal/policy"
-	"regexp"
 )
 
 // reHTML spots an HTML error page served instead of a subscription.
-var reHTML = regexp.MustCompile(`(?i)<!doctype[[:space:]]+html|<html`)
+var reHTML = platform.LazyRegexp(`(?i)<!doctype[[:space:]]+html|<html`)
 
 // Adoption seed validation (adopt.go). LKG also supports base64 and uses
 // the running core's node counts instead. A seed must be regular, not an HTML
@@ -42,7 +41,7 @@ func seedNodes(b []byte) (int, string) {
 	if len(head) > 4096 {
 		head = head[:4096]
 	}
-	if reHTML.MatchString(head) {
+	if reHTML().MatchString(head) {
 		return 0, "cache_html"
 	}
 	root, err := policy.ParseBoundedYAML(b, maxSeedBytes, policy.MaxYAMLAliases)
@@ -50,21 +49,21 @@ func seedNodes(b []byte) (int, string) {
 		return 0, "cache_unparsable"
 	}
 	var px *policy.BoundedNode
-	for i, k := range root.Keys {
+	for i, k := range root.Keys() {
 		if k == "proxies" {
-			px = root.Vals[i]
+			px = root.Vals()[i]
 		}
 	}
 	if px == nil || px.Kind != policy.YSeq {
 		return 0, "cache_no_proxies"
 	}
 	n := 0
-	for _, it := range px.Items {
+	for _, it := range px.Items() {
 		if it.Kind != policy.YMap {
 			continue
 		}
-		for i, k := range it.Keys {
-			if k == "name" && it.Vals[i].Kind == policy.YScalar && strings.TrimSpace(it.Vals[i].Value) != "" {
+		for i, k := range it.Keys() {
+			if k == "name" && it.Vals()[i].Kind == policy.YScalar && strings.TrimSpace(it.Vals()[i].Value) != "" {
 				n++
 				break
 			}

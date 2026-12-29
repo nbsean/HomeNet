@@ -188,7 +188,7 @@ func TestPullExcessiveScopeWarnsAndContinues(t *testing.T) {
 		{map[string]any{"is_admin": false, "scopes": []string{"nezha:server:write"}, "server_ids": []int{7}}, []string{WarnScopeExcessive}},
 		{map[string]any{"is_admin": true, "scopes": []string{"nezha:server:read"}, "server_ids": []int{7}}, []string{WarnScopeExcessive}},
 		{map[string]any{"is_admin": false, "scopes": []string{"nezha:server:read"}}, []string{WarnScopeUnbounded}},
-		{map[string]any{"is_admin": false, "scopes": []string{"nezha:server:read"}, "server_ids": []int{8}}, []string{WarnNotVisible}},
+		{map[string]any{"is_admin": false, "scopes": []string{"nezha:server:read"}, "server_ids": []int{8}}, []string{WarnNotVisible, WarnExtraServers}},
 	}
 	for i, c := range cases {
 		p := goodPanel(t)

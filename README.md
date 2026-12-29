@@ -127,7 +127,7 @@ sh install-openwrt.sh --version v1.0.0-rc.4 --offline /mnt/new "$NEW_SUM" --dry-
 
 **按需启用的进阶功能**
 
-- [哪吒 V2](docs/nezha-export.md) 日常同步需要只读 PAT 和服务器白名单。[VPS 管理](docs/vps-nodes.md)另需一次性部署 PAT，可在授权服务器上执行命令。请先检查系统依赖、端口占用和恢复方案。
+- [哪吒 V2](docs/nezha-export.md) 日常拉取使用专用 PAT 和服务器白名单。新版面板读取文件同时要求 `nezha:server:read` 和 `nezha:server:write`，令牌具有实际写权限。[VPS 管理](docs/vps-nodes.md)另需一次性部署 PAT，可在授权服务器上执行命令。请先检查系统依赖、端口占用和恢复方案。
 - [ACME](docs/acme-renew.md) 需自有域名，并在 VPS 上预装和配置 acme.sh 或 lego。路由器不代办域名验证。
 - [Tailscale 出口](docs/homenet-web.md#dedicated-access)需预装系统 Tailscale 并加 `--with-access` 安装同版 `homenet-access`。登录后须另行发布、后台批准并由客户端选用。
 
@@ -184,7 +184,7 @@ homenet tidy                # 仅预览。确认后用 homenet tidy --apply 写�
 | **规则集与地理数据更新** | 「自定义规则集」支持添加、批量导入、停用与排序（私密链接入凭据库）；每周自动热更新 GeoIP / GeoSite 及 Smart 内核 LightGBM 模型，失败保留旧文件不循环重试 |
 | **受控规则更新** | 在「更新与体检 → 规则更新 → 本机复核」查看候选对业务、流量和 DNS 的影响。周期查新不授予切换许可。[核对范围与恢复](docs/homenet-web.md#local-review) |
 | **外部回连与三段隔离** | `local` / `public`（强制加密）监听器各自独立 `sub-rules`，三段隔离私网与路由器地址；支持 `inbound rotate` / `export`（不含服务端私钥） |
-| **Nezha V2 与 VPS 统一节点管理** | 只读 PAT 限定 4 个封闭 MCP 工具与服务器白名单；部署任务使用单独的一次性 PAT，支持 Docker 托管（每节点独立容器、共享端口（默认 443）只读 SNI 分流、接管/编辑/还原、内核滚动升级）、宿主机方式（systemd 服务，六种协议，不需要 Docker）及已有第三方节点识别（`homenet vps discover`），详见 [docs/vps-nodes.md](docs/vps-nodes.md) |
+| **Nezha V2 与 VPS 统一节点管理** | 日常拉取限定 4 个只读 MCP 工具与服务器白名单；部署任务使用单独的一次性 PAT，支持 Docker 托管（每节点独立容器、共享端口（默认 443）只读 SNI 分流、接管/编辑/还原、内核滚动升级）、宿主机方式（systemd 服务，六种协议，不需要 Docker）及已有第三方节点识别（`homenet vps discover`），详见 [docs/vps-nodes.md](docs/vps-nodes.md) |
 | **多入口控制台与体检** | `homenet-web`（独立 LAN 控制台，中英双语）、`luci-app-homenet`（LuCI 1/2 双外壳）、`homenet-serve`（可选独立 REST+SSE 服务，随 Release 附件发布）；`homenet doctor` 只读体检与 Smart 改写 / DNS 跟随漂移检测 |
 
 > 本版更新请查阅 [CHANGELOG.md](CHANGELOG.md)。

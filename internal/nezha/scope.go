@@ -1,10 +1,11 @@
 package nezha
 
-import "strings"
-
 // Warning codes (structured, never carry token content).
 const (
-	WarnScopeExcessive = "pat_scope_excessive" // write/exec/delete scope, a wildcard or an admin user
+	WarnScopeExcessive = "pat_scope_excessive"
+	WarnFileWrite      = "pat_file_write" // fs.read now needs real server write authority
+	WarnScopeUnknown   = "pat_scope_unknown"
+	WarnExtraServers   = "pat_scope_extra_servers"
 	WarnScopeUnbounded = "pat_scope_unbounded" // the token is not limited to a server list
 	WarnNotVisible     = "vps_not_visible"     // a whitelisted VPS is outside the token's server list
 )
@@ -22,26 +23,33 @@ type whoami struct {
 	ServerIDs []int    `json:"server_ids"`
 }
 
-// excessiveScope reports a scope beyond read: any write/exec/delete verb,
-// any wildcard ("nezha:*", "nezha:<resource>:*", "nezha:admin:*"), or an
-// unknown shape (treated as excessive, fail-safe for a warning).
-func excessiveScope(s string) bool {
-	p := strings.Split(strings.TrimSpace(s), ":")
-	if len(p) != 3 || p[0] != "nezha" {
-		return true
-	}
-	return p[2] != "read" || p[1] == "admin"
-}
+const scopeInventory = "nezha:inventory:read"
 
 // scopeWarnings is the R4 check: warn only, the pull continues read-only.
-func scopeWarnings(w whoami, whitelist []int) []Warning {
+func scopeWarnings(w whoami, whitelist []int, files bool) []Warning {
 	var out []Warning
 	excessive := w.IsAdmin
+	var read, write, inventory bool
 	for _, s := range w.Scopes {
-		excessive = excessive || excessiveScope(s)
+		switch s {
+		case scopeRead:
+			read = true
+		case scopeWrite:
+			write = true
+		case scopeInventory:
+			inventory = true
+		default:
+			// Never downgrade wildcards, other resources or unfamiliar forms.
+			excessive = true
+		}
 	}
-	if excessive {
+	switch {
+	case excessive || write && !(files && inventory && read):
 		out = append(out, Warning{Code: WarnScopeExcessive})
+	case write:
+		out = append(out, Warning{Code: WarnFileWrite})
+	case len(w.Scopes) == 0:
+		out = append(out, Warning{Code: WarnScopeUnknown})
 	}
 	if len(w.ServerIDs) == 0 {
 		return append(out, Warning{Code: WarnScopeUnbounded})
@@ -49,6 +57,12 @@ func scopeWarnings(w whoami, whitelist []int) []Warning {
 	for _, id := range whitelist {
 		if !hasInt(w.ServerIDs, id) {
 			out = append(out, Warning{Code: WarnNotVisible, VPSID: id})
+		}
+	}
+	for _, id := range w.ServerIDs {
+		if !hasInt(whitelist, id) {
+			out = append(out, Warning{Code: WarnExtraServers})
+			break
 		}
 	}
 	return out

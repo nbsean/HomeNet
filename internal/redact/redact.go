@@ -42,39 +42,81 @@ var prepareRules = sync.OnceFunc(func() {
 	reBearSp = regexp.MustCompile(`(?i)bearer\s`)
 })
 
+// Every rule requires an ASCII delimiter. Case folding cannot supply
+// punctuation, and Go's \s only includes space, tab, CR, LF and FF.
+func possibleMarker(s string) bool {
+	if !strings.ContainsAny(s, ":=_ \t\n\f\r") {
+		return strings.Contains(s, "-----") || len(s) >= 36 && strings.Contains(s, "-")
+	}
+	// Short ISO timestamps cannot contain a UUID. Every other rule
+	// requires letters outside this alphabet, including BEGIN and PSK.
+	if len(s) < 36 && strings.Contains(s, ":") {
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if (c < '0' || c > '9') && !strings.ContainsRune("TZ:+-.", rune(c)) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
 // Sensitive reports whether s carries anything that must never be stored in
 // a plain configuration document: a URL or proxy URI (R2/R3), a UUID (R6),
 // a panel token prefix, a PEM block or a bearer credential.
 func Sensitive(s string) bool {
+	if !possibleMarker(s) {
+		return false
+	}
 	prepareRules()
-	return reScheme.MatchString(s) || reR2.MatchString(s) || reR3.MatchString(s) ||
-		reUUID.MatchString(s) || reNZPAny.MatchString(s) || reBegin.MatchString(s) || reBearSp.MatchString(s)
+	return strings.Contains(s, "://") && (reScheme.MatchString(s) || reR2.MatchString(s) || reR3.MatchString(s)) ||
+		len(s) >= 36 && strings.Contains(s, "-") && reUUID.MatchString(s) ||
+		strings.Contains(s, "_") && reNZPAny.MatchString(s) ||
+		strings.Contains(s, "-----") && reBegin.MatchString(s) ||
+		strings.ContainsAny(s, " \t\n\f\r") && reBearSp.MatchString(s)
 }
 
 // Redact applies R1–R6 in order to a single field value. The rules are applied
 // case-insensitively as required by §2.4.
 func Redact(s string) string {
-	if s == "" {
+	if !possibleMarker(s) {
 		return s
 	}
 	prepareRules()
 	// R1: a private key block redacts the whole value.
-	if rePrivateKey.MatchString(s) || reBegin.MatchString(s) {
+	if strings.Contains(s, " ") && rePrivateKey.MatchString(s) || strings.Contains(s, "-----") && reBegin.MatchString(s) {
 		return Redacted
 	}
 	// R2 / R3: URL and proxy-scheme URIs.
-	s = reR2.ReplaceAllString(s, Redacted)
-	s = reR3.ReplaceAllString(s, Redacted)
+	if strings.Contains(s, "://") {
+		s = reR2.ReplaceAllString(s, Redacted)
+	}
+	if strings.Contains(s, "://") {
+		s = reR3.ReplaceAllString(s, Redacted)
+	}
 	// R4: secret-like field assignments keep the field, redact the value.
-	s = reR4.ReplaceAllString(s, "${1}"+Redacted)
+	if strings.ContainsAny(s, ":=") && reR4.MatchString(s) {
+		s = reR4.ReplaceAllString(s, "${1}"+Redacted)
+	}
 	// R5: GitHub / fine-grained PAT tokens and Authorization headers.
-	s = reR5gh.ReplaceAllString(s, Redacted)
-	s = reR5pat.ReplaceAllString(s, Redacted)
-	s = reR5auth.ReplaceAllString(s, Redacted)
-	s = reNZP.ReplaceAllString(s, Redacted)
-	s = reBearer.ReplaceAllString(s, Redacted)
+	if len(s) >= 24 && strings.Contains(s, "_") && reR5gh.MatchString(s) {
+		s = reR5gh.ReplaceAllString(s, Redacted)
+	}
+	if len(s) >= 31 && strings.Contains(s, "_") && reR5pat.MatchString(s) {
+		s = reR5pat.ReplaceAllString(s, Redacted)
+	}
+	if strings.Contains(s, ":") && reR5auth.MatchString(s) {
+		s = reR5auth.ReplaceAllString(s, Redacted)
+	}
+	if strings.Contains(s, "nzp_") {
+		s = reNZP.ReplaceAllString(s, Redacted)
+	}
+	if strings.ContainsAny(s, " \t\n\f\r") && reBearer.MatchString(s) {
+		s = reBearer.ReplaceAllString(s, Redacted)
+	}
 	// R6: any surviving UUID redacts the whole value.
-	if reUUID.MatchString(s) {
+	if len(s) >= 36 && strings.Contains(s, "-") && reUUID.MatchString(s) {
 		return Redacted
 	}
 	return s

@@ -14,7 +14,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"regexp"
 	"time"
 	"unicode/utf8"
 
@@ -109,10 +108,8 @@ func Deadline(action string) (time.Duration, bool) {
 	return d, ok
 }
 
-var reTaskID = regexp.MustCompile(`^t-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
-
 // ValidID reports whether id matches ^t-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$.
-func ValidID(id string) bool { return reTaskID.MatchString(id) }
+func ValidID(id string) bool { return platform.ValidStampedID(id, "t-") }
 
 func newID(now time.Time) (string, error) {
 	var b [4]byte
@@ -173,6 +170,10 @@ func cleanAny(v any) any {
 		}
 	case map[string]any:
 		for k := range x {
+			if field(k) != k {
+				delete(x, k)
+				continue
+			}
 			x[k] = cleanAny(x[k])
 		}
 	}

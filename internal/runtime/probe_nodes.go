@@ -142,22 +142,22 @@ func (r *probeRun) pickNodes() (string, string, bool) {
 	if err != nil || root == nil || root.Kind != policy.YMap {
 		return "", "", false
 	}
-	for i, k := range root.Keys {
+	for i, k := range root.Keys() {
 		if k == "proxy-providers" {
-			empty = root.Vals[i].Kind == policy.YMap && len(root.Vals[i].Keys) == 0
+			empty = root.Vals()[i].Kind == policy.YMap && len(root.Vals()[i].Keys()) == 0
 		}
-		if k != "proxies" || root.Vals[i].Kind != policy.YSeq {
+		if k != "proxies" || root.Vals()[i].Kind != policy.YSeq {
 			continue
 		}
-		for _, it := range root.Vals[i].Items {
+		for _, it := range root.Vals()[i].Items() {
 			if it.Kind != policy.YMap {
 				continue
 			}
-			for j, kk := range it.Keys {
-				if kk != "name" || it.Vals[j].Kind != policy.YScalar {
+			for j, kk := range it.Keys() {
+				if kk != "name" || it.Vals()[j].Kind != policy.YScalar {
 					continue
 				}
-				n := strings.TrimSpace(it.Vals[j].Value)
+				n := strings.TrimSpace(it.Vals()[j].Value)
 				switch {
 				case direct == "" && strings.Contains(n, "-Self-Direct-"):
 					direct = n

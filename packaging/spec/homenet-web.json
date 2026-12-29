@@ -24,6 +24,7 @@
     "0644 usr/share/rpcd/acl.d/homenet-web.json homenet-web/root/usr/share/rpcd/acl.d/homenet-web.json",
     "0644 usr/share/doc/homenet-web/NOTICE.md homenet-web/assets/NOTICE.md",
     "0644 usr/share/homenet/www/index.html homenet-web/www/index.html",
+    "0644 usr/share/homenet/www/asset.txt homenet-web/www/asset.txt",
     "0644 usr/share/homenet/www/app.css homenet-web/www/app.css",
     "0644 usr/share/homenet/www/app.js homenet-web/www/app.js",
     "0644 usr/share/homenet/www/page-overview.js homenet-web/www/page-overview.js",

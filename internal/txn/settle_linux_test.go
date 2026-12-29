@@ -58,7 +58,7 @@ echo '{"openclash":{"instances":{"openclash":{"running":`+s.running+`,"pid":4242
 `)
 	writeExec(s.t, filepath.Join(s.bin, "curl"), `#!/bin/sh
 h=$(cat)
-case "$h" in *"Authorization: Bearer SynthCtrlSecret123456"*) printf '{"version":"x"}\n%s' '`+s.httpCode+`';; *) printf '\n%s' '`+s.bareCode+`';; esac
+case "$h" in *"Authorization: Bearer SynthCtrlSecret123456"*) printf '{"version":"x"}\n%s:15\036' '`+s.httpCode+`';; *) printf '{}\n%s:2\036' '`+s.bareCode+`';; esac
 `)
 }
 

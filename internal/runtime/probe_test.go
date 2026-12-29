@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,11 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args []string, stdin 
 	base := filepath.Base(name)
 	if h, ok := f.h[base]; ok {
 		out, code := h(args, string(stdin))
+		if base == "curl" && strings.Contains(strings.Join(args, " "), "%{size_download}") {
+			if i := strings.LastIndexByte(out, '\n'); i >= 0 {
+				out += ":" + strconv.Itoa(i) + "\x1e"
+			}
+		}
 		return []byte(out), nil, code, nil
 	}
 	return nil, nil, 127, nil

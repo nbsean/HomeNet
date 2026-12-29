@@ -48,7 +48,13 @@ The offline build collects static markup and labels from the app and pages
 in markup.json. The data bundle reuses the dictionary index for matching
 labels. The loader restores the literal strings before the app runs. Each
 fragment list is keyed by the hash of the uncompressed strings.
-Always regenerate and stage the page scripts, lang-en.js and static.bin together.
+Edit the HTML template here. The Python build hashes it together with the
+generated scripts (including the deferred pair), data and stylesheet, then
+stamps the ID into www/index.html, lang-en.js and asset.txt. The direct
+uhttpd entry checks asset.txt without caching because equal file timestamps
+can produce stale 304s. LuCI fetches its index without caching and Route B
+marks its index dynamically. Only static resources may be revalidated.
+Always regenerate, stage and roll back the entire www/ directory together.
 Run these commands from the repository root on the build host. The final
 command checks the generated JavaScript byte for byte. Never use real keys
 in tests.

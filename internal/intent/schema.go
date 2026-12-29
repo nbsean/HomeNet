@@ -365,14 +365,6 @@ var docSchema = schema{fields: []field{
 	{key: "nezha", k: kObj, flags: fNullAbs | fDefObj, sub: &nezhaSchema},
 }, post: postDoc}
 
-func (s *schema) keys() []string {
-	out := make([]string, len(s.fields))
-	for i := range s.fields {
-		out[i] = s.fields[i].key
-	}
-	return out
-}
-
 // defaults is the stored form of an absent object.
 func (s *schema) defaults() map[string]any {
 	out := map[string]any{}
@@ -387,21 +379,27 @@ func (v *validator) obj(p string, x any, s *schema) map[string]any {
 	if s == &serviceSchema {
 		return v.serviceRoutes(p, x)
 	}
-	m, ok := v.object(p, x, s.keys()...)
+	// Keep the short key list on the validator's stack. It is the same
+	// closed list for every element of a large rule array.
+	var local [24]string
+	keys := local[:0]
+	for i := range s.fields {
+		keys = append(keys, s.fields[i].key)
+	}
+	m, ok := v.object(p, x, keys...)
 	if !ok {
 		return nil
 	}
 	out := map[string]any{}
 	for i := range s.fields {
 		f := &s.fields[i]
-		q := join(p, f.key)
 		raw, has := m[f.key]
 		if has && raw == nil && f.has(fNullAbs) {
 			has = false
 		}
 		if !has {
 			if f.has(fReq) {
-				v.add(q, vault.CodeRequired)
+				v.add(join(p, f.key), vault.CodeRequired)
 			}
 			f.setDefault(out)
 			continue
@@ -409,7 +407,7 @@ func (v *validator) obj(p string, x any, s *schema) map[string]any {
 		if f.k == kSkip {
 			continue
 		}
-		if val, ok := v.value(q, f, raw); ok {
+		if val, ok := v.value(join(p, f.key), f, raw); ok {
 			out[f.key] = val
 		}
 	}

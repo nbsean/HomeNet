@@ -18,6 +18,10 @@ func runPrecheckGroup(ctx context.Context, cmd *exec.Cmd) (int, error) {
 		return -1, err
 	}
 	pid := cmd.Process.Pid
+	observe, _ := ctx.Value(precheckPIDKey{}).(func(int))
+	if observe != nil {
+		observe(pid)
+	}
 	exited := make(chan error)
 	go func() { exited <- observeExit(pid) }()
 	var observeErr error
@@ -32,6 +36,9 @@ func runPrecheckGroup(ctx context.Context, cmd *exec.Cmd) (int, error) {
 		time.Sleep(150 * time.Millisecond)
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 		<-exited
+	}
+	if observe != nil {
+		observe(0)
 	}
 	waitErr := cmd.Wait()
 	if err := ctx.Err(); err != nil {

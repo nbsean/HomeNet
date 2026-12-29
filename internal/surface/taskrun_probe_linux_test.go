@@ -34,6 +34,7 @@ case "$url" in
 esac
 echo "$op" >> "$TRACE"
 printf '%s\n%s' "$reply" "${code:-200}"
+if [ "$op" != egress ]; then printf ':%s\036' "${#reply}"; fi
 `
 	for _, tc := range []struct {
 		name, params, egress, want, trace, line string

@@ -7,11 +7,12 @@ package intent
 import (
 	"encoding/json"
 	"net/netip"
-	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/nbsean/HomeNet/internal/platform"
 	"github.com/nbsean/HomeNet/internal/redact"
 	"github.com/nbsean/HomeNet/internal/vault"
 )
@@ -27,11 +28,9 @@ type RefUse struct {
 }
 
 var (
-	reID       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,15}$`)
-	reSafeKey  = vault.RefRE
-	reGeo      = regexp.MustCompile(`^[A-Za-z0-9_!.@-]{1,64}$`)
-	reToolName = regexp.MustCompile(`^[a-z][a-z0-9_.]{0,63}$`)
-	reToolDeny = regexp.MustCompile(`(?i)(write|exec|run|shell|delete|remove|update|create|set|put|post|patch|kill|restart|reboot|upload|install|terminal|command|cmd|deploy)`)
+	reGeo      = platform.LazyRegexp(`^[A-Za-z0-9_!.@-]{1,64}$`)
+	reToolName = platform.LazyRegexp(`^[a-z][a-z0-9_.]{0,63}$`)
+	reToolDeny = platform.LazyRegexp(`(?i)(write|exec|run|shell|delete|remove|update|create|set|put|post|patch|kill|restart|reboot|upload|install|terminal|command|cmd|deploy)`)
 )
 
 // validator accumulates findings and the reference set while it builds the
@@ -73,13 +72,9 @@ func (v *validator) object(path string, x any, allowed ...string) (map[string]an
 		v.add(path, vault.CodeType)
 		return nil, false
 	}
-	set := map[string]bool{}
-	for _, a := range allowed {
-		set[a] = true
-	}
 	var unknown []string
 	for k := range m {
-		if !set[k] {
+		if !slices.Contains(allowed, k) {
 			unknown = append(unknown, k)
 		}
 	}
@@ -91,7 +86,7 @@ func (v *validator) object(path string, x any, allowed ...string) (map[string]an
 }
 
 func safeKey(k string) string {
-	if reSafeKey.MatchString(k) {
+	if vault.ValidRef(k) {
 		return k
 	}
 	return "*"
@@ -210,7 +205,7 @@ func (v *validator) ruleSetID(path string, x any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if !reSafeKey.MatchString(s) {
+	if !vault.ValidRef(s) {
 		v.add(path, vault.CodePattern)
 		return "", false
 	}
@@ -222,7 +217,7 @@ func (v *validator) ruleSetID(path string, x any) (string, bool) {
 }
 
 // ValidID checks the common identifier grammar, without a uniqueness check.
-func ValidID(s string) bool { return reID.MatchString(s) }
+func ValidID(s string) bool { return platform.ValidIdentifier(s, 16) }
 
 // id validates an ID and enforces file-wide uniqueness.
 func (v *validator) id(path string, x any) (string, bool) {
@@ -252,7 +247,7 @@ func (v *validator) ref(path string, x any, want string, nullable bool) any {
 	if !ok {
 		return nil
 	}
-	if !vault.RefRE.MatchString(s) {
+	if !vault.ValidRef(s) {
 		v.add(path, vault.CodePattern)
 		return nil
 	}

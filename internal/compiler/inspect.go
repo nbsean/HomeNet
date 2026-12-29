@@ -4,6 +4,7 @@ package compiler
 import (
 	"bytes"
 	"context"
+	"hash/maphash"
 	"maps"
 	"net/netip"
 	"strings"
@@ -348,6 +349,11 @@ func inspect(ctx context.Context, doc map[string]any, low bool, read CacheReader
 					return
 				}
 				r.domains, r.opaque = inspectDomainLines(b, lines)
+				// listDomain has already rejected wildcard, empty and
+				// non-domain entries. Do not scan each name twice.
+				r.opaque = r.opaque || len(r.domains) == 0
+				partial = partial || r.opaque
+				return
 			} else {
 				r.domains, r.opaque = setMatchers(b)
 			}
@@ -428,7 +434,21 @@ func inspect(ctx context.Context, doc map[string]any, low bool, read CacheReader
 		if len(r.domains) == 0 {
 			continue
 		}
-		index, limited := domainIndex(r.domains)
+		// A few single-domain questions do not warrant a second large
+		// hash table. Multi-list comparisons retain the indexed path.
+		scan := len(r.domains) > 128 && len(r.domains) <= domainOffsetMask && !r.opaque && len(candidates) <= 5
+		for _, i := range candidates {
+			if i != j && len(rows[i].domains) != 1 {
+				scan = false
+				break
+			}
+		}
+		var index map[string]byte
+		limited := false
+		var scratch []uint32
+		if !scan {
+			index, limited = domainIndex(r.domains)
+		}
 		partial = partial || limited
 		for _, i := range candidates {
 			a := &rows[i]
@@ -436,25 +456,33 @@ func inspect(ctx context.Context, doc map[string]any, low bool, read CacheReader
 				continue
 			}
 			o := &out[a.id-1]
-			budget -= len(a.domains)
+			if scan {
+				budget -= len(r.domains)
+			} else {
+				budget -= len(a.domains)
+			}
 			if budget < 0 || ctx.Err() != nil {
 				return out, true
 			}
 			// A single provider entry needs no per-label map lookups. The
 			// existing comparison limit still charges every inspected item.
-			count := 0
-			for _, m := range a.domains {
-				if len(r.domains) == 1 && !limited {
-					t := r.domains[0]
-					if (m.kind == 's' || m.kind == 'f') && (m == t || t.kind == 's' && (m.v == t.v || childDomain(m.v, t.v))) {
+			count, covered := 0, true
+			if scan {
+				count, covered = scanSingleDomain(r.domains, a.domains[0], &scratch)
+			} else {
+				for _, m := range a.domains {
+					if len(r.domains) == 1 && !limited {
+						t := r.domains[0]
+						if (m.kind == 's' || m.kind == 'f') && (m == t || t.kind == 's' && (m.v == t.v || childDomain(m.v, t.v))) {
+							count++
+						}
+					} else if domainCovered(m, index) {
 						count++
 					}
-				} else if domainCovered(m, index) {
-					count++
 				}
 			}
-			full := count == len(a.domains) && !a.opaque && !r.opaque
-			if count == 0 && len(a.domains) == 1 && a.domains[0].kind == 's' {
+			full := covered && count == len(a.domains) && !a.opaque && !r.opaque
+			if !scan && count == 0 && len(a.domains) == 1 && a.domains[0].kind == 's' {
 				// Broad custom suffix can capture many entries of a smaller service.
 				budget -= len(r.domains)
 				if budget < 0 {
@@ -495,6 +523,54 @@ func inspect(ctx context.Context, doc map[string]any, low bool, read CacheReader
 		}
 	}
 	return out, partial
+}
+
+// The input budget is 450,000 names. Reserve 20 bits for the 1-based
+// offset and use the rest as a hash hint to avoid unrelated string reads.
+const domainOffsetMask = 1<<20 - 1
+
+// For a few targets keep no map of the provider's strings. Only an
+// overlapping broad suffix needs distinct descendant counts. Its scratch
+// table holds 1-based offsets into the existing list, never copies any
+// strings, and compares the full (domain, kind) on every hash collision.
+func scanSingleDomain(ms []domainMatcher, q domainMatcher, scratch *[]uint32) (int, bool) {
+	if q.kind != 'f' && q.kind != 's' {
+		return 0, false
+	}
+	count := 0
+	var seed maphash.Seed
+	var offsets []uint32
+	for i, m := range ms {
+		if m == q || m.kind == 's' && (q.v == m.v || childDomain(q.v, m.v)) {
+			return 1, true
+		}
+		if q.kind != 's' || m.v != q.v && !childDomain(m.v, q.v) {
+			continue
+		}
+		if offsets == nil {
+			if *scratch == nil {
+				*scratch = make([]uint32, len(ms)+len(ms)/2+1)
+			} else {
+				clear(*scratch)
+			}
+			offsets = *scratch
+			seed = maphash.MakeSeed()
+		}
+		h := maphash.String(seed, m.v)
+		pos := int(h % uint64(len(offsets)))
+		hint := uint32(h) &^ domainOffsetMask
+		for offsets[pos] != 0 && (offsets[pos]&^domainOffsetMask != hint || ms[(offsets[pos]&domainOffsetMask)-1] != m) {
+			pos++
+			if pos == len(offsets) {
+				pos = 0
+			}
+		}
+		if offsets[pos] == 0 {
+			offsets[pos] = hint | uint32(i+1)
+			count++
+		}
+	}
+	return count, false
 }
 
 // Most large providers are plain domain lists. Iterate without allocating

@@ -20,6 +20,8 @@ class TestNodeManagerBundle(unittest.TestCase):
         self.root = Path(work.name)
         self.src = self.root / "node-manager"
         shutil.copytree(VPS / "node-manager", self.src)
+        self.acme = self.root / "acme-renew.sh"
+        shutil.copyfile(VPS / "acme-renew.sh", self.acme)
         self.script = self.root / "node-manager.sh"
 
     def build(self, *flags, success=True):
@@ -62,3 +64,12 @@ class TestNodeManagerBundle(unittest.TestCase):
         (self.src / "unlisted.py").write_bytes(b"# unlisted code must not be silently skipped\n")
         self.build("--write", success=False)
         self.assertEqual(self.script.read_bytes(), expected)
+
+    def test_renewal_renderer_sync(self):
+        self.build("--write")
+        expected = self.acme.read_bytes()
+        self.acme.write_bytes(expected.replace(b"def naive_config(", b"def drift("))
+        self.build(success=False)
+        self.build("--write")
+        self.assertEqual(self.acme.read_bytes(), expected)
+        self.assertEqual(expected, (VPS / "acme-renew.sh").read_bytes())

@@ -62,7 +62,7 @@ func webRunning() bool {
 }
 
 var webAssets = [...]string{
-	"index.html", "app.css", "app.js", "api.js", "static.bin", "lang.js", "lang-en.js", "qr.js",
+	"index.html", "asset.txt", "app.css", "app.js", "api.js", "static.bin", "lang.js", "lang-en.js", "qr.js",
 	"page-overview.js", "page-routes.js", "page-inbound.js", "page-vps.js", "page-maintenance.js",
 }
 

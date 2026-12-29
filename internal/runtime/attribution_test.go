@@ -57,6 +57,22 @@ func TestProbeV4FailureAttribution(t *testing.T) {
 	}
 }
 
+func TestProbeAttributionRejectsHTTPErrorBodies(t *testing.T) {
+	f := newProbeFixture(t, loopbackCfg)
+	f.run.h["curl"] = func(args []string, stdin string) (string, int) {
+		switch u := lastURL(args); {
+		case strings.HasSuffix(u, "/providers/proxies"):
+			return `{"providers":{"sub_untrusted":{"proxies":[1]}}}` + "\n403", 0
+		case strings.HasSuffix(u, "/proxies/Proxies"):
+			return `{"now":"untrusted"}` + "\n500", 0
+		}
+		return healthyCurl(args, stdin)
+	}
+	if _, ok := f.env.ProbeOnce(context.Background(), ""); ok || strings.Contains(strings.Join(f.sink.lines, "\n"), "untrusted") {
+		t.Fatal("non-200 provider or selection supplied attribution")
+	}
+}
+
 // A passing pass logs no attribution; a looping or unreachable controller
 // stays bounded.
 func TestProbeAttributionQuietAndBounded(t *testing.T) {

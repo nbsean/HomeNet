@@ -32,8 +32,34 @@ var forbiddenTop = []string{"proxies:", "proxy-providers:", "proxy-groups:", "ru
 
 //go:noinline
 func q(s string) string {
+	if plainJSON(s) {
+		return `"` + s + `"`
+	}
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+func plainJSON(s string) bool {
+	// Most generated labels and rules need no JSON escaping. Fall back
+	// for non-ASCII, invalid UTF-8, HTML escapes and control characters.
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < ' ' || c >= 128 || c == '\\' || c == '"' || c == '&' || c == '<' || c == '>' {
+			return false
+		}
+	}
+	return true
+}
+
+func (e *emitter) item(indent int, s string) {
+	if !plainJSON(s) {
+		e.line(indent, "- "+q(s))
+		return
+	}
+	e.b.WriteString(spaces[:indent])
+	e.b.WriteString(`- "`)
+	e.b.WriteString(s)
+	e.b.WriteString("\"\n")
 }
 
 // emitter writes into one bytes.Buffer whose bytes become the config text
@@ -580,7 +606,7 @@ func (e *emitter) rules(m *model, st *vault.Store, pinned map[string]bool) error
 			e.kv(4, "behavior", "domain")
 			e.line(4, "payload:")
 			for _, value := range payload {
-				e.line(6, "- "+q(value))
+				e.item(6, value)
 			}
 			continue
 		}
@@ -640,7 +666,7 @@ func (e *emitter) rules(m *model, st *vault.Store, pinned map[string]bool) error
 	}
 	e.line(0, "rules:")
 	for _, r := range m.rules {
-		e.line(2, "- "+q(r))
+		e.item(2, r)
 	}
 	return nil
 }

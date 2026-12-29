@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -429,10 +428,10 @@ func (c *Config) Snapshots(max int) (items []Snapshot, total int, truncated bool
 // SnapshotNameValid enforces the strict engine naming:
 // openclash-backup-<YYYYmmdd-HHMMSS>-<pid>-<8hex>.tar.gz
 func SnapshotNameValid(name string) bool {
-	return reSnapshotName.MatchString(name)
+	return reSnapshotName().MatchString(name)
 }
 
-var reSnapshotName = regexp.MustCompile(`^openclash-backup-[0-9]{8}-[0-9]{6}-[0-9]+-[0-9a-fA-F]{8}\.tar\.gz$`)
+var reSnapshotName = LazyRegexp(`^openclash-backup-[0-9]{8}-[0-9]{6}-[0-9]+-[0-9a-fA-F]{8}\.tar\.gz$`)
 
 // RollbackSnapshotNameOK is the single rollback-entry name gate (CLI
 // `rollback <snap>` and the G3 task_start_rollback parameter). It accepts
@@ -449,10 +448,10 @@ func RollbackSnapshotNameOK(base string) bool {
 			return false
 		}
 	}
-	return reRollbackName.MatchString(base)
+	return reRollbackName().MatchString(base)
 }
 
-var reRollbackName = regexp.MustCompile(`^openclash-backup-[^/]+\.tar\.gz$`)
+var reRollbackName = LazyRegexp(`^openclash-backup-[^/]+\.tar\.gz$`)
 
 // FetchURLToFile performs one HTTPS GET with the pinned GitHub host policy
 // already validated by the caller. The request config (including any

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nbsean/HomeNet/internal/platform"
 	"github.com/nbsean/HomeNet/internal/policy"
 )
 
@@ -68,8 +69,8 @@ func (p *ProbeEnv) bindV6Only() string {
 }
 
 var (
-	reSSPidAny      = regexp.MustCompile(`pid=[0-9]+`)
-	reNetstatPidAny = regexp.MustCompile(`\b[0-9]+/`)
+	reSSPidAny      = platform.LazyRegexp(`pid=[0-9]+`)
+	reNetstatPidAny = platform.LazyRegexp(`\b[0-9]+/`)
 )
 
 type ownedListener struct{ host, port string }
@@ -80,7 +81,7 @@ func listenerCheck(tool, pid, cHost, cPort, mHost, mPort, raw, bindv6only string
 	lines := pySplitLines(raw + "\n")
 	visible := false
 	for _, ln := range lines {
-		if (tool == "ss" && reSSPidAny.MatchString(ln)) || (tool != "ss" && reNetstatPidAny.MatchString(ln)) {
+		if (tool == "ss" && reSSPidAny().MatchString(ln)) || (tool != "ss" && reNetstatPidAny().MatchString(ln)) {
 			visible = true
 			break
 		}

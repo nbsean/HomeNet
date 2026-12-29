@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Assemble the single offline VPS script. Only --write changes the tree."""
+"""Assemble the offline VPS script and renewal template. Only --write changes the tree."""
 from __future__ import annotations
 import argparse
 import io
@@ -65,11 +65,30 @@ def main():
     data = assemble()
     if args.stdout:
         sys.stdout.buffer.write(data)
-    elif not TARGET.exists() or TARGET.read_bytes() != data:
+        return
+    # Renewal runs independently of the node manager. Package the canonical
+    # configuration renderer and binary pins in both single-file uploads.
+    acme = SOURCE.parent / "acme-renew.sh"
+    text = acme.read_text(encoding="ascii")
+    renderer = (SOURCE / "naive.py").read_text(encoding="ascii")[len(HEADER):]
+    artifacts = (SOURCE / "artifacts.py").read_text(encoding="ascii")
+    pins = [re.search("^" + name + r" = \{[^}]+\}", artifacts, re.M)[0]
+            for name in ("CADDY_SHA", "PROBE_SHA")]
+    payload = renderer + "\n".join(pins) + "\n"
+    start, end = "# BEGIN MANAGED TEMPLATE\n", "# END MANAGED TEMPLATE\n"
+    if text.count(start) != 1 or text.count(end) != 1:
+        raise SystemExit("Missing ACME template markers")
+    synced = text.split(start)[0] + start + payload + end + text.split(end)[1]
+    if not TARGET.exists() or TARGET.read_bytes() != data:
         if not args.write:
             raise SystemExit("Stale node-manager.sh. Run python3 vps/node-manager/build.py --write")
         TARGET.write_bytes(data)
         print("Updated vps/node-manager.sh")
+    if text != synced:
+        if not args.write:
+            raise SystemExit("Stale acme-renew.sh. Run python3 vps/node-manager/build.py --write")
+        acme.write_bytes(synced.encode("ascii"))
+        print("Updated vps/acme-renew.sh")
 
 
 if __name__ == "__main__":

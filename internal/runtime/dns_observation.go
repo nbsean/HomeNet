@@ -4,13 +4,13 @@ package runtime
 import (
 	"encoding/json"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // The controller exposes connection counters, not per-DNS-request trace IDs.
@@ -311,8 +311,6 @@ func readSelection(idx *compiler.ReviewIndex, group string, order []string, cfg 
 	return dnsSelection{}
 }
 
-var dnsID = regexp.MustCompile("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
-
 // Recheck the group's choice before closing stale internal DoH transports.
 // Never accept connection IDs over RPC.
 func ReconnectDNS(idx compiler.ReviewIndex, group string, cfg map[string]any, get func(string) []byte, closeOne func(string) bool) (int, bool) {
@@ -348,7 +346,7 @@ func (s *dnsSnapshot) ids(idx *compiler.ReviewIndex, get func(string) []byte, ma
 	}
 	var ids []string
 	for id, c := range s.rows {
-		if c.up > 0 && c.down > 0 && dnsID.MatchString(id) && match(c) {
+		if c.up > 0 && c.down > 0 && platform.ValidUUID(id) && match(c) {
 			ids = append(ids, id)
 		}
 	}

@@ -328,54 +328,223 @@ class TestAcmeRenew(unittest.TestCase):
         self.assertEqual(self._state()["last_result"], "renewed")
         self.assertIn("renew_result: renewed", res.stdout)
 
-    def _naive_pair(self, tag, expected, state="running"):
+    def _naive_pair(self, expected, state="running", count=1, drift=None, backend="caddy", native=False):
+        """Exercise the deployed script with fixture-specific binary hashes."""
+        from hashlib import sha256
+        from helpers.vps_naive import naive_config
+
         self._deploy_wstls()
         self._client()
-        self._pair(tag, 60)
-        pair = Path(self.pairs) / tag
-        subprocess.run(["openssl", "req", "-x509", "-new", "-key", str(pair / "key"),
-                        "-subj", "/CN=" + WSTLS_HOST, "-days", "80", "-out", str(pair / "crt"),
-                        "-addext", "subjectAltName=DNS:" + WSTLS_HOST], capture_output=True, check=True)
-        self._next(tag)
-        inventory = Path(self.root) / "etc/homenet-nodes/nodes.json"
-        row = dict(name="naive", proto="naive", backend="caddy", transport="quic", port=443,
-                   cert="own", sni=WSTLS_HOST, cert_host=WSTLS_HOST, image="pinned")
-        inventory.write_text(json.dumps({"nodes": [row]}))
+        root = Path(self.root)
+        tls = root / "etc/homenet-xray/tls"
+        trust = Path(self.log, "roots")
+        for tag, days in [("op", 45), ("new", 60)]:
+            self._pair(tag, days)
+            pair = Path(self.pairs, tag)
+            subprocess.run(["openssl", "req", "-x509", "-new", "-key", str(pair / "key"), "-days", str(days),
+                            "-subj", "/CN=" + WSTLS_HOST, "-out", str(pair / "crt"),
+                            "-addext", "subjectAltName=DNS:" + WSTLS_HOST], capture_output=True, check=True)
+            with trust.open("ab") as out:
+                out.write((pair / "crt").read_bytes())
+        self._next("new")
+        scope = root / "etc/homenet-xray/tls-scoped" / WSTLS_HOST
+        (scope / "a").mkdir(parents=True)
+        for ext in ("key", "crt"):
+            current = tls / (WSTLS_HOST + "." + ext)
+            shutil.copyfile(Path(self.pairs, "op", ext), current)
+            os.link(current, scope / "a" / ("tls." + ext))
+            (scope / current.name).symlink_to("current/tls." + ext)
+        (scope / "current").symlink_to("a")
+        inventory = root / "etc/homenet-nodes/nodes.json"
+        rows = []
+        for i in range(count):
+            name = "naive" + str(i)
+            image = "sha256:" + "a" * 64
+            ref = image if backend == "caddy" else "example@" + image
+            row = dict(name=name, proto="naive", backend=backend, transport="quic", port=443 + i,
+                       creds=dict(username="test", password="fixture"), uot_version="off",
+                       cert="own", sni=WSTLS_HOST, cert_host=WSTLS_HOST, image=ref)
+            rows.append(row)
+            directory = inventory.parent / name
+            directory.mkdir()
+            prefix = ("/etc/homenet-xray/tls/" if native else "/etc/hn-tls/") + WSTLS_HOST
+            cfg = naive_config(row, "0.0.0.0", row["port"], prefix + ".crt", prefix + ".key")
+            (directory / "config.json").write_text(json.dumps(cfg, indent=1, sort_keys=True) + "\n")
+            pid = 8 + i
+            proc = root / "proc" / str(pid)
+            (proc / "root/etc").mkdir(parents=True)
+            (proc / "root/etc/hn").symlink_to(directory)
+            (proc / "root/etc/hn-tls").symlink_to(scope)
+            (proc / "exe").write_bytes(b"fixture")
+            (proc / "cmdline").write_bytes(b"/caddy\0run\0--config\0/etc/hn/config.json\0")
+            if native:
+                row.update(runtime="host", bin_version="2.11.9")
+                exe = "/usr/local/lib/homenet-nodes/caddy-2.11.9/caddy"
+                binary = root / exe.lstrip("/")
+                binary.parent.mkdir(parents=True)
+                os.link(proc / "exe", binary)
+                argv = [exe, "run", "--config", "/etc/homenet-nodes/" + name + "/config.json"]
+                (proc / "cmdline").write_bytes(("\0".join(argv) + "\0").encode())
+                unit = root / "etc/systemd/system" / ("homenet-node-" + name + ".service")
+                unit.write_text("ExecStart=" + " ".join(argv) + "\n")
+                self._exe(os.path.join(self.bin, "systemctl"), f"""#!/bin/sh
+if [ "$1" = show ]; then
+  case "$3" in
+    FragmentPath) echo "{unit}" ;;
+    MainPID) echo "{pid}" ;;
+    ActiveState) echo active ;;
+  esac
+  exit 0
+fi
+if [ "$1" = kill ]; then echo "$*" >> "$FAKE_LOG/native-signal"; exit 0; fi
+""" + SYSTEMCTL)
+            labels = {"homenet.node": name, "homenet.cert": WSTLS_HOST}
+            mounts = [dict(Type="bind", Source=str(src), Destination=dst, RW=False)
+                      for src, dst in ((directory, "/etc/hn"), (scope, "/etc/hn-tls"))]
+            details = [str(i) * 64, state, pid, image, ref, labels, "0", mounts, "/caddy",
+                       ["run", "--config", "/etc/hn/config.json"]]
+            if drift:
+                drift(details, proc, directory)
+            Path(self.log, "hn-" + name).write_text(json.dumps(details))
+        inventory.write_text(json.dumps({"nodes": rows}))
         self._exe(os.path.join(self.bin, "docker"), """#!/bin/sh
 case "$1" in
-inspect) echo "cid %s pinned naive %s" ;;
+inspect) for arg in "$@"; do last=$arg; done; cat "$FAKE_LOG/$last" ;;
+kill) echo "$2 $3" >> "$FAKE_LOG/docker-signal" ;;
 restart) echo "$2" >> "$FAKE_LOG/docker-restart" ;;
 esac
-""" % (state, WSTLS_HOST))
-        self._exe(os.path.join(self.root, "usr/local/lib/homenet-nodes/naive-check"), """#!/bin/sh
-cat >/dev/null
-echo verify >> "$FAKE_LOG/probe"
-%s
-""" % expected)
-        env = self._env()
-        env["SSL_CERT_FILE"] = str(pair / "crt")
-        return subprocess.run(["sh", ACME, "issue", "--host", WSTLS_HOST, "--dns-provider", "dns_example"],
-                              env=env, capture_output=True, text=True, timeout=60)
+""")
+        probe = root / "usr/local/lib/homenet-nodes/naive-check"
+        self._exe(str(probe), '#!/bin/sh\ncat >/dev/null\necho "$1" >> "$FAKE_LOG/probe"\n' + expected + "\n")
+        src = Path(ACME).read_text()
+        for name, bits in (("CADDY_SHA", b"fixture"), ("PROBE_SHA", probe.read_bytes())):
+            src = re.sub("^" + name + r" = \{[^}]+\}", name + " = " + repr({os.uname().machine: sha256(bits).hexdigest()}),
+                         src, count=1, flags=re.M)
+        script = Path(self.bin, "acme-fixture.sh")
+        script.write_text(src)
+        self.renew_env = dict(self._env(), SSL_CERT_FILE=str(trust))
+        self.renew_script = script
+        return self._rotation("issue", "--host", WSTLS_HOST, "--dns-provider", "dns_example")
+
+    def _rotation(self, *args):
+        return subprocess.run(["sh", self.renew_script, *args], env=self.renew_env,
+                              capture_output=True, text=True, timeout=60)
 
     def test_naive_rechecks_running_owned_container(self):
-        result = self._naive_pair("a", 'test -s "$FAKE_LOG/docker-restart"')
+        result = self._naive_pair('test -s "$FAKE_LOG/docker-restart" || exit 5')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self._log("docker-restart").splitlines(), ["cid"])
-        self.assertEqual(self._log("probe").splitlines(), ["verify", "verify"])
+        self.assertEqual(self._log("docker-restart").splitlines(), ["0" * 64])
+        self.assertEqual(self._log("docker-signal").splitlines(), ["--signal=USR1 " + "0" * 64])
         self.assertFalse(self._pending().exists())
 
     def test_naive_leaves_stopped_container_stopped(self):
-        result = self._naive_pair("a", "exit 1", state="exited")
+        result = self._naive_pair("exit 1", state="exited")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(self._log("docker-restart") or self._log("probe"))
+        self.assertFalse(self._log("docker-restart") or self._log("probe") or self._log("docker-signal"))
+        self._next("op")
+        result = self._rotation("renew", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._read(CRT_REL), Path(self.pairs, "op", "crt").read_bytes())
+        self.assertIn("verification=inactive", result.stdout)
+        self.assertFalse(self._log("docker-restart") or self._log("probe") or self._log("docker-signal"))
 
-    def test_naive_failed_content_restores_both_files(self):
-        result = self._naive_pair("a", 'cmp -s "$HOMENET_DEPLOY_ROOT"/etc/homenet-xray/tls/*.crt "%s/op/crt"' % self.pairs)
+    def test_naive_stale_chain_restores_both_files(self):
+        result = self._naive_pair('test "$1" = replaced || exit 5')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("previous pair restored", result.stderr)
-        self.assertTrue(self._read(CRT_REL) == Path(self.pairs, "op", "crt").read_bytes())
-        self.assertTrue(self._read(KEY_REL) == Path(self.pairs, "op", "key").read_bytes())
+        self.assertEqual(self._read(CRT_REL), Path(self.pairs, "op", "crt").read_bytes())
+        self.assertEqual(self._read(KEY_REL), Path(self.pairs, "op", "key").read_bytes())
         self.assertEqual(self._state()["last_result"], "rolled_back")
+        self.assertEqual(len(self._log("docker-restart").splitlines()), 1)
+        self.assertEqual(self._rotation("verify").returncode, 0)
+        self.assertFalse(self._pending().exists())
+
+    def test_naive_multiple_active_consumers(self):
+        result = self._naive_pair("exit 0", count=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._log("probe").splitlines(), ["prev", "prev"])
+        self.assertFalse(self._log("docker-restart") or self._log("docker-signal"))
+
+    def test_naive_native_main_process_only(self):
+        result = self._naive_pair('test -s "$FAKE_LOG/native-signal" || exit 5', native=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._log("native-signal").splitlines(),
+                         ["kill --kill-who=main --signal=SIGUSR1 homenet-node-naive0.service"])
+        self.assertNotIn("restart homenet-node-", self._log("systemctl"))
+        self.assertFalse(self._log("docker-restart") or self._log("docker-signal"))
+
+    def test_naive_unsupported_signal_backend(self):
+        result = self._naive_pair('test -s "$FAKE_LOG/docker-restart" || exit 5', backend="custom")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self._log("docker-signal"))
+        self.assertEqual(len(self._log("docker-restart").splitlines()), 1)
+
+    def test_naive_content_fault_pending_then_recovers(self):
+        result = self._naive_pair('if test -s "$FAKE_LOG/code"; then exit "$(cat "$FAKE_LOG/code")"; fi\nexit 2')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self._pending().exists())
+        self.assertEqual(self._read(CRT_REL), Path(self.pairs, "new", "crt").read_bytes())
+        self._clock(int(time.time()) + 5000)
+        for code, reason in [(1, "config"), (2, "site"), (3, "echo"), (4, "echo"), (6, "tls")]:
+            Path(self.log, "code").write_text(str(code))
+            res = self._rotation("renew")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("verification=" + reason + "_pending", res.stdout)
+            self.assertTrue(self._pending().exists())
+        Path(self.log, "code").write_text("0")
+        self.assertEqual(self._rotation("verify").returncode, 0)
+        self.assertFalse(self._pending().exists())
+        self.assertFalse(self._log("docker-restart") or self._log("docker-signal"))
+
+    def test_naive_config_drift_blocks_signal(self):
+        result = self._naive_pair("exit 5", drift=lambda data, proc, directory:
+                                  (directory / "config.json").write_text("{}"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self._log("docker-restart") or self._log("docker-signal") or self._log("probe"))
+
+    def test_naive_mount_drift_blocks_signal(self):
+        result = self._naive_pair("exit 5", drift=lambda data, proc, directory: data[7][0].update(RW=True))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self._log("docker-restart") or self._log("docker-signal") or self._log("probe"))
+
+    def test_naive_resume_blocks_signal(self):
+        result = self._naive_pair("exit 5", drift=lambda data, proc, directory: data[9].append("--resume"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self._log("docker-restart") or self._log("docker-signal") or self._log("probe"))
+
+    def test_naive_wrong_executable_blocks_signal(self):
+        result = self._naive_pair("exit 5", drift=lambda data, proc, directory: (proc / "exe").write_bytes(b"other"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self._log("docker-restart") or self._log("docker-signal") or self._log("probe"))
+
+    def test_naive_wrong_user_blocks_signal(self):
+        result = self._naive_pair("exit 5", drift=lambda data, proc, directory: data.__setitem__(6, "1234"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self._log("docker-restart") or self._log("docker-signal") or self._log("probe"))
+
+    def test_naive_wrong_image_blocks_signal(self):
+        result = self._naive_pair("exit 5", drift=lambda data, proc, directory: data.__setitem__(3, "sha256:" + "f" * 64))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self._log("docker-restart") or self._log("docker-signal") or self._log("probe"))
+
+    def test_acme_skip_and_lifetime_threshold(self):
+        self.assertEqual(self._issue("long", 90).returncode, 0)
+        self._clear("acme")
+        for days in (90, 60, 45, 10):
+            crt, key = self._pair("day" + str(days), days)
+            directory = Path(self.home, ".acme.sh", WSTLS_HOST + "_ecc")
+            (directory / "fullchain.cer").write_bytes(crt)
+            (directory / (WSTLS_HOST + ".key")).write_bytes(key)
+            Path(self.root, CRT_REL).write_bytes(crt)
+            Path(self.root, KEY_REL).write_bytes(key)
+            self._exe(os.path.join(self.home, ".acme.sh", "acme.sh"),
+                      '#!/bin/sh\necho "$*" >> "$FAKE_LOG/acme"\nexit 2\n')
+            result = self._acme("renew")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("renew_result: " + ("unchanged" if days == 10 else "not_due"), result.stdout)
+            self.assertEqual(bool(self._log("acme")), days == 10)
+            self.assertNotIn("--force", self._log("acme"))
+            self.assertFalse(self._pending().exists())
 
     def test_timer_failure_preserves_installed_pair(self) -> None:
         self.assertEqual(self._issue("a", 10).returncode, 0)

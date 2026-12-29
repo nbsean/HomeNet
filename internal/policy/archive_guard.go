@@ -9,8 +9,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
+
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // Decompression-bomb limits shared by every restore path (PR-G4, ruling
@@ -28,7 +29,6 @@ const (
 
 var (
 	errBombBytes = errors.New("decompressed size limit")
-	reSidecarSHA = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // limitCounter counts real decompressed bytes and aborts as soon as the
@@ -137,5 +137,5 @@ func ReadSidecarSHA(path string) (string, bool) {
 		return "", false
 	}
 	s := strings.ToLower(f[0])
-	return s, reSidecarSHA.MatchString(s)
+	return s, platform.ValidSHA256(s)
 }

@@ -227,9 +227,10 @@ class ServiceRelease(unittest.TestCase):
         self.names = ["google", "google-gemini"]
         self.mismatch = False
         shutil.copytree(ROOT / "vps/node-manager", self.root / "vps/node-manager")
+        shutil.copyfile(ROOT / "vps/acme-renew.sh", self.root / "vps/acme-renew.sh")
         web = self.root / release.ROUTES
         shutil.copytree(ROOT / "homenet-web/assets", web.parent, ignore=shutil.ignore_patterns("node_modules"))
-        (self.root / release.BUNDLE).parent.mkdir(parents=True)
+        shutil.copytree(ROOT / "homenet-web/www", (self.root / release.BUNDLE).parent)
         web.write_text('[["test", "google google-gemini"]]')
         self.screens = self.enterContext(patch.object(release, "screenshots", return_value={}))
         self.enterContext(patch.object(release, "ROOT", self.root))
@@ -481,7 +482,8 @@ class ServiceRelease(unittest.TestCase):
     def test_web_only_is_offline_and_idempotent(self):
         self.invoke("--write")
         with patch.object(release, "fetch", side_effect=AssertionError("unexpected network")):
-            outputs = [self.root / name for name in (release.BUNDLE, release.STATIC, release.CSS)]
+            outputs = [self.root / name for name in (release.BUNDLE, release.STATIC, release.CSS,
+                                                     release.INDEX, release.ASSET_ID)]
             before = [p.read_bytes() for p in outputs]
             for output in outputs:
                 output.write_bytes(b"stale")
@@ -494,6 +496,24 @@ class ServiceRelease(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, r"static\.bin"):
                 self.invoke()
             self.assertEqual(outputs[1].read_bytes(), b"truncated")
+
+    def test_all_assets_invalidate_index_and_loader_even_for_same_length_changes(self):
+        self.invoke("--write-web")
+        www = (self.root / release.INDEX).parent
+        original = (www / "asset.txt").read_bytes()
+        for script in sorted(www.glob("*.js")):
+            if script.name == "lang-en.js":
+                continue
+            data = script.read_bytes()
+            script.write_bytes(b"!" + data[1:])
+            self.invoke("--write-web")
+            key = (www / "asset.txt").read_bytes()
+            self.assertNotEqual(original, key, script.name)
+            self.assertIn(key, (www / "lang-en.js").read_bytes())
+            self.assertEqual((www / "index.html").read_bytes().count(b"?v=" + key), 9)
+            script.write_bytes(data)
+        self.invoke("--write-web")
+        self.assertEqual((www / "asset.txt").read_bytes(), original)
 
     def test_offline_labels_round_trip_in_the_shipped_decoder(self):
         # Both index widths, surrogate pairs, reserved markers, overlapping

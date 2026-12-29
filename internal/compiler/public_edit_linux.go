@@ -101,8 +101,8 @@ func (a *PublicGeneration) editBinding(m *Manifest, in *editCheck) string {
 	var paths []string
 	left := 16 << 20
 	download := false
-	for i, id := range providers.Keys {
-		v := providers.Vals[i]
+	for i, id := range providers.Keys() {
+		v := providers.Vals()[i]
 		if scalar(get(v, "type")) != "file" {
 			continue
 		}

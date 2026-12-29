@@ -21,7 +21,7 @@ func checkCNFilter(root *policy.BoundedNode, live bool) (injected, valid bool) {
 		if f.Kind != policy.YSeq {
 			return false, false
 		}
-		for i, item := range f.Items {
+		for i, item := range f.Items() {
 			if item.Kind != policy.YScalar {
 				return false, false
 			}
@@ -35,7 +35,7 @@ func checkCNFilter(root *policy.BoundedNode, live bool) (injected, valid bool) {
 			mode := get(d, "fake-ip-filter-mode")
 			switch {
 			case mode == nil || scalar(mode) == "blacklist":
-				found = i == len(f.Items)-1 && v == "rule-set:"+cnMRS
+				found = i == len(f.Items())-1 && v == "rule-set:"+cnMRS
 			case scalar(mode) == "rule":
 				found = i == 0 && v == "RULE-SET,"+cnMRS+",real-ip"
 			}
@@ -47,7 +47,7 @@ func checkCNFilter(root *policy.BoundedNode, live bool) (injected, valid bool) {
 	if p == nil {
 		return false, true
 	}
-	if !live || !found || scalar(get(d, "enhanced-mode")) != "fake-ip" || len(p.Keys) != 6 {
+	if !live || !found || scalar(get(d, "enhanced-mode")) != "fake-ip" || len(p.Keys()) != 6 {
 		return false, false
 	}
 	for _, attr := range [...]struct{ key, value string }{

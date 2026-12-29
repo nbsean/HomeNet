@@ -62,10 +62,47 @@ func (r ExecRunner) RunTo(ctx context.Context, name string, args []string, stdin
 	return r.run(ctx, name, args, stdin, dst, nil)
 }
 
-// CheckQuiet avoids buffering or disclosing core diagnostics on a private preview.
-func (r ExecRunner) CheckQuiet(ctx context.Context, name string, args []string) bool {
-	code, err := r.run(ctx, name, args, nil, nil, nil)
-	return err == nil && code == 0 && ctx.Err() == nil
+// RunBounded streams real child output even on older curl versions
+// which ignore --max-filesize for chunked responses. A supplied streaming
+// filter enforces its own wire limit before reducing the response.
+func RunBounded(ctx context.Context, r Runner, name string, args []string, in []byte, dst io.Writer, limit int) ([]byte, int, error) {
+	b := limitedBuffer{max: limit}
+	if dst == nil {
+		dst = &b
+	}
+	var rc int
+	var err error
+	if w, ok := r.(interface {
+		RunTo(context.Context, string, []string, []byte, io.Writer) (int, error)
+	}); ok {
+		rc, err = w.RunTo(ctx, name, args, in, dst)
+	} else {
+		// In-memory test runners still pass through the same sink.
+		var out []byte
+		out, _, rc, err = r.Run(ctx, name, args, in)
+		if rc == 0 && err == nil {
+			_, err = dst.Write(out)
+		}
+	}
+	if rc != 0 || err != nil {
+		return nil, rc, err
+	}
+	if b.over {
+		return nil, 63, ErrTooLarge
+	}
+	return b.Bytes(), 0, ctx.Err()
+}
+
+type precheckPIDKey struct{}
+
+// CheckQuiet sends both streams directly to the null device. Never retain
+// core output, even on failure. On Unix the optional observer sees only
+// the live leader's PID and is detached before the leader can be reaped.
+func (r ExecRunner) CheckQuiet(ctx context.Context, name string, args []string, observe func(int)) (int, error) {
+	if observe != nil {
+		ctx = context.WithValue(ctx, precheckPIDKey{}, observe)
+	}
+	return r.run(ctx, name, args, nil, nil, nil)
 }
 
 func (r ExecRunner) run(ctx context.Context, name string, args []string, stdin []byte, stdout, stderr io.Writer) (int, error) {

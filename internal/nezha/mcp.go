@@ -19,7 +19,8 @@
 //   - Tool names are registered in init() by registerMCPTool:
 //     "meta.whoami" (mcp_tools_meta.go, no scope), "server.list"
 //     (mcp_tools_server.go, nezha:inventory:read), "server.get"
-//     (nezha:server:read), "fs.read" (mcp_tools_fs.go, nezha:server:read);
+//     (nezha:server:read), "fs.read" (originally read alone, newer
+//     fileContentScopes requires server:read AND server:write);
 //     mcpToolAnnotations marks them readOnlyHint.
 //   - meta.whoami returns {user_id, is_admin, token_id, token_name,
 //     scopes[], server_ids[]}; scopes are nezha:{resource}:{verb} with
@@ -115,7 +116,7 @@ func (send rpcSender) tool(id int, name string, args map[string]any, out any) er
 	if err != nil {
 		return err
 	}
-	sc, err := toolResult(raw)
+	sc, err := toolResult(raw, name)
 	if err != nil {
 		return err
 	}

@@ -109,9 +109,9 @@ func (e *Engine) protectRules(ctx context.Context, h *hotState) (b ruleBackup) {
 	}
 	left := ruleBackupLimit
 	seen := make(map[string]bool)
-	for _, p := range providerPath.FindAllSubmatch(raw, -1) {
+	for _, p := range providerPath().FindAllSubmatch(raw, -1) {
 		file, ok := strings.CutPrefix(string(p[1]), "rule_provider/")
-		if !ok || filepath.Base(file) != file || (compiler.ManagedRuleURL(file) == "" && !pinnedCache.MatchString(file) && !strings.HasPrefix(file, "u-")) {
+		if !ok || filepath.Base(file) != file || (compiler.ManagedRuleURL(file) == "" && !pinnedCache().MatchString(file) && !strings.HasPrefix(file, "u-")) {
 			continue
 		}
 		if seen[file] {

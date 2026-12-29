@@ -3,16 +3,17 @@
 package compiler
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // Only applied on import. Existing IDs are part of the cache and pin keys.
-var nameNoise = regexp.MustCompile(`(?i)([0-9]+(\.[0-9]+)?\s*[x倍×]|[x×]\s*[0-9]+(\.[0-9]+)?|官网|倍率|IPLC|IEPL|BGP|专线|中转|[\x{200b}-\x{200f}\x{feff}]|[^a-z0-9一-鿿]+)`)
+var nameNoise = platform.LazyRegexp(`(?i)([0-9]+(\.[0-9]+)?\s*[x倍×]|[x×]\s*[0-9]+(\.[0-9]+)?|官网|倍率|IPLC|IEPL|BGP|专线|中转|[\x{200b}-\x{200f}\x{feff}]|[^a-z0-9一-鿿]+)`)
 
 func cleanWords(name string) []string {
-	words := strings.Fields(nameNoise.ReplaceAllString(name, " "))
+	words := strings.Fields(nameNoise().ReplaceAllString(name, " "))
 	out := words[:0]
 	const skip = "|sub|node|pool|front|rs|rule|rules|ruleset|provider|proxy|airport|self|relay|syn|订阅|节点|机场|自建|"
 	for _, word := range words {

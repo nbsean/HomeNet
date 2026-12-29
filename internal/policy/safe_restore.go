@@ -11,16 +11,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // safe-restore: 1:1 port of cmd_safe_restore. The (since PR-G4 deleted)
 // Python engine was the reference for stdout/stderr/exit code, now frozen in
 // testdata/engine-golden.json; every message below is copied verbatim.
-
-var sha256HexPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 type tarMember struct {
 	name     string
@@ -393,7 +392,7 @@ func verifyArchiveDigest(realBdir, realArch, archivePath string) string {
 		return "[safe-restore][ERR] SHA256 校验文件为空"
 	}
 	expectedSHA := strings.ToLower(shaParts[0])
-	if !sha256HexPattern.MatchString(expectedSHA) {
+	if !platform.ValidSHA256(expectedSHA) {
 		return "[safe-restore][ERR] SHA256 校验文件格式非法"
 	}
 	actualSHA, err := SHA256File(realArch)

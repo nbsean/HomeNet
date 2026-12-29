@@ -129,8 +129,8 @@ class TestGoBinaryUmask(unittest.TestCase):
         self.assertEqual(self.go("sync").returncode, 0)
         # Successful apply: probe seam via a stub curl answering every call.
         w(os.path.join(self.bin, "curl"), "#!/bin/sh\ncat >/dev/null\nlast=\"\"\nfor a; do last=\"$a\"; done\n"
-          "case \"$last\" in *generate_204) printf '\\n204' ;; *providers/proxies) printf '{\"providers\":{\"sub_s1\":{\"proxies\":[1]}}}\\n200' ;;"
-          " *delay*|*healthcheck*) printf '{\"delay\":5}\\n200' ;; *) printf '{}\\n200' ;; esac\n", 0o755)
+          "case \"$last\" in *generate_204) printf '\\n204'; exit ;; *providers/proxies) b='{\"providers\":{\"sub_s1\":{\"proxies\":[1]}}}' ;;"
+          " *delay*|*healthcheck*) b='{\"delay\":5}' ;; *) b='{}' ;; esac\nprintf '%s\\n200:%s\\036' \"$b\" \"${#b}\"\n", 0o755)
         w(os.path.join(self.bin, "nslookup"), "#!/bin/sh\nexit 0\n", 0o755)
         self.env["PROBE_URL"] = "http://203.0.113.1/generate_204"
         with open(os.path.join(self.sec, ".staging", "v4", "active.json"), encoding="utf-8") as active:

@@ -84,6 +84,8 @@ REVISION = "internal/compiler/service_revision.txt"
 ROUTES = "homenet-web/assets/services.json"
 BUNDLE = "homenet-web/www/lang-en.js"
 STATIC = "homenet-web/www/static.bin"
+INDEX = "homenet-web/www/index.html"
+ASSET_ID = "homenet-web/www/asset.txt"
 API = f"https://api.github.com/repos/{UPSTREAM}"
 
 
@@ -319,7 +321,25 @@ def pack_web(groups):
             "(function (g) {\n'use strict';\n" + decoder.strip() + "\n"
             + loader
             + "})(globalThis);\n").encode()
-    return {BUNDLE: script, STATIC: binary + english}
+    outputs = {BUNDLE: script, STATIC: binary + english, CSS: pack_css()}
+    # Hash the index template and loader before inserting the shared ID. Include
+    # the deferred scripts too, even when only one editor changed.
+    template = (assets / "index.html").read_bytes()
+    refs = rb'((?:href|src)="([a-z][a-z-]*\.(?:css|js)))"'
+    scripts = [name.decode() for _, name in re.findall(refs, template) if name.endswith(b".js")]
+    parts = {Path(name).name: data for name, data in outputs.items()}
+    parts["index.html"] = template
+    for name in scripts + ["qr.js", "page-inbound.js"]:
+        if name != "lang-en.js":
+            parts[name] = (ROOT / "homenet-web/www" / name).read_bytes()
+    key = digest(b"".join(name.encode() + b"\0" + digest(data).encode()
+                          for name, data in sorted(parts.items())))[:16].encode()
+    if script.count(b"ASSET_ID") != 1:
+        raise ValueError("Missing Web asset ID placeholder")
+    outputs[BUNDLE] = script.replace(b"ASSET_ID", b'"' + key + b'"')
+    outputs[INDEX] = re.sub(refs, lambda match: match[1] + b'?v=' + key + b'"', template)
+    outputs[ASSET_ID] = key
+    return outputs
 
 
 def verify_business_sources():
@@ -571,7 +591,7 @@ def verify_release_python(root):
             raise SystemExit(f"Missing Python 3.9 annotations import in {script}")
 
 
-def screenshots(bundle=None, css=None, static=None):
+def screenshots(web):
     """Return a complete set before modifying the checkout. Pin fonts, browser and architecture."""
     image = subprocess.check_output([
         "docker", "build", "--platform", "linux/amd64", "--quiet", "-f",
@@ -583,7 +603,7 @@ def screenshots(bundle=None, css=None, static=None):
                      "homenet-web/tests/ui/stub", "homenet-web/tests/ui/package-lock.json",
                      "scripts/capture-doc-screenshots.js"):
             command.extend(["--mount", f"type=bind,source={ROOT / item},target=/repo/{item},readonly"])
-        for name, content in ((BUNDLE, bundle), (CSS, css), (STATIC, static)):
+        for name, content in web.items():
             if content is not None and content != (ROOT / name).read_bytes():
                 proposed = Path(out) / Path(name).name
                 proposed.write_bytes(content)
@@ -700,7 +720,7 @@ def main():
     if args.write_web:
         if args.write or args.check_services or args.check_screenshots:
             parser.error("--write-web must be used alone")
-        outputs = {**pack_web(web_catalog((ROOT / NAMES).read_bytes())), CSS: pack_css()}
+        outputs = pack_web(web_catalog((ROOT / NAMES).read_bytes()))
         for name, data in outputs.items():
             target = ROOT / name
             if not target.exists() or target.read_bytes() != data:
@@ -757,10 +777,10 @@ def main():
         assets[FAMILIES] if FAMILIES in assets else (ROOT / FAMILIES).read_bytes())
     assets["vps/node-manager.sh"] = subprocess.check_output(
         [sys.executable, str(ROOT / "vps/node-manager/build.py"), "--stdout"])
-    assets[CSS] = pack_css()
-    assets.update(pack_web(assets.get(ROUTES) or (ROOT / ROUTES).read_bytes()))
+    web = pack_web(assets.get(ROUTES) or (ROOT / ROUTES).read_bytes())
+    assets.update(web)
     if args.write or args.check_screenshots:
-        assets.update(screenshots(assets[BUNDLE], assets[CSS], assets[STATIC]))
+        assets.update(screenshots(web))
     for name, data in assets.items():
         target = ROOT / name
         if not target.exists() or target.read_bytes() != data:

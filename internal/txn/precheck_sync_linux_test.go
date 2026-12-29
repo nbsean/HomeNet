@@ -98,7 +98,7 @@ esac
 		}
 	}
 	var rule string
-	for _, p := range providerPath.FindAllSubmatch(raw, -1) {
+	for _, p := range providerPath().FindAllSubmatch(raw, -1) {
 		name := string(p[1])
 		if strings.HasPrefix(name, "rule_provider/") {
 			rule = filepath.Base(name)

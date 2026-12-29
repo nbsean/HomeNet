@@ -102,7 +102,7 @@ func TestNaiveAdoption(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, reason := naiveFields(root.Items[0]); reason == "" {
+		if _, reason := naiveFields(root.Items()[0]); reason == "" {
 			t.Fatal("accepted unsupported option")
 		}
 	}

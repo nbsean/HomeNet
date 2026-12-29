@@ -430,8 +430,8 @@ def naive_config(n, addr, port, crt, key):
 CADDY_SHA = {"x86_64": "fcb050ee60dc4711afec6d9f12706da3a391b241b7ca5b6437f4919cc8bda15e", "aarch64": "7066217303dd2b67f940e0ddc658d99fd50fb85048dce0f92b9e9df92f1b713b"}
 SB_SHA = {"x86_64": "3e061edbe5b44c1d6fcaa56858ed68bd3dec500151c2d183f7788dbc130b04a5",
           "aarch64": "c7abde4741ec364851f78105efdc369a9abc3f5cd91fb726ee26ae165ae412ef"}
-PROBE_SHA = {"x86_64": "d326f66eb6323d0ffbdd399eb012be2ae9e1cae76c80789111af92cb12d3cea2",
-             "aarch64": "445d2a9d7e4588eaace2badf5db9e1a98083ea9acb6570e4866913907088bef0"}
+PROBE_SHA = {"x86_64": "7153ba98e0ed1a766401f4ac404d6519cf55487ab59e4103d1a3c92122b0ce9d",
+             "aarch64": "98fad8d080474353dcd7665dc9eb36894cc528f354808737dfe0c3c4412b847c"}
 SB_PLATFORM = {"x86_64": "38143be951f7da9ae5b456f6b041bae7a7e9631be4ef675255b57e9f14e6825d",
                "aarch64": "57bc69e3f0f308065f3840967548507c9fd32185fd8999b52d2526f433f0825e"}
 

@@ -355,7 +355,11 @@ func runNetworkReview(p map[string]any) map[string]any {
 	var ep policy.Endpoints
 	var core string
 	idx := compiler.IndexForReview(saved.Doc)
-	get, _ := controllerAction(ctx, false, &ep, &core, &idx)
+	var dest *policy.Endpoints
+	if service {
+		dest = &ep
+	}
+	get, _ := controllerAction(ctx, false, dest, &core, &idx)
 	if service {
 		return checkService(ctx, ep, key, paths, md, get)
 	}
@@ -507,37 +511,50 @@ func controllerAction(ctx context.Context, unpin bool, dest *policy.Endpoints, c
 		return unavailable, nil
 	}
 	env := platform.LoadCLIEnv()
-	rt, tok := runtime.Locate(ctx, runtime.LocateEnv{OpenClashDir: env.OpenClashDir, CoreBin: env.CoreBin, ProcRoot: paths.ProcDir}, true, "")
+	p := runtime.ProbeEnv{Run: platform.ExecRunner{}, Locate: runtime.LocateEnv{OpenClashDir: env.OpenClashDir, CoreBin: env.CoreBin, ProcRoot: paths.ProcDir}}
+	rt, tok := runtime.Locate(ctx, p.Locate, true, "")
 	if tok != "" {
 		return unavailable, nil
 	}
-	ep, ok := controllerEndpoints(rt.Cfg)
-	if !ok {
-		return unavailable, nil
+	ctx = runtime.WithController(ctx, rt)
+	if dest != nil {
+		ep, tok := p.ResolveEndpoints(ctx, rt.Cfg)
+		if tok != "" {
+			return unavailable, nil
+		}
+		*dest = ep
+	}
+	request := func(method, path string, idx *compiler.ReviewIndex) []byte {
+		timeout := 5
+		if strings.HasPrefix(path, "/dns/query?") {
+			timeout = 4
+		}
+		raw, rc := p.Controller(ctx, rt.Cfg, runtime.ControllerRequest{Method: method, Path: path, Connect: 2, Timeout: timeout, Index: idx})
+		if path == "service-sample" && rc == 63 {
+			return []byte{}
+		}
+		return raw
 	}
 	// A core can restart under the same applied configuration. Do not
 	// interpret its selection against a previous process's counters.
 	if core != nil {
 		*core = rt.PID + ":" + rt.Ticks
 	}
-	if dest != nil {
-		*dest = ep
-	}
 	return func(path string) []byte {
 			if !enough() {
 				return nil
 			}
 			if strings.HasPrefix(path, "/proxies/") && strings.Contains(path, "\x1e") {
-				return controllerRequest(ctx, &ep, path, false, false)
+				return request("GET", path, nil)
 			}
 			if path == "pair" {
-				return controllerRequest(ctx, &ep, "/connections", true, false)
+				return request("GET", path, nil)
 			}
 			var idx *compiler.ReviewIndex
 			if path == "/proxies" && len(health) > 0 {
 				idx = health[0]
 			}
-			raw := requestTable(ctx, &ep, path, false, false, idx)
+			raw := request("GET", path, idx)
 			if path == "service-sample" && raw != nil && len(raw) == 0 {
 				return raw // size limit, distinct from a missing response
 			}
@@ -547,9 +564,9 @@ func controllerAction(ctx context.Context, unpin bool, dest *policy.Endpoints, c
 			return checkedBody(raw, 2<<20)
 		}, func(id string) bool {
 			if unpin {
-				return enough() && string(controllerRequest(ctx, &ep, "/proxies/"+policy.URLQuote(id), false, true)) == "\n204"
+				return enough() && string(request("DELETE", "/proxies/"+policy.URLQuote(id), nil)) == "\n204"
 			}
-			return enough() && string(controllerRequest(ctx, &ep, "/connections/"+id, false, false)) == "\n204"
+			return enough() && string(request("DELETE", "/connections/"+id, nil)) == "\n204"
 		}
 }
 

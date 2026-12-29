@@ -5,9 +5,10 @@ package nezha
 import (
 	"encoding/hex"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"unicode/utf8"
+
+	"github.com/nbsean/HomeNet/internal/platform"
 )
 
 // Node status (v2.3.0): /etc/homenet-export/status.v1.json written by
@@ -120,9 +121,9 @@ var FieldTypes = []string{"name", "region", "port", "host", "dest", "path", "enu
 const maxStatusBytes = 48 << 10
 
 var (
-	reStatusTok = regexp.MustCompile(`^[a-z0-9_.-]{0,40}$`)
-	reGroupID   = regexp.MustCompile(`^g[0-9a-f]{10}$`)
-	reFieldKey  = regexp.MustCompile(`^[a-z_]{1,12}$`)
+	reStatusTok = platform.LazyRegexp(`^[a-z0-9_.-]{0,40}$`)
+	reGroupID   = platform.LazyRegexp(`^g[0-9a-f]{10}$`)
+	reFieldKey  = platform.LazyRegexp(`^[a-z_]{1,12}$`)
 	nodeSources = []string{"docker", "host", "third"}
 	nodeActs    = []string{"edit", "remove", "takeover", "restore"}
 	// Form keys exclude method and proto, which are selected separately.
@@ -152,14 +153,14 @@ func fieldsOK(fs []FormField) bool {
 		return false
 	}
 	for _, f := range fs {
-		if !reFieldKey.MatchString(f.Key) || !slices.Contains(FieldTypes, f.Type) || !labelOK(f.Label) || len(f.Options) > 8 {
+		if !reFieldKey().MatchString(f.Key) || !slices.Contains(FieldTypes, f.Type) || !labelOK(f.Label) || len(f.Options) > 8 {
 			return false
 		}
 		if !slices.Contains(nodeFormKeys, f.Key) {
 			return false
 		}
 		for _, o := range f.Options {
-			if !reStatusTok.MatchString(o) || o == "" {
+			if !reStatusTok().MatchString(o) || o == "" {
 				return false
 			}
 		}
@@ -210,7 +211,7 @@ func ParseStatus(raw []byte, vpsID int) (NodesStatus, bool) {
 			return NodesStatus{}, false
 		}
 	}
-	if !reStamp.MatchString(d.GeneratedAt) || !deployPortOK(d.FrontPort) || !slices.Contains([]string{"ufw", "firewalld", "nft", "iptables", "none"}, d.Firewall) ||
+	if !reStamp().MatchString(d.GeneratedAt) || !deployPortOK(d.FrontPort) || !slices.Contains([]string{"ufw", "firewalld", "nft", "iptables", "none"}, d.Firewall) ||
 		len(d.Nodes) > MaxExportNodes*4 || len(d.Groups) > 32 || !formsOK(d.Forms) {
 		return NodesStatus{}, false
 	}
@@ -234,10 +235,10 @@ func ParseStatus(raw []byte, vpsID int) (NodesStatus, bool) {
 		}
 		// Existing vmess nodes may appear in status, but cannot be created.
 		if n.CertExpires < 0 || n.CertExpires > 253402300799 || !slices.Contains([]string{"", "issued", "renewed", "unchanged", "client_failed", "rolled_back"}, n.RenewResult) ||
-			!reNodeName.MatchString(n.Name) || (n.Protocol != "vmess" && !slices.Contains(NodeProtos, n.Protocol)) || n.Port < 0 || n.Port > 65535 ||
+			!reNodeName().MatchString(n.Name) || (n.Protocol != "vmess" && !slices.Contains(NodeProtos, n.Protocol)) || n.Port < 0 || n.Port > 65535 ||
 			(n.Transport != "tcp" && n.Transport != "udp") || !slices.Contains(nodeSources, n.Source) ||
-			!reStatusTok.MatchString(n.Engine) || !reStatusTok.MatchString(n.Version) || !reStatusTok.MatchString(n.State) ||
-			(n.Group != "" && !reGroupID.MatchString(n.Group)) || len(n.Actions) > len(nodeActs) || len(n.Blocked) > len(nodeActs) {
+			!reStatusTok().MatchString(n.Engine) || !reStatusTok().MatchString(n.Version) || !reStatusTok().MatchString(n.State) ||
+			(n.Group != "" && !reGroupID().MatchString(n.Group)) || len(n.Actions) > len(nodeActs) || len(n.Blocked) > len(nodeActs) {
 			return NodesStatus{}, false
 		}
 		for _, a := range n.Actions {
@@ -246,23 +247,23 @@ func ParseStatus(raw []byte, vpsID int) (NodesStatus, bool) {
 			}
 		}
 		for a, why := range n.Blocked {
-			if !slices.Contains(nodeActs, a) || !reStatusTok.MatchString(why) {
+			if !slices.Contains(nodeActs, a) || !reStatusTok().MatchString(why) {
 				return NodesStatus{}, false
 			}
 		}
 	}
 	for _, g := range d.Groups {
-		if !reGroupID.MatchString(g.ID) || !slices.Contains([]string{"systemd", "docker", "process", ""}, g.Type) ||
-			!reStatusTok.MatchString(g.Kind) || !reStatusTok.MatchString(g.State) || len(g.Members) > MaxExportNodes || len(g.Others) > 16 {
+		if !reGroupID().MatchString(g.ID) || !slices.Contains([]string{"systemd", "docker", "process", ""}, g.Type) ||
+			!reStatusTok().MatchString(g.Kind) || !reStatusTok().MatchString(g.State) || len(g.Members) > MaxExportNodes || len(g.Others) > 16 {
 			return NodesStatus{}, false
 		}
 		for _, m := range g.Members {
-			if !reNodeName.MatchString(m) {
+			if !reNodeName().MatchString(m) {
 				return NodesStatus{}, false
 			}
 		}
 		for _, o := range g.Others {
-			if !reStatusTok.MatchString(o.Protocol) || !reStatusTok.MatchString(o.Port) {
+			if !reStatusTok().MatchString(o.Protocol) || !reStatusTok().MatchString(o.Port) {
 				return NodesStatus{}, false
 			}
 		}

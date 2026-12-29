@@ -325,7 +325,7 @@ func TestAdoptProviderFootprint(t *testing.T) {
 			refs(ss)
 		}
 		count := 0
-		for _, name := range rp.Keys {
+		for _, name := range rp.Keys() {
 			p := get(rp, name)
 			if scalar(get(p, "format")) != "mrs" {
 				continue

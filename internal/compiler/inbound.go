@@ -368,8 +368,8 @@ func readSubRules(m *model, n *policy.BoundedNode) bool {
 		return false
 	}
 	m.subRules = map[string][]string{}
-	for i, k := range n.Keys {
-		r, ok := strList(n.Vals[i])
+	for i, k := range n.Keys() {
+		r, ok := strList(n.Vals()[i])
 		if !ok {
 			return false
 		}

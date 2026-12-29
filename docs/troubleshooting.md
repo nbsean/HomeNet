@@ -105,3 +105,12 @@ UPX 压缩内核与标准内核使用相同的准入条件。检测到 UPX 且�
 - QUIC 可以承载 TCP 流量。受管 sing-box 与标准 Caddy 不提供 UDP 代理。自定义 Caddy 的 UDP 能力声明须与校验过的制品绑定，需保证每个目的地址都受访问控制。若无法确认，请保留关闭状态。通流成功只能证明对应目标可达。
 - 请使用同版安装器和整套资产。APK 使用安装器内置的公钥。若验签失败，请按[安装指南](./getting-started.md)独立复核 `homenet.pub` 和安装器来源，不要用测试密钥覆盖。更换签名者前先保留旧版公钥，确认恢复包也能验签。
 - 对修改过的配置，保留原文件，人工比较 `.apk-new` 差异。先核查配置和已安装版本，再使用原先另存的清单摘要审查恢复包。跨系统切换包格式时使用固件支持的迁移流程，并重新安装对应架构的包。HomeNet 不负责刷写系统。
+
+## VPS 操作已成功，路由器未同步
+
+`router_synced=false` 表示回读未完成。先检查 `router_sync_stage` 与 `router_sync_reason`，修复后只重试拉取，不重复部署、删除或编辑。没有该字段时，不能据此判断是否同步。
+
+- `pull` 的 `pull_budget` 表示本次时间耗尽。`auth` 先核对[日常拉取令牌](./nezha-export.md)的有效期和授权范围。`transport` 检查面板连接。
+- `inventory` 检查服务器白名单、可见性、在线状态和 `nezha:inventory:read`。不可见与离线分开处理。
+- `export` 或 `status` 明确返回 `missing_read`、`missing_write` 时，分别核对 `nezha:server:read`、`nezha:server:write`。新版面板读文件也需要写权限。通用错误、权限清单或未同步本身都不足以证明缺写权限，不要据此扩大授权。`tool_disabled` 与 `agent_disabled` 分别检查允许的工具和 Agent 文件操作设置。`file_missing`、`invalid_data` 检查对应文件是否已完整发布。
+- `cache` 的 `cache_mismatch` 可能是成对文件发布尚未完成，稍后重新拉取。`cache_read`、`cache_write` 核查路由器本地文件权限和剩余空间。保留上次可用缓存，不把旧数据当作本次已同步。

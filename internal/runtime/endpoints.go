@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nbsean/HomeNet/internal/compiler"
@@ -71,16 +72,23 @@ func (p *ProbeEnv) sleep(sec int) {
 // local-interface proof for private addresses, controller secret and UCI
 // proxy auth fallbacks. On error the token is the bash _EP_ERR value.
 func (p ProbeEnv) ResolveEndpoints(ctx context.Context, cfg string) (policy.Endpoints, string) {
-	ep, errTok := policy.ResolveEndpoints(cfg)
+	return p.resolveEndpoints(ctx, cfg, true)
+}
+
+func (p ProbeEnv) resolveEndpoints(ctx context.Context, cfg string, mixed bool) (policy.Endpoints, string) {
+	ep, errTok := p.controllerEndpoints(ctx, cfg)
 	if errTok != "" {
 		return policy.Endpoints{}, errTok
+	}
+	if !mixed {
+		ep.ProxyAuth = ""
 	}
 	if ep.CtrlCls == "private" || ep.MixedCls == "private" {
 		if e := p.localityError(ctx, ep); e != "" {
 			return policy.Endpoints{}, e
 		}
 	}
-	if ep.ProxyAuth == "" {
+	if mixed && ep.ProxyAuth == "" {
 		ep.ProxyAuth = p.uciProxyAuth(ctx)
 	}
 	return ep, ""
@@ -137,14 +145,16 @@ func (l *localAddrs) add(raw, iface string) {
 }
 
 var (
-	reInetAny   = regexp.MustCompile(`\binet6?\s+([^\s/]+)`)
-	reIfcfgPats = []*regexp.Regexp{
-		regexp.MustCompile(`inet\s+addr:([^\s/]+)`),
-		regexp.MustCompile(`\binet\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)`),
-		regexp.MustCompile(`inet6\s+addr:\s*([^\s/]+)`),
-		regexp.MustCompile(`\binet6\s+([^\s/]+)`),
-	}
-	reFibIP = regexp.MustCompile(`\|--\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\s*$`)
+	reInetAny   = platform.LazyRegexp(`\binet6?\s+([^\s/]+)`)
+	reIfcfgPats = sync.OnceValue(func() []*regexp.Regexp {
+		return []*regexp.Regexp{
+			regexp.MustCompile(`inet\s+addr:([^\s/]+)`),
+			regexp.MustCompile(`\binet\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)`),
+			regexp.MustCompile(`inet6\s+addr:\s*([^\s/]+)`),
+			regexp.MustCompile(`\binet6\s+([^\s/]+)`),
+		}
+	})
+	reFibIP = platform.LazyRegexp(`\|--\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\s*$`)
 )
 
 func (p *ProbeEnv) collectLocal(ctx context.Context) localAddrs {
@@ -157,7 +167,7 @@ func (p *ProbeEnv) collectLocal(ctx context.Context) localAddrs {
 			if len(toks) >= 2 {
 				iface, _, _ = strings.Cut(toks[1], "@")
 			}
-			if m := reInetAny.FindStringSubmatch(ln); m != nil {
+			if m := reInetAny().FindStringSubmatch(ln); m != nil {
 				l.add(m[1], iface)
 			}
 		}
@@ -181,7 +191,7 @@ func (p *ProbeEnv) collectIfconfig(ctx context.Context, l *localAddrs) {
 		if ln != "" && ln[0] != ' ' && ln[0] != '\t' {
 			cur = strings.TrimRight(strings.Fields(ln)[0], ":")
 		}
-		for _, re := range reIfcfgPats {
+		for _, re := range reIfcfgPats() {
 			if m := re.FindStringSubmatch(ln); m != nil {
 				l.add(m[1], cur)
 			}
@@ -220,7 +230,7 @@ func collectFibTrie(l *localAddrs) {
 	l.usable = true
 	last := ""
 	for _, ln := range strings.Split(string(b), "\n") {
-		if m := reFibIP.FindStringSubmatch(ln); m != nil {
+		if m := reFibIP().FindStringSubmatch(ln); m != nil {
 			last = m[1]
 		} else if strings.Contains(ln, "/32 host LOCAL") && last != "" {
 			l.add(last, "")
