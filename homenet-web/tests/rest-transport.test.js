@@ -15,6 +15,7 @@ const SRC = fs.readFileSync(path.join(P.PKG, 'assets', 'api.js'), 'utf8');
 function load(document) {
   const ctx = { console, setTimeout, clearTimeout, JSON, Promise, Date, Math, TextDecoder, AbortController };
   ctx.globalThis = ctx; ctx.window = ctx; ctx.document = document;
+  require('./lang-keys.js').installLabels(ctx);
   vm.createContext(ctx);
   vm.runInContext(SHIPPED, ctx, { filename: 'api.js' });
   return ctx.HomeNetApi;

@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// CurlJSONRPC is the only transport of the Nezha V2 MCP read side: one
+// CurlJSONRPC is the single-request Nezha V2 MCP transport: one
 // HTTPS POST of a single-line compact JSON-RPC body, one buffered reply.
 // The argv is fixed (curlRPCArgs); the URL, the Authorization header and
 // the body travel only through curl's stdin config (-K -), so no token,
@@ -61,6 +61,10 @@ func curlQuote(s string) (string, bool) {
 // curlRPCConfig builds the stdin config: one directive per line, every
 // value double-quoted. The token appears only here, in curl's stdin.
 func curlRPCConfig(url, token string, body []byte) (string, error) {
+	return rpcPostConfig(url, token, body, "")
+}
+
+func rpcPostConfig(url, token string, body []byte, trailer string) (string, error) {
 	u, ok1 := curlQuote(url)
 	h, ok2 := curlQuote("Authorization: Bearer " + token)
 	d, ok3 := curlQuote(string(body))
@@ -69,7 +73,7 @@ func curlRPCConfig(url, token string, body []byte) (string, error) {
 	}
 	return "silent\nurl = " + u + "\nheader = " + h +
 		"\nheader = \"Content-Type: application/json\"\nheader = \"Accept: application/json\"\n" +
-		"data-raw = " + d + "\nwrite-out = \"\\n%{http_code}\\n%{content_type}\"\n", nil
+		"data-raw = " + d + "\nwrite-out = \"\\n%{http_code}\\n%{content_type}" + trailer + "\"\n", nil
 }
 
 // CurlJSONRPC posts body to url with a bearer token. Any curl failure is
@@ -157,21 +161,78 @@ func curlRun(ctx context.Context, args []string, cfg io.Reader) (RPCReply, error
 // curlRunBody is curlRun with body (when not nil) written to a pipe that
 // curl inherits as fd 3.
 func curlRunBody(ctx context.Context, args []string, cfg io.Reader, body []byte) (RPCReply, error) {
+	raw, err := curlBytes(ctx, args, cfg, body, curlRPCMaxReply+512)
+	if err != nil {
+		return RPCReply{}, err
+	}
+	return parseRPCReply(raw)
+}
+
+// CurlReadPair accepts one source and one credential for two fs.read
+// requests. Both limits apply to the wire; no single result authorizes
+// accepting the pair. No retry after an ambiguous transfer.
+func CurlReadPair(ctx context.Context, url, token string, bodies [2][]byte) (out [2]RPCReply, err error) {
+	if ctx.Err() != nil {
+		return out, ErrCurlFailed
+	}
+	const opts = "globoff\nproto = \"=https\"\nproto-redir = \"=https\"\nmax-redirs = \"0\"\nconnect-timeout = \"5\"\nmax-time = \"15\"\nmax-filesize = \"1048576\"\n"
+	cfg := ""
+	for i, body := range bodies {
+		part, e := rpcPostConfig(url, token, body, "\x1e%{size_download}\x1e")
+		if e != nil || len(part) > curlConfigLineMax {
+			return out, ErrCurlConfig
+		}
+		if i == 1 {
+			cfg += "next\n"
+		}
+		cfg += opts + part
+	}
+	// -q must precede all options. Fail early also covers curl versions
+	// without %{exitcode}; verify each status and exact length separately.
+	raw, e := curlBytes(ctx, []string{"-q", "--fail-early", "-K", "-"}, strings.NewReader(cfg), nil, 2*(curlRPCMaxReply+512))
+	if e != nil {
+		return out, e
+	}
+	return parsePair(raw)
+}
+
+func parsePair(raw []byte) ([2]RPCReply, error) {
+	var out, empty [2]RPCReply
+	for i := range out {
+		// RS is absent from valid JSON and HTTP field values. An extra
+		// separator anywhere, including in a header, rejects both replies.
+		frame, tail, ok := bytes.Cut(raw, []byte{0x1e})
+		length, rest, last := bytes.Cut(tail, []byte{0x1e})
+		r, err := parseRPCReply(frame)
+		if !ok || !last || err != nil || len(r.Body) == 0 || len(r.Body) > curlRPCMaxReply ||
+			len(frame) > len(r.Body)+261 || string(length) != strconv.Itoa(len(r.Body)) ||
+			r.HTTPCode < 200 || r.HTTPCode >= 600 || !bytes.HasPrefix(frame[len(r.Body):], []byte("\n"+strconv.Itoa(r.HTTPCode)+"\n")) {
+			return empty, ErrCurlFailed
+		}
+		out[i], raw = r, rest
+	}
+	if len(raw) != 0 {
+		return empty, ErrCurlFailed
+	}
+	return out, nil
+}
+
+func curlBytes(ctx context.Context, args []string, cfg io.Reader, body []byte, limit int) ([]byte, error) {
 	var out limitedBuffer
-	out.max = curlRPCMaxReply + 512
+	out.max = limit
 	cmd := newCmd("curl", args, nil, "", cfg, &out, io.Discard)
 	var err error
 	var pw *os.File
 	if body != nil {
 		pr, w, perr := os.Pipe()
 		if perr != nil {
-			return RPCReply{}, ErrCurlFailed
+			return nil, ErrCurlFailed
 		}
 		cmd.ExtraFiles, pw = []*os.File{pr}, w
 		defer pr.Close()
 	}
 	if err := cmd.Start(); err != nil {
-		return RPCReply{}, ErrCurlFailed
+		return nil, ErrCurlFailed
 	}
 	if pw != nil {
 		cmd.ExtraFiles[0].Close()
@@ -195,12 +256,12 @@ func curlRunBody(ctx context.Context, args []string, cfg io.Reader, body []byte)
 			pw.Close()
 		}
 		<-done
-		return RPCReply{}, ErrCurlFailed
+		return nil, ErrCurlFailed
 	}
 	if code, werr := exitStatus(cmd, err); werr != nil || code != 0 || out.over {
-		return RPCReply{}, ErrCurlFailed
+		return nil, ErrCurlFailed
 	}
-	return parseRPCReply(out.Bytes())
+	return out.Bytes(), nil
 }
 
 // parseRPCReply splits "<body>\n<code>\n<content type>".

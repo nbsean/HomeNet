@@ -67,7 +67,8 @@ test('the generated index keeps one version across all LuCI srcdoc script and st
 	assert.equal(r.fetches[0].init.cache, 'no-store');
 	const doc = r.byId('hn-console').srcdoc;
 	const refs = Array.from(doc.matchAll(/\s(?:src|href)="([^"#][^"]*)"/g), m => m[1]);
-	assert.equal(refs.length, 9);
+	assert.equal(refs.length, 6);
+	assert.doesNotMatch(doc, /page-(?:routes|vps|maintenance)\.js/);
 	for (const url of refs) {
 		assert.ok(url.startsWith('/luci-static/resources/homenet-web/'));
 		assert.ok(url.endsWith('?v=' + id));

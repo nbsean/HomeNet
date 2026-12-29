@@ -62,6 +62,9 @@ func runSecretBatch(p map[string]any) map[string]any {
 			if len(res.Errors) > 0 {
 				return cfgValidation(res.Errors)
 			}
+			if out := checkRuleSetFormats(nil, res.Doc); out != nil {
+				return out
+			}
 			if out := tx.checkBusinessChange(intent.Loaded{Valid: true}, res.Doc, p); out != nil {
 				return out
 			}

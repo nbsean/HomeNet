@@ -15,17 +15,21 @@ import (
 // (KEEP_SNAPSHOTS-1, at least 1) under the already-held engine lock, then
 // policy.CreateSnapshot. Returns the archive path or "" on failure.
 func (e *Engine) createSnapshot() string {
+	return e.snapshotForApply(true)
+}
+
+// A temporary checkpoint for a byte-identical reload must never evict
+// an older recovery point just to make room for another copy.
+func (e *Engine) snapshotForApply(retain bool) string {
 	if !e.snapshotVersionOK() {
 		return ""
 	}
 	if os.MkdirAll(e.Env.BackupDir, 0o700) != nil || os.Chmod(e.Env.BackupDir, 0o700) != nil {
 		return ""
 	}
-	keep := e.Env.KeepSnapshots - 1
-	if keep < 1 {
-		keep = 1
+	if retain {
+		e.prune(max(1, e.Env.KeepSnapshots-1))
 	}
-	e.prune(keep)
 	res := policy.CreateSnapshot(e.Env.BackupDir, e.Env.SnapshotRoot, e.Env.OpenClashDir,
 		e.Env.MinFreeMiB, e.liveCfg(), e.Env.RestoreRoot)
 	out, errText, code := res.OutText, res.ErrText, res.Code

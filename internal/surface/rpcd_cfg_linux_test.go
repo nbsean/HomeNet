@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nbsean/HomeNet/internal/intent"
 	"github.com/nbsean/HomeNet/internal/platform"
 )
 
@@ -194,6 +195,44 @@ func toStrings(v any) []string {
 		out = append(out, x.(string))
 	}
 	return out
+}
+
+func TestRuleSetFormatEdits(t *testing.T) {
+	b := newCfgBox(t)
+	set := map[string]any{"id": "legacy", "behavior": "classical", "format": "mrs", "url_ref": "sub_a"}
+	doc := map[string]any{"schema_version": 5, "airports": minimalIntent()["airports"], "rule_sets": []any{set}}
+	b.fail("secret_batch", js(t, map[string]any{"initial": doc, "items": []any{
+		map[string]any{"ref": "sub_a", "type": "url", "value": cfgCanaryURL},
+	}}), codeValidation)
+	for _, name := range []string{"intent.json", "secrets.yaml"} {
+		if _, err := os.Lstat(filepath.Join(b.etc, name)); !os.IsNotExist(err) {
+			t.Fatal("invalid provider published")
+		}
+	}
+	b.seed()
+	write := func(rev int) map[string]any { return map[string]any{"base_revision": rev, "intent": doc} }
+	errBody := b.fail("intent_set", js(t, write(0)), codeValidation)
+	if errBody["errors"].([]any)[0].(map[string]any)["path"] != "rule_sets[0].format" {
+		t.Fatal("missing format diagnostic")
+	}
+	// Seed an old file through the unchanged storage codec.
+	if err := intent.Save(b.etc, doc, 1); err != nil {
+		t.Fatal(err)
+	}
+	if b.ok("intent_get", nil)["valid"] != true {
+		t.Fatal("lost read access to old configuration")
+	}
+	if b.ok("intent_set", write(1))["revision"] != float64(1) {
+		t.Fatal("changed legacy entry on round trip")
+	}
+	set["id"] = "changed"
+	b.fail("intent_set", js(t, write(1)), codeValidation)
+	set["behavior"] = "domain"
+	b.ok("intent_set", write(1))
+	set["behavior"] = "ipcidr"
+	b.ok("intent_set", write(2))
+	set["behavior"], set["format"] = "classical", "text"
+	b.ok("intent_set", write(3))
 }
 
 func TestCfgIntentSetConflictAndValidationRejected(t *testing.T) {

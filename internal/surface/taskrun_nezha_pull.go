@@ -31,7 +31,7 @@ func nezhaPullAction(ctx context.Context, log io.Writer) task.Result {
 	}
 	out := nezha.Pull(ctx, nezha.PullSpec{
 		Etc: etc, URL: cfg.URL, Token: cfg.Token, Whitelist: cfg.Whitelist, Tools: cfg.Tools,
-		Call: nezhaCaller, Log: func(s string) { fmt.Fprintln(log, "[homenet][WARN] nezha: "+s) },
+		Call: nezhaCaller, ReadPair: platform.CurlReadPair, Log: func(s string) { fmt.Fprintln(log, "[homenet][WARN] nezha: "+s) },
 	})
 	cfg.Token = ""
 	for _, w := range out.Warnings {

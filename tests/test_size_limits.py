@@ -108,7 +108,7 @@ class TestSizeLimits(unittest.TestCase):
 
     def test_growth_and_hard_limits(self) -> None:
         caps = limits()
-        self.assertEqual(caps["GO_BIN_HARD"], 7340032)
+        self.assertEqual(caps["GO_BIN_HARD"], 8 * 1024 * 1024)
         for backend in catalog.BACKENDS:
             self.assertEqual(package_limits(backend), 3145728)
         self.assertEqual(caps["WWW_SHIPPED_CAP"], 483328)

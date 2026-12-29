@@ -252,6 +252,12 @@ func (p *FrozenProjections) RecoveryPools(raw []byte) (pools, groups []string) {
 // RecoveryTargets also identifies the single shared landing behind both
 // REJECT-first sensitive exits. Never infer a pool from controller labels.
 func (p *FrozenProjections) RecoveryTargets(raw []byte) (pools, groups []string, shared string) {
+	return p.RecoveryBindings(raw, nil)
+}
+
+// RecoveryBindings also records the candidate members that may prove
+// each dedicated exit. A successful check of an unrelated pool is useless.
+func (p *FrozenProjections) RecoveryBindings(raw []byte, bindings map[string][]string) (pools, groups []string, shared string) {
 	if p != nil && (p.inputs.IndexSum == "" || sha256Hex(raw) != p.inputs.Sum) {
 		return
 	}
@@ -320,6 +326,9 @@ func (p *FrozenProjections) RecoveryTargets(raw []byte) (pools, groups []string,
 			}
 			bound = true
 			addPool(member)
+			if bindings != nil && name != gProxies {
+				bindings[name] = append(bindings[name], member)
+			}
 			if g.typ == "fallback" && len(g.proxies) == 2 && g.proxies[0] == "REJECT" {
 				if name == gAI {
 					ai = member

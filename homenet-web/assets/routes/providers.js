@@ -62,7 +62,7 @@
      expiry when the provider sends them. 立即更新 re-fetches one subscription through the core controller
      (task_start_sub_update): no restart, the current nodes stay if the fetch fails. The core also refreshes
      every subscription on its own every 24 h. */
-  const SUB_WARN_DAYS = 7, SUB_WARN_LEFT = 0.1;
+  const SUB_WARN_DAYS = 7;
   function subBusy() { return !!(S.activeTask && S.activeTask.state === 'running'); }
   function subLine(id) {
     if (!hasCap('sub_update')) return '';
@@ -78,12 +78,23 @@
     const online=H.subOnline(s);
     parts.push('节点 ' + s.nodes + '（在线 ' + online + '）');
     parts.push(s.updated_at ? '更新于 ' + fmtAt(s.updated_at) : '尚未拉取成功');
-    if (s.total > 0) {
-      const used = Math.max(0, (s.upload > 0 ? s.upload : 0) + (s.download > 0 ? s.download : 0)), left = Math.max(0, s.total - used);
+    // Missing counters are -1 on the wire. Check every operand and the sum
+    // before showing even a partial bar. Rounded percentages are display only.
+    const count = n => Number.isSafeInteger(n) && n >= 0;
+    const used = count(s.upload) && count(s.download) ? s.upload + s.download : -1;
+    const traffic = count(used) && count(s.total) && s.total > 0;
+    const low = traffic && !s.stale && s.total - used <= s.total / 10;
+    if (traffic) {
       parts.push('已用 ' + fmtBytes(used) + ' / ' + fmtBytes(s.total));
-      if (left / s.total <= SUB_WARN_LEFT) pills.push(['amber', '流量即将用完']);
+      if (low) pills.push(['amber', '流量即将用完']);
     }
-    const days = Number.isSafeInteger(s.expire) && s.expire > 0 && s.expire <= 8640000000000 ? Math.floor((s.expire * 1000 - Date.now()) / 86400000) : null;
+    // Keep an absolute date when the clocks disagree. Never derive a warning
+    // from a stale snapshot, a missing timestamp or an unset system clock.
+    const expiry = count(s.expire) && s.expire > 0 && s.expire <= 8640000000000;
+    const now = Date.now();
+    const current = !s.stale && now >= Date.UTC(2020,0) && typeof st.at==='string' &&
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(st.at) && Math.abs(Date.parse(st.at)-now) <= 300000;
+    const days = expiry && current ? Math.floor((s.expire * 1000 - now) / 86400000) : null;
     if (days !== null) {
       parts.push('到期 ' + fmtDay(s.expire));
       if (days < 0) pills.push(['red', '已过期']);
@@ -95,20 +106,18 @@
     if (s.nodes === 0) pills.push(['red', '没有节点']);
     /* v2.4.x: a compact traffic bar when the provider reports a total (amber below 10 % left) */
     let bar = '';
-    if (s.total > 0) {
-      const used = Math.max(0, (s.upload > 0 ? s.upload : 0) + (s.download > 0 ? s.download : 0));
-      bar = '<div class="bar-track sub-bar"><div class="bar-fill' + ((s.total - used) / s.total <= SUB_WARN_LEFT ? ' amber' : '') + '" style="width:' + Math.min(100, Math.round(used / s.total * 100)) + '%;"></div></div>';
+    if (traffic) {
+      bar = '<div class="bar-track sub-bar"><div class="bar-fill' + (low ? ' amber' : '') + '" style="width:' + Math.min(100, Math.round(used / s.total * 100)) + '%;"></div></div>';
     }
-    const used = Math.max(0, s.upload || 0) + Math.max(0, s.download || 0);
-    const pct = Math.round(used * 1000 / s.total) / 10;
+    const pct = traffic ? Math.round(used * 1000 / s.total) / 10 : null;
     return '<div class="sub-data" id="subSt_' + esc(id) + '">' +
       '<div class="sourceOnline"><div class="countLine"><span class="mobileLabel">在线</span><b>' + esc(online) + '</b> / ' + esc(s.nodes) + '</div>' +
       '<div class="sourceMeta">' + (s.updated_at ? esc(fmtAt(s.updated_at).slice(5)) + ' 更新' : '尚未更新') + '</div></div>' +
-      '<div class="sourceTraffic">' + (s.total > 0 ? '<div class="quantity"><span><span class="mobileLabel">已用 </span>' +
-        esc(fmtBytes(used)) + ' / ' + esc(fmtBytes(s.total)) + '</span><b class="' + (pct >= 90 ? 'high' : '') + '">' + pct + '%</b></div>' + bar : '—') + '</div>' +
-      '<div class="sourceExpiry"><div class="dateText">' + (days === null ? (s.expire === 0 ? '无到期限制' : '未提供') : '<span class="mobileLabel">到期 </span>' + esc(fmtDay(s.expire))) +
+      '<div class="sourceTraffic">' + (traffic ? '<div class="quantity"><span><span class="mobileLabel">已用 </span>' +
+        esc(fmtBytes(used)) + ' / ' + esc(fmtBytes(s.total)) + '</span><b class="' + (low ? 'high' : '') + '">' + pct + '%</b></div>' + bar : '未知') + '</div>' +
+      '<div class="sourceExpiry"><div class="dateText">' + (!expiry ? (s.expire === 0 ? '无到期限制' : '未提供') : '<span class="mobileLabel">到期 </span>' + esc(fmtDay(s.expire))) +
       '</div><div class="sourceMeta ' + (days < 0 ? 'expired' : days !== null && days <= SUB_WARN_DAYS ? 'high' : '') + '">' +
-      (days === null ? '' : days < 0 ? '已过期' : days === 0 ? '今天到期' : '剩余 ' + days + ' 天') + '</div></div>' +
+      (days === null ? (expiry ? '未知' : '') : days < 0 ? '已过期' : days === 0 ? '今天到期' : '剩余 ' + days + ' 天') + '</div></div>' +
       '<div class="sourceMore item-meta">' + pills.map(p => '<span class="pill ' + p[0] + '">' + esc(p[1]) + '</span> ').join('') + esc(parts.join(' · ')) + '</div>'+
       (s.stale?'<div class="sourceAlert item-meta" role="status">'+(subFails&&st.reason!=='invalid_provider'?'内核状态读取失败':'状态不完整')+' · 上次缓存 '+hhmm(s.stale)+'</div>':'')+issue+'</div>';
   }
@@ -191,7 +200,7 @@
     if($('exitRegion'))$('exitRegion').dispatchEvent(new Event('refresh'));
     for(const {id} of S.draft?.subs||[]){
       const el=$('subSt_'+id);
-      if(el&&(!ok||!previous?.available||JSON.stringify(previous.subs?.find(s=>s.id===id))!==JSON.stringify(st.subs.find(s=>s.id===id))))el.outerHTML=subLine(id);
+      if(el&&(!ok||!previous?.available||previous.at!==st.at||JSON.stringify(previous.subs?.find(s=>s.id===id))!==JSON.stringify(st.subs.find(s=>s.id===id))))el.outerHTML=subLine(id);
     }
     subStale();
     return ok;
@@ -200,7 +209,7 @@
   function subResetReads() { sourceBaseline=null; checkedProviders = ''; serviceStatus = null; serviceRead = 0; serviceBusy = false; ++serviceEpoch; S.subNotes=null; S.subStatus = null; S.subReadAt = 0; subFails = 0; subLastOk = 0; }
   function subPollStart() { ++subEpoch; subPollBusy = false; subActiveAt = Date.now(); subAuthDead = false; if (!subPoll) subPoll = setInterval(subRefresh, SUB_POLL_MS); }
   function subPollStop() { ++subEpoch; subPollBusy = false; subResetReads(); if (subPoll) { clearInterval(subPoll); subPoll = 0; } }
-  subPollStart();
+  if (H.api?.isAuthed?.()) subPollStart();
   function subscriptionError(snap,r){
     if(snap.reason==='core_changed'||r?.pid_same===false&&r?.diagnostic)return '内核状态已变化，请刷新核对';
     const reason=({

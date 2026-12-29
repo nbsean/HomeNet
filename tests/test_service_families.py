@@ -510,7 +510,7 @@ class ServiceRelease(unittest.TestCase):
             key = (www / "asset.txt").read_bytes()
             self.assertNotEqual(original, key, script.name)
             self.assertIn(key, (www / "lang-en.js").read_bytes())
-            self.assertEqual((www / "index.html").read_bytes().count(b"?v=" + key), 9)
+            self.assertEqual((www / "index.html").read_bytes().count(b"?v=" + key), 6)
             script.write_bytes(data)
         self.invoke("--write-web")
         self.assertEqual((www / "asset.txt").read_bytes(), original)

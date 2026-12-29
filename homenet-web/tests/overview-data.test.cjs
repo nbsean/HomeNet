@@ -10,6 +10,7 @@ const vm = require('node:vm');
 const packageVersion = require('./paths.js').packageVersion();
 const source = join(__dirname,'..',process.argv.includes('--built')?'www':'assets','api.js');
 const context = {window:{fetch(){assert.fail('projection must not fetch')}}};
+if(process.argv.includes('--built')) require('./lang-keys.js').installLabels(context.window);
 vm.runInNewContext(readFileSync(source,'utf8'),context,{filename:'api.js'});
 const api = context.window.HomeNetApi;
 const view = api._adapter.viewStatus;

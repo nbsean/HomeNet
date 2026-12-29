@@ -11,6 +11,26 @@ CI、发布与路由器端辅助脚本：
 - `release-build.sh`：离线可复现发布构建脚本（由 `.github/workflows/release.yml` 与本地发布共用）。
 - `g2-final-gates.sh` / `g3-final-gates.sh` / `size-gate.sh` / `size-limits.conf`：CI 门禁、二进制与前端体积上限统一配置。
 
+## 离线筛选大规则集
+
+在断网的 Linux 构建环境中，用独立核验过的 Mihomo 和 Python 3.9 以上版本运行 `offline_mrs.py`。仅输入**同一目标、同一行为**的单个纯文本 provider。原始规则顺序、例外和 DNS 策略留在原配置。禁止合并手写规则、不同目标、正则、禁用项或带 `no-resolve` 的规则。工具不读取项目配置，不下载规则，也不会写入路由器。
+
+```sh
+python3 scripts/offline_mrs.py --behavior domain --source ./domains.txt \
+  --tool ./mihomo --tool-sha256 "$VERIFIED_MIHOMO_SHA256" --out ./review-domain
+```
+
+- `domain` 每行一个 ASCII 域名，接受精确域名、`+.example.test` 和 `*.example.test`。这三种写法分开校验。拒绝尾点、不明确的前导点、重复和无效行，避免转换时被静默舍弃。`ipcidr` 每行一个带数字前缀长度的标准 IPv4 或 IPv6 网络，按地址族比较覆盖范围。不接受 `classical`。
+- 源文件最多 4 MiB、20 万行。256 条及以下保留文本。其他文件达到 1 万条或 256 KiB 才调用转换器。原文和反解结果须规范化一致，文件字节数与按 4 KiB 向上取整的占用都至少减少 40%，才输出 `review_mrs` 和 `provider.mrs`。体积达标不能证明加载提速。
+- 输出目录必须是新目录。把 `source.txt` 和 `report.json` 留在构建机，后者记录原文、规范化集合与转换制品摘要。转换时还记录工具和反解文本摘要。工具摘要必须来自独立可信来源。`keep_text`、报错、缺少完整报告或摘要不符时沿用原格式、引用和缓存。
+- 上线前用实际目标内核分别加载原文与候选文件，抽查后缀根、通配、规则优先级、重叠网段、IPv6 及敏感 DNS。出现差异即弃用。确认无差异后，仅经既有可信 URL 的规则集引用选择 `mrs`，不要覆盖公共缓存目录。保留原引用与缓存以便恢复。低内存环境可能跳过 MRS 反解，检查不完整时不能判定为无冲突。
+
+## 只读检查 VPS 传输参数
+
+在已授权的 Linux 环境运行 `python3 scripts/vps_transport_check.py --interface eth0 --seconds 5`，把接口名换成实际出口。脚本只读取本网络命名空间的内核参数和 UDP 错误计数，可选用已安装的 `tc` 查看该接口实际队列。它不建立业务连接，不安装工具、不加载模块、不写内核参数。
+
+`rmem_max` 和 `wmem_max` 的参考上限各为 7 MiB。低于参考值只提示进一步测量。Linux 套接字回读值可能包含额外开销，不能直接和上限对比。UDP 错误增量涵盖本命名空间所有业务。可用 TCP 拥塞算法和默认值也不能证明既有连接的实际算法。无权限、缺少读数或计数器重置时显示 `unknown`。模板与宿主机默认配置均保持原值。
+
 ## 可选的低峰值内核准备
 
 仅适用于可信、已用 UPX 压缩的 Linux Mihomo 可执行文件。在有 Python 3 和 UPX 的电脑上运行。先用发布方校验和确认输入来源，或用已核实的本机内核摘要确认副本一致。不要对来源不明的文件运行解包工具。
@@ -46,7 +66,7 @@ python3 scripts/prepare-mihomo-core.py ./clash_meta ./mihomo.unpacked --sha256 "
 
 ### 路由器体积预算
 
-两个架构均按原始模块路径执行 `go build`。共享预算见 `scripts/size-limits.conf`，各包格式的独立上限见 `scripts/packages/<后端>/limits.conf`。每种架构的静态主程序不超过 7 MiB，每件压缩核心包不超过 3 MiB，实际安装的 Web 文件合计不超过 472 KiB。任一超限均停止。设备内存预检独立执行。
+两个架构均用 `go build` 直接编译仓库源码，保留原始模块路径和发行堆栈的源码行号。共享预算见 `scripts/size-limits.conf`，各包格式的独立上限见 `scripts/packages/<后端>/limits.conf`。每种架构的静态主程序不超过 8 MiB，每件压缩核心包不超过 3 MiB，实际安装的 Web 文件合计不超过 472 KiB。任一超限均停止。设备内存预检独立执行。
 
 生成目录和实际安装分别计量。`WWW_SOURCE_CAP` 限制生成后、剥离前的 `homenet-web/www/`，为 480 KiB。生成目录超过 400 KiB 提醒复查，达到 480 KiB 仍可通过。`WWW_SHIPPED_CAP` 限制解包后安装到 `/usr/share/homenet/www/` 的文件，为 472 KiB。公共封装读取同一预算，边界值由 `tests/test_size_limits.py` 核对。配置缺项、重名或数字格式有歧义时停止检查并报错。
 

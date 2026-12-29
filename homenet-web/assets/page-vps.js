@@ -210,75 +210,10 @@
       (outdated ? '<button type="button" class="btn ghost sm btn-mn-up" data-id="' + esc(v.id) + '">升级内核</button>' : '') + '</div>';
   }
   function groupOf(s, gid) { return (s.groups || []).find(g => g.id === gid) || { members: [], others: [], type: '' }; }
-  /* v2.4.0: kernel upgrade summary, and the nodes whose upgrade and rollback both failed */
-  function upCount(d, k) {
-    const e = (d.events || []).find(x => /^upgrade_summary /.test(x));
-    const m = e && new RegExp(k + '=(\\d+)').exec(e);
-    return m ? Number(m[1]) : 0;
-  }
-  function upSum(d) {
-    if (!(d.events || []).some(x => /^upgrade_summary /.test(x))) return '';
-    return '；已升级：' + upCount(d, 'upgraded') + (upCount(d, 'rolled_back') ? '，升级失败已回到原版本：' + upCount(d, 'rolled_back') : '');
-  }
-  function upgradeNotes(d) {
-    const checks=d.upgrade_checks||[], notes=checks.map(n=>{
-      const back=n.action==='upgrade_failed_rolled_back';
-      const state=({running:'节点进程运行中',inactive:'节点未正常运行'})[n.process]||'节点状态未确认';
-      const cert=({unexpired:'证书未过期',pending:'证书待核验',certificate:'请核对证书有效期及续期结果',unknown:'证书 · 未提供'})[n.cert];
-      return {text:[n.name,back?'已回滚':'已升级',state,cert].filter(Boolean).join(' · '),
-        warn:back||n.process!=='running'||!!n.cert&&n.cert!=='unexpired'};
-    });
-    if(!upSum(d)||checks.length!==upCount(d,'upgraded')+upCount(d,'rolled_back'))
-      notes.push({text:'缺少同批记录，节点状态未确认',warn:true});
-    for(const e of d.events||[]){
-      const m=/^node ([a-z0-9_]{1,24}) skipped_(stopped|unknown|cleanup_failed)$/.exec(e);
-      if(m)notes.push({text:m[1]+' · '+({stopped:'已跳过 · 已停机',unknown:'已跳过 · 状态未确认',cleanup_failed:'已跳过 · 待清理'})[m[2]],warn:true});
-    }
-    notes.push({text:(d.router_synced === true ? '路由器已同步 · ' : '')+'公网连通性待实测'});
-    return notes;
-  }
-  /* a failed task carries no result: the VPS lines are in the task log. The last line
-     "homenet-nodes: error: upgrade_failed_nodes a,b[,+N]" names every node (it survives the log
-     tail); the per-node lines are a fallback */
-  function upFail(snap) {
-    const logs = snap.log_tail || [];
-    let bad = [];
-    for (const l of logs) {
-      const m = /homenet-nodes: error: upgrade_failed_nodes ([a-z0-9_,+]{1,200})/.exec(l);
-      if (m) bad = m[1].split(',').map(x => /^\+\d+$/.test(x) ? '其余节点数：' + x.slice(1) : x);
-    }
-    if (!bad.length) bad = logs.map(l => /homenet-nodes: node ([a-z0-9_]{1,24}) upgrade_failed_(?:rollback_failed|no_previous_image)\b/.exec(l)).filter(Boolean).map(m => m[1]);
-    return bad.length ? '：' + bad.join('、') + ' 升级失败且没能回到原版本，节点现在没有运行，请检查服务器' : '';
-  }
   function runNodes(vpsId, title, action, options, pat) {
     return runTask(title, 'task_start_vps_nodes', { vps_id: vpsId, action: action, options: options, pat: pat }, {
-      onDone: snap => nodeResult(snap, title, action)
+      onDone: snap => H.nodeResult(snap, title, action)
     }).catch(showError);
-  }
-  function nodeResult(snap, title, action) {
-    const d = snap.result || {};
-    const hint = (d.cloud_firewall_hint || []).length ? '；如有云厂商安全组，请放行 ' + d.cloud_firewall_hint.join('、') : '';
-    const rm = d.router_nodes_removed || {};
-    const kept = Object.keys(rm).filter(k => rm[k] === 'in_pool');
-    const gone = Object.keys(rm).filter(k => rm[k] === 'removed');
-    const cdn = (d.notices || []).filter(x => /^reality_target_cdn /.test(x)).map(x => x.split(' ')[2]);
-    const cdnHint = cdn.length ? '；伪装目标由 CDN 提供（' + cdn.join('、') + '），服务器可能被人借去中转该 CDN 的其他网站，建议换一个不走 CDN 的网站' : '';
-    const sync = snap.state === 'ok' && d.router_synced !== true ? '；'+H.syncState(d)+'。请点「立即拉取状态」，不要重复部署' : '';
-    toast(snap.state === 'ok' ? title + '完成' + sync + hint + cdnHint + (gone.length ? '；路由器上的 ' + gone.join('、') + ' 已删除，请查看改动并应用' : '') +
-      (kept.length ? '；' + kept.join('、') + ' 仍在落地池中，已保留' : '') + upSum(d)
-      : title + '未成功' + upFail(snap));
-    /* v2.4.x: the same conclusions stay in the task banner until it is closed */
-    const cut = (x) => x.replace(/^[；：]/, '');
-    H.setTaskNote([
-      { text: cut(upFail(snap)), bad: true },
-      { text: ({running:'节点进程运行中，公网连通性待实测',inactive:'节点未正常运行',certificate:'请核对证书有效期及续期结果',unknown:'缺少同批记录，节点状态未确认'})[d.node_check]||'',warn:!!d.node_check&&d.node_check!=='running' },
-      { text: ({ready:'已列入导出，可导入',limited:'超出导出上限',display:'仅展示，无法导入',unknown:'未确认可导入'})[d.node_import]||'',warn:d.node_import!=='ready' },
-      { text: cut(sync), warn: true }, { text: cut(hint) }, { text: cut(cdnHint), warn: true },
-      { text: gone.length ? '路由器上的 ' + gone.join('、') + ' 已删除，请查看改动并应用' : '' },
-      { text: kept.length ? kept.join('、') + ' 仍在落地池中，已保留' : '' },
-      { text: cut(upSum(d)) },
-      ...(action==='upgrade'&&snap.state==='ok'?upgradeNotes(d):[])
-    ], snap.task_id);
   }
   /* One-time PAT dialog (v2.3.0): intro, optional fields, the PAT input (memory only, cleared on
      submit and on close) and a confirm button enabled only by a well-formed PAT. ids: <px>Pat,
@@ -468,5 +403,5 @@
     H.all('.btn-mn-imp').forEach(b => b.addEventListener('click', () => importNode(Number(b.dataset.id), b.dataset.name, b.dataset.from)));
   }
 
-  Object.assign(H, { patModal, NODE_PROTO_ZH, nodesBlock, bindNodes, openDiscover, nodeResult });
+  Object.assign(H, { patModal, NODE_PROTO_ZH, nodesBlock, bindNodes, openDiscover });
 })();

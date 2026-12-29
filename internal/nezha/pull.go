@@ -2,6 +2,7 @@ package nezha
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ type PullSpec struct {
 	Whitelist  []int
 	Tools      []string
 	Call       Caller
+	ReadPair   func(context.Context, string, string, [2][]byte) ([2]platform.RPCReply, error)
 	Log        func(string)
 	Now        func() time.Time
 	// Budget caps the whole pull (0 = PullBudget). T-C V2-5.
@@ -60,7 +62,7 @@ func Endpoint(panel string) (string, bool) {
 	return strings.TrimRight(panel, "/") + "/mcp", true
 }
 
-// Pull runs meta.whoami, server.list and one fs.read per whitelisted VPS.
+// Pull runs meta.whoami, server.list and permitted export/status reads.
 // Every failure keeps the last-known-good cache and makes the VPS unknown:
 // nothing is ever marked offline unless the panel itself reports it.
 func Pull(ctx context.Context, s PullSpec) Outcome {
@@ -94,6 +96,12 @@ func Pull(ctx context.Context, s PullSpec) Outcome {
 			return finish(s, prev, st, "whoami_"+FailClass(err))
 		}
 		st.Warnings = scopeWarnings(w, s.Whitelist, c.tools["fs.read"])
+		// Only bulk pulls with explicit inventory and file permissions can
+		// combine reads. Preserve the parallel single-target action.
+		if s.listTarget == 0 && len(s.Whitelist) > 1 && s.ReadPair != nil &&
+			slices.Contains(w.Scopes, scopeInventory) && slices.Contains(w.Scopes, scopeRead) && slices.Contains(w.Scopes, scopeWrite) {
+			c.pairIDs = w.ServerIDs
+		}
 	} else {
 		st.Warnings = []Warning{{Code: WarnScopeUnknown}}
 	}
@@ -173,8 +181,14 @@ func (c *client) pullOne(ctx context.Context, s PullSpec, prev State, id int, on
 		status = make(chan statusRead, 1)
 		go func() { status <- statusClient.readStatus(ctx, id) }()
 	}
-	raw, reason := readRemote(ctx, c.tool, id, ExportPath, MaxExportBytes)
+	var raw []byte
 	var nodes *NodesStatus
+	paired := state == StatusOnline && hasInt(c.pairIDs, id)
+	if paired {
+		raw, reason, nodes = c.readPair(ctx, s, id, old.Nodes == nil)
+	} else {
+		raw, reason = readRemote(ctx, c.tool, id, ExportPath, MaxExportBytes)
+	}
 	if status != nil {
 		sr := <-status
 		nodes = sr.nodes
@@ -191,7 +205,7 @@ func (c *client) pullOne(ctx context.Context, s PullSpec, prev State, id int, on
 	// The remote publisher may be between two atomic writes. An explicit
 	// mismatch must never clear or replace a previously verified pair.
 	match := func(digest string) bool {
-		if status == nil {
+		if status == nil && !paired {
 			sr := c.readStatus(ctx, id)
 			nodes = sr.nodes
 			if accessFailure(sr.reason) {
@@ -262,8 +276,54 @@ func accessFailure(reason string) bool {
 	return strings.HasSuffix(reason, "_auth") || strings.HasSuffix(reason, "_missing_write") || strings.HasSuffix(reason, "_missing_read")
 }
 
+// Reserve both IDs only after verifying target visibility. Only these
+// two predefined, read-only paths can share the request context.
+func (c *client) readPair(ctx context.Context, s PullSpec, id int, legacy bool) ([]byte, string, *NodesStatus) {
+	var bodies [2][]byte
+	for i, args := range [...]map[string]any{readArgs(id, ExportPath, MaxExportBytes), readArgs(id, StatusPath, maxStatusBytes)} {
+		c.next++
+		body, err := requestBody(c.next, "tools/call", map[string]any{"name": "fs.read", "arguments": args})
+		if err != nil {
+			return nil, "fs_read_parse", nil
+		}
+		bodies[i] = body
+	}
+	rs, err := s.ReadPair(ctx, c.url, c.tok, bodies)
+	if err != nil || ctx.Err() != nil {
+		return nil, "fs_read_transport", nil
+	}
+	var files [2][]byte
+	var reasons [2]string
+	for i, r := range rs {
+		result, err := parseResult(r, c.next-1+i)
+		if err != nil {
+			return nil, "fs_read_" + FailClass(err), nil
+		}
+		var file fsReadResult
+		if err := decodeTool(result, "fs.read", &file); err != nil {
+			reasons[i] = "fs_read_" + FailClass(err)
+		} else {
+			files[i], reasons[i] = checkRead(file)
+		}
+	}
+	// Only an explicit missing optional file with no prior status can
+	// qualify a legacy export. Never delete an export on two missing files.
+	if legacy && reasons[0] == "" && reasons[1] == "fs_read_"+FailNotFound {
+		return files[0], "", nil
+	}
+	sr := statusResult(files[1], reasons[1], id)
+	if sr.reason != "" {
+		return nil, sr.reason, nil
+	}
+	return files[0], reasons[0], sr.nodes
+}
+
 func (c *client) readStatus(ctx context.Context, id int) statusRead {
 	raw, reason := readRemote(ctx, c.tool, id, StatusPath, maxStatusBytes)
+	return statusResult(raw, reason, id)
+}
+
+func statusResult(raw []byte, reason string, id int) statusRead {
 	if reason != "" {
 		return statusRead{reason: "node_status_" + strings.TrimPrefix(reason, "fs_read_")}
 	}

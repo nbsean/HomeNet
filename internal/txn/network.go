@@ -29,7 +29,11 @@ func (e *Engine) recoverNetwork(ctx context.Context, h *hotState, raw []byte) bo
 		}
 		frozen = v.frozen
 	}
-	pools, groups, shared := frozen.RecoveryTargets(raw)
+	var bindings map[string][]string
+	if h.early() {
+		bindings = make(map[string][]string)
+	}
+	pools, groups, shared := frozen.RecoveryBindings(raw, bindings)
 	if frozen != nil && groups == nil {
 		return false
 	}
@@ -44,6 +48,7 @@ func (e *Engine) recoverNetwork(ctx context.Context, h *hotState, raw []byte) bo
 	started := time.Now()
 	for attempt := 0; attempt < 5; attempt++ {
 		if attempt != 0 {
+			h.waitNormal(check)
 			e.sleep(check, attempt)
 		}
 		if check.Err() != nil || readPressure() != nil {
@@ -64,6 +69,10 @@ func (e *Engine) recoverNetwork(ctx context.Context, h *hotState, raw []byte) bo
 		}
 		// Leave a separate budget for real requests even on a dead pool.
 		probe, stop := context.WithTimeout(check, 7*time.Second)
+		var proofs map[string]runtime.DelayProof
+		if len(bindings) > 0 && h.early() {
+			proofs = make(map[string]runtime.DelayProof)
+		}
 		daily := !requireDaily
 		unavailable := false
 		for _, name := range targets {
@@ -80,6 +89,8 @@ func (e *Engine) recoverNetwork(ctx context.Context, h *hotState, raw []byte) bo
 				}
 				body := e.ctlBody(probe, h.running, "/proxies/Proxies")
 				daily = probe.Err() == nil && runtime.DailyDelay(strings.TrimSuffix(out, "\n200"), body, start, end)
+			} else if proofs != nil && !timeout && code == "200" {
+				proofs[name] = runtime.MeasuredDelay(strings.TrimSuffix(out, "\n200"), start, time.Now())
 			}
 			if (name == "Proxies" || name == shared) && code == "503" {
 				unavailable = true
@@ -116,6 +127,13 @@ func (e *Engine) recoverNetwork(ctx context.Context, h *hotState, raw []byte) bo
 			continue
 		}
 		restricted := groups == nil
+		if h.early() && (restricted || len(groups) != 0) {
+			if !restricted && len(proofs) > 0 && e.hotGroups(check, h.running, groups, bindings, proofs) {
+				groups = nil // all selections and their exact pool checks were verified
+			} else {
+				h.waitNormal(check)
+			}
+		}
 		for _, group := range groups {
 			var sel struct{ Now string }
 			s := e.ctlBody(check, h.running, "/proxies/"+policy.URLQuote(group))
@@ -140,6 +158,29 @@ func (e *Engine) recoverNetwork(ctx context.Context, h *hotState, raw []byte) bo
 	}
 	e.Warn("[network] 未确认出口和 DNS 可用")
 	return false
+}
+
+// Use one bounded group table in place of the individual selector GETs
+// while checking early readiness. Never issue a probe to a reported name.
+func (e *Engine) hotGroups(ctx context.Context, cfg string, groups []string, bindings map[string][]string, proofs map[string]runtime.DelayProof) bool {
+	out, _ := e.ctlResponse(ctx, cfg, "GET", "/proxies", "", 4)
+	var table struct{ Proxies map[string]json.RawMessage }
+	body, ok := strings.CutSuffix(out, "\n200")
+	if !ok || json.Unmarshal([]byte(body), &table) != nil {
+		return false
+	}
+	for _, group := range groups {
+		var sel struct {
+			Now, Fixed, Type string
+			All              []string
+		}
+		if json.Unmarshal(table.Proxies[group], &sel) != nil || sel.Fixed != "" ||
+			!strings.EqualFold(sel.Type, "fallback") || !slices.Contains(sel.All, sel.Now) ||
+			!slices.Contains(bindings[group], sel.Now) || !proofs[sel.Now].Matches(table.Proxies[sel.Now]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *Engine) providerWarnings(nodes map[string]int) {

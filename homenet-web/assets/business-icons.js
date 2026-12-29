@@ -3,6 +3,13 @@
   'use strict';
   const {symbol,biz05:B}=H,{t}=B,{brands}=window.HomeNetServiceData;
   const own=(obj,id)=>Object.hasOwn(obj,id);
+  // These catalog labels describe how to prepare a package, never its contents.
+  const onDemand = {whatsapp:'WhatsApp', signal:'Signal', slack:'Slack', notion:'Notion', line:'LINE', gitlab:'GitLab'};
+  const titles = { ...window.HomeNetMessages.serviceTitles, ...onDemand, docker:'Docker Hub', discord:'Discord' };
+  const serviceName = id => id === 'bilibili' ? t('哔哩哔哩','Bilibili') : id === 'twitter' ? 'X (Twitter)' :
+    own(titles,id) ? titles[id] : id;
+  H.biz05.serviceName=serviceName;
+  H.biz05.onDemand=id=>own(onDemand,id);
   const aliases={person:'service',voice:'call',wallet:'payment',shield:'hq_ip'};
   Object.defineProperty(B,'icons',{get:()=>({
     person:t('个人','Personal'),game:t('游戏','Game'),voice:t('通话','Voice'),wallet:t('支付','Payment'),

@@ -96,8 +96,12 @@ func isStream(r platform.RPCReply) bool {
 // envelope, response validation and failure classes are shared.
 type rpcSender func(body []byte) (platform.RPCReply, error)
 
+func requestBody(id int, method string, params map[string]any) ([]byte, error) {
+	return json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+}
+
 func (send rpcSender) request(id int, method string, params map[string]any) (json.RawMessage, error) {
-	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+	body, err := requestBody(id, method, params)
 	if err != nil {
 		return nil, fail(FailParse)
 	}
@@ -116,6 +120,10 @@ func (send rpcSender) tool(id int, name string, args map[string]any, out any) er
 	if err != nil {
 		return err
 	}
+	return decodeTool(raw, name, out)
+}
+
+func decodeTool(raw json.RawMessage, name string, out any) error {
 	sc, err := toolResult(raw, name)
 	if err != nil {
 		return err
@@ -131,6 +139,7 @@ type client struct {
 	call     Caller
 	url, tok string
 	tools    map[string]bool
+	pairIDs  []int // explicit token scope for this bulk refresh only
 	next     int
 }
 
@@ -152,11 +161,15 @@ type toolCall func(context.Context, string, map[string]any, any) error
 // Use the caller's tool entry point so read-only policy remains in force.
 func readRemote(ctx context.Context, tool toolCall, id int, path string, limit int) ([]byte, string) {
 	var r fsReadResult
-	args := map[string]any{"server_id": id, "path": path, "length": limit + 1, "encoding": "utf8"}
+	args := readArgs(id, path, limit)
 	if err := tool(ctx, "fs.read", args, &r); err != nil {
 		return nil, "fs_read_" + FailClass(err)
 	}
 	return checkRead(r)
+}
+
+func readArgs(id int, path string, limit int) map[string]any {
+	return map[string]any{"server_id": id, "path": path, "length": limit + 1, "encoding": "utf8"}
 }
 
 // allowedTools is the configured tool list intersected with the read-only

@@ -6349,6 +6349,7 @@ test('Staged loading shows overview before optional reads and discards a delayed
 
 test('Subscription expiry differentiates unreported and unlimited and keeps old counts on malformed refresh',async({page})=>{
   await reset(page,{caps:true});
+  await page.clock.setFixedTime(new Date('2026-12-06T14:05:00Z'));
   let step=0;
   await page.route('**/ubus',async route=>{
     if(route.request().postDataJSON().params?.[2]!=='sub_status')return route.continue();
@@ -6368,6 +6369,36 @@ test('Subscription expiry differentiates unreported and unlimited and keeps old 
   await page.evaluate(()=>(window as any).HomeNetUI.refreshAfterTask());
   await expect(page.locator('#subSt_s1 .sourceExpiry')).toContainText('已过期');
   await expect(page.locator('#subSt_s2 .sourceExpiry')).toContainText('剩余');
+});
+
+test('Subscription counters and clock must be usable before warnings',async({page})=>{
+  await reset(page,{caps:true});
+  const at='2026-12-06T14:05:00Z';
+  await page.clock.setFixedTime(new Date(at));
+  await login(page,{hash:'#/routes'});
+  const row=page.locator('#subSt_s1');
+  await expect(row).toContainText('在线 80');
+  const update=(upload:number,download:number,total:number,days:number,clock=at)=>
+    page.evaluate(({upload,download,total,days,clock,at})=>{
+      const H=(window as any).HomeNetUI;
+      H.subRecordRead({at:clock,available:true,subs:[{id:'s1',nodes:2,alive:1,upload,download,total,
+        expire:Date.parse(at)/1000+days*86400}]});
+    },{upload,download,total,days,clock,at});
+  const max=Number.MAX_SAFE_INTEGER;
+  for(const [up,down,total] of [[-1,-1,10],[10,-1,10],[-1,10,10],[max,1,10],[max+1,0,10],[0,0,max+1],[0,0,0]]){
+    await update(up,down,total,8);
+    await expect(row.locator('.sourceTraffic')).toHaveText('未知');
+    await expect(row.locator('.sub-bar,.pill')).toHaveCount(0);
+  }
+  await update(0,8999,10000,8);
+  await expect(row.locator('.high,.pill,.amber')).toHaveCount(0);
+  await update(0,9,10,7);
+  await expect(row).toContainText('7 天后到期');
+  await expect(row).toContainText('流量即将用完');
+  await expect(row.locator('.bar-fill.amber')).toHaveCount(1);
+  await update(0,0,10,1,'1970-01-01T00:00:00Z');
+  await expect(row.locator('.sourceExpiry .sourceMeta')).toHaveText('未知');
+  await expect(row.locator('.high,.pill,.amber')).toHaveCount(0);
 });
 
 test('Replacing a subscription previews fixed, role and regional links without fetching or mutating anything',async({page})=>{
@@ -6684,6 +6715,47 @@ test('inbound scripts deferred on standalone, recover a failed load and remain u
   await expect(page.locator('#btnAddLn')).toBeVisible();
   expect(scripts.filter(p=>p==='/qr.js')).toHaveLength(2);
   expect(scripts.filter(p=>p==='/page-inbound.js')).toHaveLength(1);
+});
+
+test('routes load on demand, reject a mixed package and retry without losing the draft',async({page})=>{
+  await reset(page,{caps:true});
+  const requests:string[]=[];
+  await page.route(/\/page-routes\.js\?v=[a-f0-9]{16}$/,async route=>{
+    requests.push(route.request().url());
+    if(requests.length===1) return route.fulfill({contentType:'text/javascript',body:'window.wrongEditor=true;'});
+    return route.continue();
+  });
+  await login(page);
+  expect(requests).toHaveLength(0);
+  await page.evaluate(()=>{
+    const {S}=(window as any).HomeNetUI;
+    S.draft.subs[0].label='Draft before editor';
+  });
+  await page.click('[data-tab=routes]');
+  await expect(page.locator('#retryInbound')).toBeVisible();
+  expect(await page.evaluate(()=>(window as any).wrongEditor)).toBeUndefined();
+  await page.click('#retryInbound');
+  await expect(page.locator('#strategy')).toBeVisible();
+  await expect(page.locator('#sourcePanel')).toContainText('Draft before editor');
+  await page.click('[data-tab=overview]');
+  await page.click('[data-tab=routes]');
+  await expect(page.locator('#strategy')).toBeVisible();
+  expect(requests).toHaveLength(2);
+});
+
+test('a late editor cannot replace the overview after navigation',async({page})=>{
+  await reset(page,{caps:true});
+  let release!:()=>void;
+  const gate=new Promise<void>(done=>{release=done;});
+  await page.route('**/page-routes.js?*',async route=>{await gate;await route.continue();});
+  await login(page);
+  await page.click('[data-tab=routes]');
+  await expect(page.locator('#viewHost [role=status]')).toBeVisible();
+  await page.click('[data-tab=overview]');
+  release();
+  await page.waitForFunction(()=>!!(window as any).HomeNetUI.renderRoutes);
+  await expect(page.locator('#btnProbeNow')).toBeVisible();
+  await expect(page.locator('#strategy')).toHaveCount(0);
 });
 
 test('lazy inbound resolves both scripts against LuCI srcdoc asset paths',async({page})=>{

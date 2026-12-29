@@ -9,13 +9,7 @@
   const own = (map, key) => map && Object.hasOwn(map, key);
   const locked = yes => yes ? ' disabled' : '';
   const badge = name => '<span class="bzBadge">' + esc(name) + '</span>';
-  // These catalog labels describe how to prepare a package, never its contents.
-  const onDemand = {whatsapp:'WhatsApp', signal:'Signal', slack:'Slack', notion:'Notion', line:'LINE', gitlab:'GitLab'};
-  const titles = { ...window.HomeNetMessages.serviceTitles, ...onDemand, docker:'Docker Hub', discord:'Discord' };
-  const serviceName = id => id === 'bilibili' ? t('哔哩哔哩','Bilibili') : id === 'twitter' ? 'X (Twitter)' :
-    own(titles,id) ? titles[id] : id;
-  H.biz05.serviceName=serviceName;
-  H.biz05.onDemand=id=>own(onDemand,id);
+  const {serviceName,onDemand}=H.biz05;
   const { serviceCatalog } = window.HomeNetServiceData;
   const catalog = [...new Set(serviceCatalog.flatMap(([, ids]) => ids))];
   // Presentation order only. Never infer an exit from a catalog ID.
@@ -220,7 +214,7 @@
     const snapshot = stamp(d);
     const opt = (val, label, selected, disabled) => '<option value="' + esc(val) + '"' +
       (val === selected ? ' selected' : '') + locked(disabled) + '>' + esc(label) + '</option>';
-    const extra = own(onDemand,id);
+    const extra = onDemand(id);
     const canDisable = H.hasCap('rule_switches') && !['cn','private','ads'].includes(id);
     const omitted = H.serviceOmitted(d,id);
     const follows = common.includes(id);
@@ -375,7 +369,7 @@
       const label = off(d,id) ? t('不单独分流','No separate route') : own(d.service_routes,id) ? t('手动指定出口','Manual exit') :
         common.includes(id) ? t('常用服务','Preset') : t('设置出口','Route');
       return '<button data-edit-svc="' + esc(id) + '"' + locked(!editable(d)) + '>' + mark('catalog',id) +
-        '<span><b>' + esc(serviceName(id)) + '</b><small>' + label + (own(onDemand,id) ? t(' · 需额外规则',' · Extra rules required') : '') +
+        '<span><b>' + esc(serviceName(id)) + '</b><small>' + label + (onDemand(id) ? t(' · 需额外规则',' · Extra rules required') : '') +
         '</small></span>' + arrow + '</button>';
     }).join('') + '</div>' + (items.length > 24 || !items.length ? '<div class="bzDesc">' +
       (items.length ? t('显示前 24 项。请搜索以缩小范围。','First 24 results. Search to narrow the list.') :

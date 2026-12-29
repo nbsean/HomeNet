@@ -176,6 +176,7 @@
     /* SSE read over fetch: the browser's built-in SSE client cannot send an Authorization header */
     function subscribe(taskId, onUpdate) {
       let stopped = false;
+      const session = generation;
       const ctl = typeof AbortController === 'function' ? new AbortController() : null;
       const t0 = Date.now();
       (async () => {
@@ -183,7 +184,8 @@
           const res = await doFetch(base + 'tasks/' + encodeURIComponent(taskId) + '/events', {
             method: 'GET', credentials: 'omit', cache: 'no-store', headers: { Authorization: 'Bearer ' + token }, signal: ctl ? ctl.signal : undefined
           });
-          if (res.status === 401) { token = null; throw new ApiError('E_AUTH', 'token rejected'); }
+          if (stopped) return;
+          if (res.status === 401) { if (generation === session) token = null; throw new ApiError('E_AUTH', 'token rejected'); }
           if (!res.ok || !res.body) throw new ApiError('E_TRANSPORT', 'stream ' + res.status);
           const rd = res.body.getReader(), dec = new TextDecoder();
           let buf = '';
@@ -1176,6 +1178,30 @@
     }
 
     let statusRead=null;
+    // Share only the current HTTP read, within this client and login.
+    // A task can outlive its owner. Never replay a read after re-login.
+    const taskReads = new Map();
+    function taskRead(id, user) {
+      const old = taskReads.get(id);
+      if (old && old.user === user) return old;
+      const entry = {user, readers:0, ctl:typeof AbortController==='function'?new AbortController():null};
+      taskReads.set(id, entry);
+      const request = withAuth(async()=>{
+        try { return await transport.invoke('task_status',{task_id:id},{signal:entry.ctl?.signal}); }
+        catch (e) {
+          if (taskReads.get(id)!==entry || e.code==='E_AUTH' && transport.isAuthed?.() && user!==account())
+            throw new ApiError('E_CONFLICT');
+          throw e;
+        }
+      },false);
+      entry.promise = Promise.race([request,new Promise((_, reject)=>{
+        entry.timer=setTimeout(()=>{reject(new ApiError('E_TIMEOUT'));entry.ctl?.abort();},12000);
+      })]).finally(()=>{
+        clearTimeout(entry.timer);
+        if (taskReads.get(id)===entry) taskReads.delete(id);
+      });
+      return entry;
+    }
     const getStatus=(fresh=false)=>{
       if(fresh||!statusRead){
         const pending=invoke('status').then(viewStatus).finally(()=>{if(statusRead===pending)statusRead=null;});
@@ -1400,29 +1426,47 @@
         return invoke(method, wire).then(r => viewMutation(method, r));
       },
       subscribeTask(taskId, onUpdate, opts) {
-        const every = (opts && opts.interval_ms) || 1000;
+        const every = opts?.interval_ms, user = account();
         const t0 = Date.now();
         let stopped = false;
         let timer = null;
         const page = typeof document === 'undefined' ? null : document;
-        let pending = false, stream, failures = 0;
+        let pending, stream, failures = 0, last, idle = 0;
+        function release() {
+          if (!pending) return;
+          if (!--pending.readers) {
+            if (taskReads.get(taskId)===pending) taskReads.delete(taskId);
+            clearTimeout(pending.timer);
+            pending.ctl?.abort();
+          }
+          pending = null;
+        }
         function stop() {
           stopped = true;
+          release();
           if (stream) stream();
           clearTimeout(timer);
           if (page) page.removeEventListener('visibilitychange', visibilityChanged);
         }
         function schedule() {
-          if (!stopped) timer = setTimeout(tick, page && page.hidden ? Math.max(2000, every) : every);
+          // Keep the old explicit interval override. Leave 500 ms headroom
+          // for the final response at the longest foreground interval.
+          const delay = page?.hidden ? (idle ? 5000 : 2000) : idle < 3 ? 1000 : idle < 5 ? 2000 : 2500;
+          if (!stopped) timer = setTimeout(tick, every ? Math.max(every,page?.hidden?2000:0) : delay);
         }
         function visibilityChanged() {
           clearTimeout(timer);
+          // A server stream cannot see visibility. Release it when hidden
+          // and use the same bounded polling fallback as a disconnect.
+          if (stream) { stream(); stream=null; }
+          if (!page.hidden) idle=0;
           if (pending || stopped) return;
           if (page.hidden) schedule();
           else tick();
         }
         function receive(s, e) {
           if (stopped) return;
+          if (user!==account() && e?.code!=='E_AUTH') e=new ApiError('E_CONFLICT');
           if (!e && s.task_id !== taskId) e = new ApiError('E_MALFORMED','wrong task');
           if (e) {
             if (e.code !== 'E_TRANSPORT') stop();
@@ -1432,32 +1476,36 @@
           } else {
             failures = 0;
             if (s.state !== 'running') stop();
+            else {
+              const progress=JSON.stringify([s.wire_state,s.log_tail,s.list_stage_ms]);
+              idle=progress===last?idle+1:0;
+              last=progress;
+            }
           }
           onUpdate(e ? null : s, e);
         }
         async function tick() {
           if (stopped || pending) return;
-          pending = true;
+          if (user!==account()) return receive(null,new ApiError('E_CONFLICT'));
           try {
-            const s = viewTask(await invoke('task_status', { task_id: taskId }), t0);
+            pending=taskRead(taskId,user);
+            pending.readers++;
+            const s = viewTask(await pending.promise, t0);
             receive(s, null);
           } catch (e) {
             receive(null, e);
           } finally {
-            pending = false;
+            release();
             schedule();
           }
         }
-        function poll() {
-          if (page) page.addEventListener('visibilitychange', visibilityChanged);
-          tick();
-        }
-        if (!opts?.poll && typeof transport.subscribe === 'function') {
+        if (page) page.addEventListener('visibilitychange', visibilityChanged);
+        if (!opts?.poll && !page?.hidden && typeof transport.subscribe === 'function') {
           stream = transport.subscribe(taskId, (s,e) => {
             receive(s,e);
-            if (!stopped && e) poll();
+            if (!stopped && e) tick();
           });
-        } else poll();
+        } else tick();
         return stop;
       }
     };

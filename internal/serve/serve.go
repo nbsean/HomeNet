@@ -261,6 +261,34 @@ func (l *limited) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
+// Compare progress only. Each reply has a fresh collected_at timestamp.
+type taskProgress struct {
+	State  string          `json:"state"`
+	Log    json.RawMessage `json:"log_tail"`
+	Stages json.RawMessage `json:"list_stage_ms"`
+}
+
+type taskPoll struct {
+	last taskProgress
+	idle int
+}
+
+func (p *taskPoll) next(current taskProgress, interval time.Duration) time.Duration {
+	if current.State == p.last.State && bytes.Equal(current.Log, p.last.Log) && bytes.Equal(current.Stages, p.last.Stages) {
+		p.idle++
+	} else {
+		p.idle = 0
+		p.last = current
+	}
+	if interval != time.Second || p.idle < 3 {
+		return interval
+	}
+	if p.idle < 5 {
+		return 2 * time.Second
+	}
+	return 2500 * time.Millisecond
+}
+
 // events streams task_status as SSE until a terminal state, the client goes
 // away or the server shuts down.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
@@ -283,8 +311,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	params, _ := json.Marshal(map[string]string{"task_id": id})
-	t := time.NewTicker(s.cfg.Poll)
-	defer t.Stop()
+	var poll taskPoll
 	for {
 		b, err := s.backend(r.Context(), "task_status", params)
 		if r.Context().Err() != nil {
@@ -298,18 +325,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("\n\n"))
 		fl.Flush()
 		var st struct {
-			OK    bool   `json:"ok"`
-			State string `json:"state"`
-			Stale bool   `json:"stale"`
+			taskProgress
+			OK    bool `json:"ok"`
+			Stale bool `json:"stale"`
 		}
 		json.Unmarshal(b, &st)
 		if !st.OK || st.Stale || terminal[st.State] {
 			return
 		}
+		timer := time.NewTimer(poll.next(st.taskProgress, s.cfg.Poll))
 		select {
 		case <-r.Context().Done():
+			timer.Stop()
 			return
-		case <-t.C:
+		case <-timer.C:
 		}
 	}
 }

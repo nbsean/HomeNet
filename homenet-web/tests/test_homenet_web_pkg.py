@@ -380,7 +380,7 @@ class TestHomenetWebPackage(unittest.TestCase):
         fragments = json.loads(_read(os.path.join(PKG, "assets", "markup.json")))
         labels = []
         for name in SPA_FILES:
-            if name != "app.js" and not name.startswith("page-"):
+            if name not in ("app.js","api.js") and not name.startswith("page-"):
                 continue
             code = _read(os.path.join(WWW, name))
             key = re.search(r'HomeNetFragments\["([a-f0-9]+)"\]', code)
@@ -389,7 +389,14 @@ class TestHomenetWebPackage(unittest.TestCase):
             params = re.search(r"function\(\[([^\]]*)\]\)", code)
             self.assertIsNotNone(params, name)
             ids = [value.strip() for value in params[1].split(",")]
-            self.assertEqual(len(ids), len(fragments[key[1]]), name)
+            count = re.search(r'HomeNetFragments\["[a-f0-9]+"\],(\d+)\)', code)
+            self.assertIsNotNone(count, name)
+            singles = int(count[1])
+            self.assertEqual(len(ids) - 1 + singles, len(fragments[key[1]]), name)
+            alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_"
+            aliases = {(alphabet[i // 54 - 1] if i >= 54 else "") + alphabet[i % 54] for i in range(singles)}
+            referenced = re.findall(r'(?<![\w$])' + re.escape(ids[0]) + r'\.([a-zA-Z_$]+)', code[params.end():])
+            self.assertFalse(aliases - set(referenced), name)
             self.assertEqual(len(set(ids)), len(ids), name)
             used = set(re.findall(r"[A-Za-z_$][A-Za-z0-9_$]*", code[params.end():]))
             self.assertFalse(set(ids) - used, name)

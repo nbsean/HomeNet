@@ -8,6 +8,7 @@ const ctx=vm.createContext({window,JSON,structuredClone});
 const app=read('assets/app.js');
 vm.runInContext('window.HomeNetUI.diffCount='+app.slice(app.indexOf('function diffCount'),app.indexOf('function dirtyCount')),ctx);
 vm.runInContext(read('assets/draft-merge.js'),ctx);
+require('./lang-keys.js').installLabels(window);
 vm.runInContext(read('www/api.js'),ctx);
 H.Api=window.HomeNetApi;
 const {viewIntent,wireIntent}=window.HomeNetApi._adapter;

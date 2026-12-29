@@ -68,6 +68,32 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 const tok = "qa-route-b-token-" + "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX" // synthetic, not hex
 
+func TestTaskPoll(t *testing.T) {
+	var poll taskPoll
+	st := taskProgress{State: "running"}
+	var reads int
+	for elapsed := time.Duration(0); elapsed < time.Minute; {
+		reads++
+		delay := poll.next(st, time.Second)
+		if delay < time.Second || delay > 2500*time.Millisecond {
+			t.Fatalf("invalid interval %s", delay)
+		}
+		elapsed += delay
+	}
+	if reads > 32 || poll.next(st, 45*time.Millisecond) != 45*time.Millisecond {
+		t.Fatalf("unexpected read count %d or ignored override", reads)
+	}
+	t.Logf("60s idle SSE reads=%d", reads)
+	for _, row := range []taskProgress{{State: "running", Stages: []byte("[100]")}, {State: "running", Stages: []byte("[100]"), Log: []byte(`["checking"]`)}} {
+		if poll.next(row, time.Second) != time.Second {
+			t.Fatal("progress must reset the interval")
+		}
+		for i := 0; i < 6; i++ {
+			poll.next(row, time.Second)
+		}
+	}
+}
+
 func newTest(t *testing.T, mut func(*Config)) (*Server, *httptest.Server) {
 	t.Helper()
 	exe, _ := os.Executable()

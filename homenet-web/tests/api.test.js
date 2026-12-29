@@ -21,6 +21,7 @@ function load(globals = {}) {
   const ctx = { console, setTimeout, clearTimeout, JSON, Promise, Date, Math, ...globals };
   ctx.globalThis = ctx;
   ctx.window = ctx;
+  require('./lang-keys.js').installLabels(ctx);
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx, { filename: 'api.js' });
   return ctx.HomeNetApi;
@@ -505,7 +506,7 @@ test('task polling follows visibility, recovers after disconnect and releases li
   visibility(true);
   assert.equal(delay(), 2000);
   visibility(false);
-  assert.equal(timers.size, 0);
+  assert.equal(delay(), 12000); // only the in-flight request deadline
   visibility(true);
   visibility(false);
   assert.equal(pending.length, 1);
@@ -528,6 +529,127 @@ test('task polling follows visibility, recovers after disconnect and releases li
   await settle();
   assert.equal(timers.size, 0);
   assert.equal(listeners.size, 0);
+});
+
+test('idle read budget, progress, visibility and terminal latency', async () => {
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  for (const hidden of [false,true]) {
+    let now = 0, calls = 0, seq = 0, progress = [], done = false;
+    const timers = new Map(), listeners = new Set();
+    const document = {
+      hidden, addEventListener: (_, fn) => listeners.add(fn),
+      removeEventListener: (_, fn) => listeners.delete(fn)
+    };
+    const Api = load({ document,
+      setTimeout(fn, delay) { timers.set(++seq, {fn,delay}); return seq; },
+      clearTimeout(key) { timers.delete(key); }
+    });
+    const api = Api.createApiClient({
+      async invoke(method, params) {
+        assert.equal(method,'task_status');
+        calls++;
+        return {...params, state: done?'succeeded':'running', collected_at:now, list_stage_ms:progress};
+      }
+    });
+    const delays = [];
+    function next() {
+      assert.equal(timers.size,1);
+      const [id,timer] = [...timers][0];
+      timers.delete(id);
+      now += timer.delay;
+      timer.fn();
+      return timer.delay;
+    }
+    let status;
+    api.subscribeTask('task',(s,e)=>{assert.ifError(e);status=s.state;});
+    await flush();
+    while(now+[...timers.values()][0].delay<60000) {
+      delays.push(next());
+      await flush();
+    }
+    console.log({hidden,calls,maxWait:Math.max(...delays)});
+    assert.ok(calls<=(hidden?15:32));
+    assert.ok(Math.max(...delays)<=(hidden?5000:2500));
+    if(hidden) {
+      document.hidden=false;
+      for(const fn of listeners)fn();
+      await flush();
+    }
+    progress=[30];
+    next();
+    await flush();
+    done=true;
+    assert.equal(next(),1000);
+    await flush();
+    assert.equal(status,'ok');
+    assert.equal(timers.size+listeners.size,0);
+  }
+});
+
+test('polling shares a read only within a task and session, aborts on last cancel and deadline', async () => {
+  let session='a', timer, seq=0;
+  const calls=[], updates=[];
+  const Api=load({AbortController,setTimeout(fn){timer=fn;return ++seq;}});
+  const rpc=Api.createRpcTransport({session:()=>session,fetch:(_,init)=>new Promise(resolve=>{
+    assert.equal(init.cache,'no-store');
+    calls.push({signal:init.signal,resolve:()=>resolve({json:async()=>({result:[0,
+      {ok:true,task_id:'one',state:'succeeded',envelope:{v:1,ok:true,code:'ok'}}]})})});
+  })});
+  const api=Api.createApiClient(rpc);
+  const watch=id=>api.subscribeTask(id,(s,e)=>updates.push(e?.code||s.state));
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  const first=watch('one');
+  watch('one');
+  const second=watch('two');
+  assert.equal(calls.length,2);
+  first();
+  assert.equal(calls[0].signal.aborted,false);
+  second();
+  assert.equal(calls[1].signal.aborted,true);
+  session='b';
+  watch('one');
+  assert.equal(calls.length,3);
+  calls[0].resolve();
+  await settle();
+  assert.deepEqual(updates,['E_CONFLICT']);
+  calls[2].resolve();
+  await settle();
+  assert.deepEqual(updates,['E_CONFLICT','ok']);
+  watch('one');
+  timer();
+  await settle();
+  assert.equal(calls[3].signal.aborted,true);
+  calls[3].resolve();
+  await settle();
+  assert.deepEqual(updates,['E_CONFLICT','ok','E_TIMEOUT']);
+});
+
+test('hiding a stream releases it and visibility immediately refreshes the same task',async()=>{
+  let active=0,calls=0,timer,listener;
+  const document={hidden:false,
+    addEventListener(_,fn){listener=fn;},
+    removeEventListener(_,fn){if(listener===fn)listener=null;}
+  };
+  const Api=load({document,setTimeout(fn,delay){timer={fn,delay};return timer;},
+    clearTimeout(t){if(t===timer)timer=null;}});
+  const api=Api.createApiClient({
+    subscribe(){active++;return ()=>active--;},
+    async invoke(m,p){calls++;assert.equal(m,'task_status');return {...p,state:'succeeded'};}
+  });
+  let end;
+  api.subscribeTask('stream',(s,e)=>{assert.ifError(e);end=s.state;});
+  assert.equal(active,1);
+  document.hidden=true;
+  listener();
+  assert.equal(active,0);
+  assert.equal(timer.delay,2000);
+  document.hidden=false;
+  listener();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls,1);
+  assert.equal(end,'ok');
+  assert.equal(timer,null);
+  assert.equal(listener,null);
 });
 
 test('All client modes keep authorized LAN traffic on the home link across fallback choices', () => {

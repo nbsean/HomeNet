@@ -50,7 +50,7 @@ function screen(lang='en',write=true){
   }
   const closeModal=()=>{el('Box').isConnected=false;};
   const ctx=vm.createContext({H,S,document,esc,openModal,closeModal,$:id=>fields[id],toast:v=>alerts.push(v),
-    window:{HomeNetUI:H,HomeNetI18n:{lang:()=>lang},HomeNetServiceData:{brands:{}}}});
+    window:{HomeNetUI:H,HomeNetMessages:{},HomeNetI18n:{lang:()=>lang},HomeNetServiceData:{brands:{}}}});
   for(const file of ['business-review','business-icons','business-groups','business-dns','routes/paths','routes/policies','routes/outage'])
     vm.runInContext(read(file+'.js'),ctx);
   ctx.openOutage(draft,target);

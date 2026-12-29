@@ -55,10 +55,24 @@ func (s *recoverySample) confirmed(url string, delay int, start, end time.Time) 
 // Ignore earlier successes and a later concurrent measurement. A timing
 // alone can be positive even when the target returned a non-204 status.
 func DailyDelay(body, detail string, start, end time.Time) bool {
+	return MeasuredDelay(body, start, end).Matches([]byte(detail))
+}
+
+// DelayProof retains no response body. Confirm the exact probe URL,
+// measured delay and interval against one later controller snapshot.
+type DelayProof struct {
+	ms         int
+	start, end time.Time
+}
+
+func MeasuredDelay(body string, start, end time.Time) DelayProof {
+	return DelayProof{positiveDelay([]byte(body)), start, end}
+}
+
+func (d DelayProof) Matches(detail []byte) bool {
 	var after recoverySample
-	ms := positiveDelay([]byte(body))
-	return ms > 0 && json.Unmarshal([]byte(detail), &after) == nil &&
-		after.confirmed(compiler.RecoveryProbeURL, ms, start, end)
+	return d.ms > 0 && json.Unmarshal(detail, &after) == nil &&
+		after.confirmed(compiler.RecoveryProbeURL, d.ms, d.start, d.end)
 }
 
 // Resolve one verified hop on demand. Never guess a Smart member. A virtual

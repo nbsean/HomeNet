@@ -44,17 +44,32 @@ The offline QR encoder and portable YAML generator
 are maintained in qr.js and client-profile.js here. lang.js
 is the source of the translation runtime. Edit api.js, app.js, review.js
 and page-*.js in this directory. Business code and styles use business-*.js and business-*.css. The SDK uses generated copies in www.
-The offline build collects static markup and labels from the app and pages
-in markup.json. The data bundle reuses the dictionary index for matching
-labels. The loader restores the literal strings before the app runs. Each
-fragment list is keyed by the hash of the uncompressed strings.
+The offline build collects static markup and labels from the app, API
+adapter and pages in markup.json. Repeated strings use local bindings.
+One-use strings at the end of each list get short keys on a private table.
+The data bundle reuses the dictionary index for matching labels. Each list
+is keyed by the hash of the uncompressed strings. Tests that load the built
+adapter in a VM use installLabels from tests/lang-keys.js to run the same
+decoder before client initialization.
+
+split-routes.cjs separates shared helpers from the route editor before
+minification. Keep stateful editor code on the deferred side. Shared
+declarations belong in the explicit list in that file. The API, app and
+overview wait for HomeNetReady. The first visit to routes or services loads
+the editor. Maintenance and onboarding load the maintenance and VPS scripts.
+Inbound still loads its own page and QR helper. Every deferred URL comes
+from the loader's own origin with the active version and a SHA-256 integrity
+check. These scripts must be byte-identical after package staging.
+
 Edit the HTML template here. The Python build hashes it together with the
-generated scripts (including the deferred pair), data and stylesheet, then
+generated scripts (including all deferred scripts), data and stylesheet, then
 stamps the ID into www/index.html, lang-en.js and asset.txt. The direct
 uhttpd entry checks asset.txt without caching because equal file timestamps
 can produce stale 304s. LuCI fetches its index without caching and Route B
 marks its index dynamically. Only static resources may be revalidated.
 Always regenerate, stage and roll back the entire www/ directory together.
+The installed www/ budget is 450 KiB, with a 340,000-byte first visit.
+The browser needs no compressed script sidecars or executable decoder.
 Run these commands from the repository root on the build host. The final
 command checks the generated JavaScript byte for byte. Never use real keys
 in tests.

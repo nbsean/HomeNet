@@ -255,7 +255,7 @@ function subStatus() {
   if (scn.subStatus === 'invalid') return { available: false, reason: 'invalid_provider', subs: [], at: NOW };
   if (scn.subStatus === 'both') return { available: false, reason: 'invalid_provider', incomplete: ['s1','s2'], subs: [], at: NOW };
   const day = 86400, now = Math.floor(Date.parse('2026-12-06T14:05:00Z') / 1000), G = 1073741824;
-  const result = { available: true, at: NOW, subs: [
+  const result = { available: true, at: new Date(now * 1000).toISOString(), subs: [
     { id: 's1', regions:{JP:[9,10],HK:[40,44],DE:[0,0],GB:[0,2]}, nodes: subUpdated.s1 ? 92 : 90, alive: subUpdated.s1 ? 85 : 80, updated_at: subUpdated.s1 || '2026-12-06T14:02:15Z',
       upload: 432785225, download: 12630609039, total: 1000 * G, expire: now + 120 * day },
     { id: 's2', nodes: 117, alive: 114, updated_at: '2026-12-05T12:09:03Z', upload: 0, download: 236 * G, total: 250 * G, expire: now + 5 * day }

@@ -109,7 +109,7 @@ func cliNezhaPull(c *cli) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	out := nezha.Pull(ctx, nezha.PullSpec{Etc: etc, URL: cfg.URL, Token: cfg.Token, Whitelist: cfg.Whitelist, Tools: cfg.Tools,
-		Call: platform.CurlJSONRPC, Log: func(s string) { c.warn("nezha: " + s) }})
+		Call: platform.CurlJSONRPC, ReadPair: platform.CurlReadPair, Log: func(s string) { c.warn("nezha: " + s) }})
 	return cliNezhaEmit(c, "nezha_pull", map[string]any{"result_code": out.ResultCode, "reason": nullable(out.Reason),
 		"warnings": out.Warnings, "vps": out.State.VPS})
 }

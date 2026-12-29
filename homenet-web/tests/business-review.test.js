@@ -22,7 +22,7 @@ function screen(lang='en') {
       business_review:{fingerprint:'p',issues:[],changes:[],requires_permission:false,blocked:false}};
   }};
   const ui={api,S,$:id=>els[id],symbol:String,esc,diffCount:(a,b)=>!isDeepStrictEqual(a,b)};
-  const ctx=vm.createContext({window:{HomeNetUI:ui,HomeNetServiceData:{brands:{}},HomeNetI18n:{lang:()=>lang}}});
+  const ctx=vm.createContext({window:{HomeNetUI:ui,HomeNetMessages:{},HomeNetServiceData:{brands:{}},HomeNetI18n:{lang:()=>lang}}});
   for(const name of ['business-review','business-icons']) new vm.Script(source(name+'.js')).runInContext(ctx);
   return {S,els,ui,calls,cfg,draft:S.draft.business,delta:()=>structuredClone(ui.biz05.delta(saved,S.draft))};
 }

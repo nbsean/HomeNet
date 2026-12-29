@@ -3,6 +3,7 @@ package surface
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -97,6 +98,33 @@ func saveError(err error) map[string]any {
 	return cfgErr(codeInternal)
 }
 
+// MRS stores domain or IP sets only. Validate edits at the draft boundary
+// so an old document is still readable, exportable and restorable. An
+// unchanged legacy entry must not block unrelated edits or its own removal.
+func checkRuleSetFormats(previous, draft map[string]any) map[string]any {
+	sets, _ := draft["rule_sets"].([]any)
+	for i, item := range sets {
+		row, _ := item.(map[string]any)
+		if row["format"] != "mrs" || row["behavior"] != "classical" {
+			continue
+		}
+		saved, _ := previous["rule_sets"].([]any)
+		unchanged := false
+		for _, before := range saved {
+			old, _ := before.(map[string]any)
+			// Both records have passed the scalar-only rule set schema.
+			if maps.Equal(old, row) {
+				unchanged = true
+				break
+			}
+		}
+		if !unchanged {
+			return cfgFieldError("rule_sets["+strconv.Itoa(i)+"].format", vault.CodeConflict)
+		}
+	}
+	return nil
+}
+
 func runIntentSet(p map[string]any) map[string]any {
 	base, _ := strconv.Atoi(p["base_revision"].(json.Number).String())
 	return withBusinessRequest(p, func(tx *cfgTx) map[string]any {
@@ -117,6 +145,9 @@ func runIntentSet(p map[string]any) map[string]any {
 			return cfgErr(codeSchemaUnsupported)
 		case len(res.Errors) > 0:
 			return cfgValidation(res.Errors)
+		}
+		if out := checkRuleSetFormats(cur.Doc, res.Doc); out != nil {
+			return out
 		}
 		if out := tx.checkBusinessChange(cur, res.Doc, p); out != nil {
 			return out

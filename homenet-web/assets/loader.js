@@ -67,6 +67,12 @@ function load(data) {
     }
   }
   g.HomeNetFragments = fragments;
+  g.HomeNetLabels = (list,n) => {
+    const alphabet='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_';
+    const table=Object.create(null), start=list.length-n;
+    for(let i=0;i<n;i++)table[(i<54?'':alphabet[Math.floor(i/54)-1])+alphabet[i%54]]=list[start+i];
+    return [table,...list.slice(0,start)];
+  };
   g.HomeNetMessages = messages;
   // Hold only the compressed translations until the first English lookup.
   function dictionary() {
@@ -91,6 +97,7 @@ if (!g.document?.currentScript) {
   const version = '?v=' + ASSET_ID;
   const url = new URL('static.bin' + version, script);
   g.HomeNetAssetURL = url.href;
+  g.HomeNetIntegrity = DEFERRED_HASHES;
   g.HomeNetReady = new Promise(resolve => {
     async function start() {
       const host = document.getElementById('viewHost');

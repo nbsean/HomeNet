@@ -7,6 +7,8 @@ guards fail closed on input the line rules could corrupt.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import re
 import shutil
@@ -81,13 +83,30 @@ class TestStripWWW(unittest.TestCase):
             self.assertEqual(rc, 0, f + ": " + err)
             total += len(out.encode("utf-8"))
         self.assertLessEqual(total, SHIPPED_CAP)
-        # app.js now goes through the same offline build as the page scripts.
-        # Keep measuring from the readable entry script, not its minified copy.
+        # The entry and the deferred editor share route sources. Compare
+        # both outputs against their readable inputs, counting each once.
         staged = sum(os.path.getsize(os.path.join(WWW, f)) for f in FILES)
         self.assertLess(total, staged)
-        raw = staged - os.path.getsize(os.path.join(WWW, "app.js"))
-        raw += os.path.getsize(os.path.join(PKG, "assets", "app.js"))
+        raw = staged - sum(os.path.getsize(os.path.join(WWW, f)) for f in ("app.js", "page-routes.js"))
+        assets = os.path.join(PKG, "assets")
+        inputs = ["app.js", "page-routes.js", "draft-merge.js", "version-history.js", "predecessor.js"]
+        inputs += [f for f in os.listdir(assets) if f.startswith(("public-", "business-")) and f.endswith(".js")]
+        inputs += ["routes/" + f for f in os.listdir(os.path.join(assets, "routes")) if f.endswith(".js")]
+        raw += sum(os.path.getsize(os.path.join(assets, f)) for f in inputs)
         self.assertLess(total, raw - 20000, f"build saved only {raw - total} B")
+        self.assertLessEqual(total, 450 * 1024)
+        lazy = ("qr.js", "page-inbound.js", "page-routes.js", "page-vps.js", "page-maintenance.js")
+        self.assertLessEqual(staged - sum(os.path.getsize(os.path.join(WWW, f)) for f in lazy), 340000)
+        with open(os.path.join(WWW, "index.html"), encoding="utf8") as index:
+            html = index.read()
+        rc, loader, err = strip(os.path.join(WWW, "lang-en.js"), "js")
+        self.assertEqual(rc, 0, err)
+        for name in lazy:
+            self.assertNotIn(name, html)
+            rc, body, err = strip(os.path.join(WWW, name), "js")
+            self.assertEqual(rc, 0, err)
+            sri = base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()
+            self.assertIn(f'"{name}":"sha256-{sri}"', loader)
 
     def test_only_comments_and_blanks_removed(self) -> None:
         # css: whitespace-split tokens unchanged (js is compacted inside lines,

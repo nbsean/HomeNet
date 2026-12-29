@@ -7,14 +7,16 @@ const pinned = require('./package.json').devDependencies.terser;
 if (require('terser/package.json').version !== pinned) throw Error('Use terser ' + pinned);
 const acorn = require('acorn');
 const crypto = require('node:crypto');
+const split = require('./split-routes.cjs');
 const fragments = {};
 const dictionary = require('./en.json');
 // Keep script code executable as-is. Store only static strings, including
 // frequently used property names, in the existing content-addressed table.
 async function pool(name, code) {
+  const declarations = [];
   const entries = new Map();
   const uses = new Map();
-  const local = !name.startsWith('page-') && name !== 'app.js';
+  const local = name!=='api.js' && !name.startsWith('page-') && name !== 'app.js';
   const tree = acorn.parse(code, {ecmaVersion: 'latest'});
   function note(value, start, end, member) {
     if (!entries.has(value)) entries.set(value, []);
@@ -24,6 +26,7 @@ async function pool(name, code) {
   const guards = new Set(['status','contract','HomeNetMessages','REASON_ZH','acme','acme_status']);
   function visit(n, parent) {
     if (!n || typeof n.type !== 'string') return;
+    if (n.type==='VariableDeclaration' && n.kind==='const') declarations.push(n.start);
     if (n.type === 'Identifier' && !(parent?.type === 'MemberExpression' && parent.property === n && !parent.computed) &&
         !(parent?.type === 'Property' && parent.key === n && !parent.computed))
       uses.set(n.name, (uses.get(n.name) || 0) + 1);
@@ -47,7 +50,11 @@ async function pool(name, code) {
     }
   }
   visit(tree);
-  const list = [], edits = [], locals = [];
+  const list = [], edits = [], locals = [], singles = [];
+  // The minified closure has no writes to const bindings. Preserve block
+  // scope and the temporal dead zone while shortening declarations. Only
+  // declaration tokens are eligible, never strings or property names.
+  for (const start of declarations) edits.push({start,end:start+5,text:'let'});
   if (code.includes('$hn')) throw Error('Reserved identifier in '+name);
   // Avoid locale-dependent ordering.
   const ranked = [...entries].sort(([a,x],[b,y])=>y.length-x.length || (a<b?-1:a>b?1:0));
@@ -66,11 +73,25 @@ async function pool(name, code) {
     // frequent aliases need only one byte, others usually need two.
     const cost = (local ? bytes+3 : known ? 1 : bytes/2.5+2) + refs.length*1.75+3;
     if (savings <= cost) continue;
+    if (!local && refs.length===1) { singles.push([value,refs[0]]); continue; }
     const id = '$hn'+list.length;
     list.push(value);
     locals.push(id);
     for (const {start,end,member} of refs) edits.push({start,end,text:member?'['+id+']':'('+id+')'});
   }
+  // A one-use phrase would otherwise cost two short identifiers and a
+  // comma. Store such phrases behind one local table, in suffix order.
+  if (singles.length) {
+    locals.unshift('$hnTable');
+    const alphabet='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_';
+    if (singles.length>alphabet.length**2+alphabet.length) throw Error('Too many unique phrases in '+name);
+    for (const [i,[value,{start,end,member}]] of singles.entries()) {
+      const id='$hnTable.'+(i<54?'':alphabet[Math.floor(i/54)-1])+alphabet[i%54];
+      list.push(value);
+      edits.push({start,end,text:member?'['+id+']':'('+id+')'});
+    }
+  }
+  if (!local && !singles.length) throw Error('Missing one-use labels in '+name);
   const key = crypto.createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0,16);
   if (!local) fragments[name] = {key,list};
   // Each offset refers to the original source. Copy every untouched span
@@ -87,7 +108,7 @@ async function pool(name, code) {
   // Scripts used independently of the page bundle keep a local table.
   // Preserve short names for high-use local variables in the second
   // pass instead of assigning all one-letter names to fragments.
-  const reserved = [...uses.keys()].filter(k=>k.length===1).sort((a,b)=>uses.get(b)-uses.get(a)).slice(0,10);
+  const reserved = [...uses.keys()].filter(k=>k.length===1).sort((a,b)=>uses.get(b)-uses.get(a)).slice(0,11);
   // The SPA runs in one document. Keep request, clock, timer and other
   // mutable hooks resolved on each call.
   const builtins = ['Object','Array','Number','String','Boolean','Math','JSON','Set','Map'];
@@ -95,29 +116,74 @@ async function pool(name, code) {
   if (name.startsWith('page-')) builtins.push('window'); // app.js keeps the audited reason lookup explicit.
   const globals = builtins.filter(k => (uses.get(k)-1)*(k.length-2)>4);
   if (globals.length) code = 'const {'+globals.join(',')+'}=globalThis;'+code;
-  const data = local ? JSON.stringify(list) : 'window.HomeNetFragments["'+key+'"]';
+  const data = local ? JSON.stringify(list) : 'window.HomeNetLabels(window.HomeNetFragments["'+key+'"],'+singles.length+')';
   const wrapped = '(function(['+locals.join(',')+']){\n'+code+'\n})('+data+');';
   // The dictionary, styles and fragments share one static fetch per page.
-  const ready = local || name === 'page-inbound.js' ? wrapped : 'window.HomeNetReady.then(()=>{'+wrapped+'});';
-  return (await terser.minify(ready, {ecma:2020, compress:false, mangle:{reserved}, format:{max_line_len:2000}})).code;
+  const ready = local || deferred.includes(name) ? wrapped : 'window.HomeNetReady.then(()=>{'+wrapped+'});';
+  return (await terser.minify(ready, {ecma:2020, compress:false, mangle:{reserved}, format:{max_line_len:4000}})).code;
+}
+// Only receiver-independent intrinsic functions with immutable bindings in
+// this console. Never capture mutable timers, request, clock or DOM hooks.
+function alias(code) {
+  if (code.includes('$intrinsic')) throw Error('Reserved build alias');
+  const names = new Set(['Object.keys','Object.values','Object.assign','Object.entries',
+    'Array.isArray','JSON.parse','JSON.stringify','Number.isInteger','Number.isSafeInteger',
+    'Math.min','Math.floor','Math.max','Math.round']);
+  const refs = new Map();
+  function visit(n) {
+    if (!n?.type) return;
+    if (n.type==='CallExpression') {
+      const key = code.slice(n.callee.start,n.callee.end);
+      if (names.has(key)) {
+        if (!refs.has(key)) refs.set(key,[]);
+        refs.get(key).push(n.callee);
+      }
+    }
+    for(const v of Object.values(n)) Array.isArray(v)?v.forEach(visit):visit(v);
+  }
+  visit(acorn.parse(code,{ecmaVersion:'latest'}));
+  const locals=[],edits=[];
+  for (const [key,nodes] of refs) {
+    if (nodes.length<5) continue;
+    const id='$intrinsic'+locals.length;
+    locals.push('const '+id+'='+key+';');
+    for(const {start,end} of nodes) edits.push({start,end,id});
+  }
+  let offset=0;
+  const chunks=[];
+  for(const {start,end,id} of edits.sort((a,b)=>a.start-b.start)) {
+    chunks.push(code.slice(offset,start),id);
+    offset=end;
+  }
+  chunks.push(code.slice(offset));
+  return '(function(){"use strict";'+locals.join('')+'\n'+chunks.join('')+'\n})();';
 }
 async function build(name, inputs) {
-  const sources = inputs.map(require('./read-source.cjs'));
+  const sources = inputs.map(key=>split[key]||require('./read-source.cjs')(key));
   // Preserve the two audited wire-key declarations verbatim and privately scoped.
   let wire = '';
   if (name === 'api.js') sources[0] = sources[0].replace(/^  var (?:VIA_)?SUB_KEY = .*$/gm, line => { wire += line+'\n'; return ''; });
-  const result = await terser.minify(sources.join('\n'), {sourceMap: false, ecma: 2020, compress: {passes: 5}, mangle: {toplevel: true},
+  const result = await terser.minify(alias(sources.join('\n')), {sourceMap: false, ecma: 2020, compress: {passes: 5,unsafe_arrows:true,unsafe_methods:true}, mangle: {toplevel: true},
     format: {comments: false, max_line_len: 2000, wrap_func_args: true}});
   result.code=await pool(name,result.code);
   const text = '/* SPDX-License-Identifier: GPL-3.0-or-later */\n' + (wire ? '(function(){\n'+wire+result.code+'\n})();' : result.code) + '\n';
+  console.log(name, Buffer.byteLength(text));
   const file = path.join(__dirname, '..', 'www', name);
   if (process.argv.includes('--check')) {
     if (fs.readFileSync(file, 'utf8') !== text) throw Error('Stale offline helpers');
   } else fs.writeFileSync(file, text);
 }
+const deferred = ['page-inbound.js', 'page-vps.js', 'page-maintenance.js', 'page-routes.js'];
 const pages = ['overview', 'routes', 'maintenance', 'inbound', 'vps'].map(id => 'page-' + id + '.js');
-Promise.all([build('api.js',['api.js']),build('app.js',['app.js']), build('qr.js', ['qr.js', 'client-profile.js']), build('lang.js', ['lang.js']),
-  ...pages.map(page => build(page,page==='page-overview.js'?['review.js','lookup.js','overview-tools.js',page]:page==='page-routes.js'?[page,'business-review.js','business-icons.js','business-groups.js','business-dns.js','business-editor.js','business-page.js','public-apply.js','public-context.js','public-update.js','draft-merge.js','version-history.js','predecessor.js']:[page]))])
+const bundles = {
+  'app.js': ['app.js', 'core', 'business-review.js', 'business-icons.js',
+    'business-groups.js', 'business-dns.js', 'public-apply.js', 'public-context.js',
+    'public-update.js', 'draft-merge.js', 'version-history.js', 'predecessor.js'],
+  'page-overview.js': ['review.js', 'lookup.js', 'overview-tools.js', 'page-overview.js'],
+  'page-routes.js': ['editor', 'business-editor.js', 'business-page.js'],
+  'qr.js': ['qr.js', 'client-profile.js']
+};
+Promise.all(['api.js', 'app.js', 'qr.js', 'lang.js', ...pages].map(name => build(name, bundles[name] || [name])))
   .then(async()=>{
     const source = fs.readFileSync(path.join(__dirname,'loader.js'),'utf8');
     const loader = await terser.minify(source, {
@@ -129,7 +195,7 @@ Promise.all([build('api.js',['api.js']),build('app.js',['app.js']), build('qr.js
       if(fs.readFileSync(dest,'utf8')!==embedded) throw Error('Stale loader');
     } else fs.writeFileSync(dest,embedded);
     const file=path.join(__dirname,'markup.json');
-    const text=JSON.stringify(Object.fromEntries(['app.js', ...pages].map(name=>[fragments[name].key,fragments[name].list])))+'\n';
+    const text=JSON.stringify(Object.fromEntries(['app.js','api.js', ...pages].map(name=>[fragments[name].key,fragments[name].list])))+'\n';
     if(process.argv.includes('--check')){
       if(fs.readFileSync(file,'utf8')!==text) throw Error('Stale static markup');
     } else fs.writeFileSync(file,text);

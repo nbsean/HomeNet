@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import redirect_stdout
 from copy import deepcopy
+import os
 from email.message import Message
 import hashlib
 import io
@@ -21,7 +22,7 @@ from scripts.public_rules.groups import delta, manifest, render, validate
 from scripts.public_rules.history import observe, save_history
 from scripts.public_rules.match import Index, Pause, Row, compare, digest, parse
 from scripts.public_rules.pack import (MRS, ROOT, capture, catalog, convert, evaluate, immutable,
-                                       load, open_lock, projection, save_json)
+                                       load, open_lock, projection, read, save_json)
 from scripts.public_rules.summary import summary
 from scripts.public_rules.watch import API, RAW, NoRedirect, Upstream, fetch as fetch_public, main, scan
 
@@ -60,6 +61,41 @@ def winner(plan, name=HOST):
 
 
 class InventoryWorkflow(unittest.TestCase):
+    def test_sized_reads_reject_replacement_and_resize(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "inventory"
+            path.write_bytes(b"abc")
+            self.assertEqual(read(path, 3), b"abc")
+            with self.assertRaisesRegex(Pause, "INVALID_SIZE"):
+                read(path, 2)
+            real_open = os.open
+
+            def changed(file, flags):
+                path.write_bytes(b"abcd")
+                return real_open(file, flags)
+
+            with patch("scripts.public_rules.pack.os.open", changed), self.assertRaisesRegex(
+                    Pause, "CONTENT_CHANGED"):
+                read(path)
+            if os.name == "posix":
+                replacement = path.with_name("other")
+                replacement.write_bytes(b"same")
+
+                def replaced(file, flags):
+                    fd = real_open(file, flags)
+                    os.replace(replacement, path)
+                    return fd
+
+                with patch("scripts.public_rules.pack.os.open", replaced), self.assertRaisesRegex(
+                        Pause, "CONTENT_CHANGED"):
+                    read(path)
+                replacement.symlink_to(path)
+                with self.assertRaisesRegex(Pause, "MISSING_OR_LINK"):
+                    read(replacement)
+            path.write_bytes(b"")
+            with self.assertRaisesRegex(Pause, "INVALID_SIZE"):
+                read(path)
+
     def test_preparation_stays_local(self):
         workflow = (ROOT / ".github/workflows/public-rules.yml").read_text(encoding="utf-8")
         paths, job = workflow.split("  workflow_dispatch:", 1)

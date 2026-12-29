@@ -62,7 +62,7 @@ async function screen(tx=markers(),admin=true,en=false){
   for(const script of scripts)script.runInContext(context);
   const ui=context.HomeNetUI,{S,api}=ui, noop=()=>{}, blank=()=>'';
   api.subscribeTask=(_,cb)=>{poll=cb;return noop;};
-  Object.assign(ui,{biz05:{t:(zh,english)=>en?english:zh,title:String},quickLinks:noop,bindNodes:noop,sections:noop,
+  Object.assign(ui,{biz05:{t:(zh,english)=>en?english:zh,title:String},quickLinks:noop,nodesBlock:blank,bindNodes:noop,sections:noop,
     versions:{link:blank,reset:noop},previous:{card:blank,bind:noop},
     merge:{pending:()=>false,reset:noop,forget:noop,track:noop},subInvalidate:noop,subResetReads:noop});
   publicPlan.runInContext(context);

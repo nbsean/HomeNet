@@ -74,4 +74,16 @@ function sourceKeys() {
   return { keys, ctx };
 }
 
-module.exports = { sourceKeys, loadLang, loadBundle, pieces, CJK };
+// Evaluate the shipped client against the same decoded labels as the SPA.
+// The test VM is already synchronous and does not have a document to fetch.
+let decoded;
+function installLabels(target) {
+  if (!decoded) {
+    decoded = {TextDecoder, HomeNetI18n:{deferDict(){}}};
+    loadBundle(decoded);
+  }
+  target.HomeNetLabels=decoded.HomeNetLabels;
+  target.HomeNetFragments=decoded.HomeNetFragments;
+  target.HomeNetReady={then:fn=>fn()};
+}
+module.exports = { sourceKeys, loadLang, loadBundle, pieces, CJK, installLabels };

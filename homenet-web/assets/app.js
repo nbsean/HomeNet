@@ -357,6 +357,7 @@
 
   /* ---------------------------------------------------------------- 5. login / re-login / logout */
   function forgetDraft(){
+    loading=focus=field=null;
     ++identity;++refreshSeq;refreshing=false;S.submitting=false;taskFlight=null;
     H.savedPlan?.reset();H.merge?.reset();api.forgetView();
     S.saved=S.draft=S.saving=S.audit=null;S.generation=S.savedStamp='';
@@ -629,8 +630,8 @@
       }
       S.generation=gen;S.savedStamp=stamp;
       side = {};
-      H.subInvalidate();
-      if (!hasCap('sub_update')) H.subResetReads();
+      H.subInvalidate?.();
+      if (!hasCap('sub_update')) H.subResetReads?.();
       verifiedRead = seq;
       if(checkingUndo && !st.pending_tx)undoSession=null;
     } catch (e) {
@@ -1212,9 +1213,9 @@
             else document.querySelector('a[href="#/inbound"]').click();
             return;
           }
-          if(S.route==='routes')H.locateField(path);
-          else if(location.protocol==='about:'){document.querySelector('a[href="#/routes"]').click();H.locateField(path);}
-          else {window.addEventListener('hashchange',()=>H.locateField(path),{once:true});location.hash='#/routes';}
+          field=path;
+          if (S.route==='routes') render();
+          else document.querySelector('a[href="#/routes"]').click();
         };
         f.append(jump);
       }
@@ -1441,29 +1442,122 @@
   /* ---------------------------------------------------------------- 18. router + render */
   // Relative to the static bundle, including LuCI's same-origin srcdoc. No script name
   // comes from a URL or input. Keep a successful half if the other has to retry.
+  /* v2.4.0: kernel upgrade summary, and the nodes whose upgrade and rollback both failed */
+  function upCount(d, k) {
+    const e = (d.events || []).find(x => /^upgrade_summary /.test(x));
+    const m = e && new RegExp(k + '=(\\d+)').exec(e);
+    return m ? Number(m[1]) : 0;
+  }
+  function upSum(d) {
+    if (!(d.events || []).some(x => /^upgrade_summary /.test(x))) return '';
+    return '；已升级：' + upCount(d, 'upgraded') + (upCount(d, 'rolled_back') ? '，升级失败已回到原版本：' + upCount(d, 'rolled_back') : '');
+  }
+  function upgradeNotes(d) {
+    const checks=d.upgrade_checks||[], notes=checks.map(n=>{
+      const back=n.action==='upgrade_failed_rolled_back';
+      const state=({running:'节点进程运行中',inactive:'节点未正常运行'})[n.process]||'节点状态未确认';
+      const cert=({unexpired:'证书未过期',pending:'证书待核验',certificate:'请核对证书有效期及续期结果',unknown:'证书 · 未提供'})[n.cert];
+      return {text:[n.name,back?'已回滚':'已升级',state,cert].filter(Boolean).join(' · '),
+        warn:back||n.process!=='running'||!!n.cert&&n.cert!=='unexpired'};
+    });
+    if(!upSum(d)||checks.length!==upCount(d,'upgraded')+upCount(d,'rolled_back'))
+      notes.push({text:'缺少同批记录，节点状态未确认',warn:true});
+    for(const e of d.events||[]){
+      const m=/^node ([a-z0-9_]{1,24}) skipped_(stopped|unknown|cleanup_failed)$/.exec(e);
+      if(m)notes.push({text:m[1]+' · '+({stopped:'已跳过 · 已停机',unknown:'已跳过 · 状态未确认',cleanup_failed:'已跳过 · 待清理'})[m[2]],warn:true});
+    }
+    notes.push({text:(d.router_synced === true ? '路由器已同步 · ' : '')+'公网连通性待实测'});
+    return notes;
+  }
+  /* a failed task carries no result: the VPS lines are in the task log. The last line
+     "homenet-nodes: error: upgrade_failed_nodes a,b[,+N]" names every node (it survives the log
+     tail); the per-node lines are a fallback */
+  function upFail(snap) {
+    const logs = snap.log_tail || [];
+    let bad = [];
+    for (const l of logs) {
+      const m = /homenet-nodes: error: upgrade_failed_nodes ([a-z0-9_,+]{1,200})/.exec(l);
+      if (m) bad = m[1].split(',').map(x => /^\+\d+$/.test(x) ? '其余节点数：' + x.slice(1) : x);
+    }
+    if (!bad.length) bad = logs.map(l => /homenet-nodes: node ([a-z0-9_]{1,24}) upgrade_failed_(?:rollback_failed|no_previous_image)\b/.exec(l)).filter(Boolean).map(m => m[1]);
+    return bad.length ? '：' + bad.join('、') + ' 升级失败且没能回到原版本，节点现在没有运行，请检查服务器' : '';
+  }
+  function nodeResult(snap, title, action) {
+    const d = snap.result || {};
+    const hint = (d.cloud_firewall_hint || []).length ? '；如有云厂商安全组，请放行 ' + d.cloud_firewall_hint.join('、') : '';
+    const rm = d.router_nodes_removed || {};
+    const kept = Object.keys(rm).filter(k => rm[k] === 'in_pool');
+    const gone = Object.keys(rm).filter(k => rm[k] === 'removed');
+    const cdn = (d.notices || []).filter(x => /^reality_target_cdn /.test(x)).map(x => x.split(' ')[2]);
+    const cdnHint = cdn.length ? '；伪装目标由 CDN 提供（' + cdn.join('、') + '），服务器可能被人借去中转该 CDN 的其他网站，建议换一个不走 CDN 的网站' : '';
+    const sync = snap.state === 'ok' && d.router_synced !== true ? '；'+H.syncState(d)+'。请点「立即拉取状态」，不要重复部署' : '';
+    toast(snap.state === 'ok' ? title + '完成' + sync + hint + cdnHint + (gone.length ? '；路由器上的 ' + gone.join('、') + ' 已删除，请查看改动并应用' : '') +
+      (kept.length ? '；' + kept.join('、') + ' 仍在落地池中，已保留' : '') + upSum(d)
+      : title + '未成功' + upFail(snap));
+    /* v2.4.x: the same conclusions stay in the task banner until it is closed */
+    const cut = (x) => x.replace(/^[；：]/, '');
+    H.setTaskNote([
+      { text: cut(upFail(snap)), bad: true },
+      { text: ({running:'节点进程运行中，公网连通性待实测',inactive:'节点未正常运行',certificate:'请核对证书有效期及续期结果',unknown:'缺少同批记录，节点状态未确认'})[d.node_check]||'',warn:!!d.node_check&&d.node_check!=='running' },
+      { text: ({ready:'已列入导出，可导入',limited:'超出导出上限',display:'仅展示，无法导入',unknown:'未确认可导入'})[d.node_import]||'',warn:d.node_import!=='ready' },
+      { text: cut(sync), warn: true }, { text: cut(hint) }, { text: cut(cdnHint), warn: true },
+      { text: gone.length ? '路由器上的 ' + gone.join('、') + ' 已删除，请查看改动并应用' : '' },
+      { text: kept.length ? kept.join('、') + ' 仍在落地池中，已保留' : '' },
+      { text: cut(upSum(d)) },
+      ...(action==='upgrade'&&snap.state==='ok'?upgradeNotes(d):[])
+    ], snap.task_id);
+  }
+  H.nodeResult=nodeResult;
   H.syncState = syncState;
   H.panelReason = panelReason;
   const scriptURL = window.HomeNetAssetURL;
-  let loadingInbound;
-  function loadInbound() {
-    $('viewHost').innerHTML='<div class="card" role="status">正在读取配置…</div>';
-    if (loadingInbound) return loadingInbound;
-    const load = (file, ready) => ready() || new Promise((resolve,reject) => {
+  // Share only script loads. A settled request never retains an old
+  // draft, login, navigation or failure. A successful half stays loaded.
+  const scripts = new Map();
+  function load(file, ready) {
+    if (ready()) return Promise.resolve();
+    if (scripts.has(file)) return scripts.get(file);
+    const job = new Promise((resolve,reject) => {
       const script=document.createElement('script');
-      script.src = new URL(file + new URL(scriptURL).search,scriptURL).href;
-      script.onload = () => ready() ? resolve() : script.onerror();
-      script.onerror = () => { script.remove(); reject(); };
+      script.integrity=window.HomeNetIntegrity[file];
+      if(!script.integrity)return reject();
+      script.src=new URL(file+new URL(scriptURL).search,scriptURL).href;
+      script.onload=()=>ready()?resolve():script.onerror();
+      script.onerror=()=>{script.remove();reject();};
       document.head.appendChild(script);
-    });
-    const current=()=>S.route==='inbound' && api.isAuthed();
-    return loadingInbound = Promise.allSettled([
-      load('qr.js',()=>window.OfflineQR && window.portableProfile),
-      load('page-inbound.js',()=>H.renderInbound)
-    ]).then(results=>{
-      loadingInbound=null;
-      if (!current()) return;
-      if (results.every(x=>x.status==='fulfilled')) return render();
-      $('viewHost').innerHTML='<div class="card" role="alert">回连页面加载失败 <button class="btn sm" id="retryInbound">重试</button></div>';
+    }).finally(()=>scripts.delete(file));
+    scripts.set(file,job);
+    return job;
+  }
+  const editor=()=>load('page-routes.js',()=>H.renderRoutes&&H.renderBusiness);
+  const maintenance=()=>Promise.all([
+    load('page-vps.js',()=>H.nodesBlock), load('page-maintenance.js',()=>H.renderMaintenance)
+  ]);
+  let loading, focus, field;
+  H.focusServices=()=>{focus=null;};
+  H.focusBusiness=(...args)=>{focus=args;};
+  H.lineInfo=(d,id)=>{
+    const route=S.route;
+    editor().then(()=>{
+      if(api.isAuthed() && S.route===route && d===S.draft && !$('modalBody')) H.lineInfo(d,id);
+    },()=>toast(H.biz05.t('读取失败','Loading failed. Try again.')));
+  };
+  function waitPage(job) {
+    const route=S.route;
+    const current=loading={};
+    $('viewHost').innerHTML='<div class="card" role="status">正在读取配置…</div>';
+    renderDirtyBar(); renderBrand();
+    const active=()=>loading===current && S.route===route && api.isAuthed();
+    return job.then(()=>{
+      if(!active())return;
+      if(route==='biz' && focus)H.focusBusiness(...focus);
+      focus=null;
+      return render();
+    },()=>{
+      if(!active())return;
+      $('viewHost').innerHTML='<div class="card" role="alert">'+
+        (route==='inbound'?'回连页面加载失败':H.biz05.t('读取失败','Loading failed'))+
+        ' <button class="btn sm" id="retryInbound">重试</button></div>';
       onClick('retryInbound',render);
     });
   }
@@ -1528,7 +1622,7 @@
     host.querySelectorAll('[data-short]').forEach(b=>b.onclick=()=>jumpTo(b.dataset.short));
   }
   function revealShortcut() {
-    if(!shortcut)return;
+    if(!shortcut||loading)return;
     if(S.route==='maintenance'&&!side.ready)return;
     const el=shortcut==='sources'?document.querySelector('.sources'):$(shortcut);
     shortcut='';
@@ -1542,6 +1636,9 @@
     onClick('retryRead',()=>{ $('retryRead').disabled=true;retry(); });
   }
   function render() {
+    loading=null;
+    if(S.route!=='biz')focus=null;
+    if(S.route!=='routes')field=null;
     navigation();
     if (api.isAuthed() && S.readError && (S.audit?.plan_mode==='controlled'||!S.saved || !S.status || S.route==='overview' || S.route==='biz')) {
       readFailure(()=>refreshAfterTask({keepDraft:true}));
@@ -1553,7 +1650,9 @@
       return;
     }
     if (!S.draft) S.draft = clone(S.saved);
-    if (H.unmanaged() && !S.status.pending_tx) { H.renderOnboarding(); renderDirtyBar(); renderBrand(); return; }
+    const onboard=S.audit?.mode==='unmanaged' && !S.status.pending_tx;
+    if ((onboard || S.route==='maintenance') && (!H.renderMaintenance || !H.nodesBlock)) return waitPage(maintenance());
+    if (onboard) { H.renderOnboarding(); renderDirtyBar(); renderBrand(); return; }
     if (S.route === 'inbound' && S.versions && !S.entryPath) {
       H.versions.page();
       bindLinks();renderDirtyBar();renderBrand();
@@ -1561,9 +1660,12 @@
     }
     H.versions.reset();S.versions=false;
     if (S.route === 'inbound' && (!H.renderInbound || !window.OfflineQR || !window.portableProfile)) {
-      renderDirtyBar(); renderBrand();
-      return loadInbound();
+      return waitPage(Promise.all([
+        load('qr.js',()=>window.OfflineQR && window.portableProfile),
+        load('page-inbound.js',()=>H.renderInbound)
+      ]));
     }
+    if ((S.route==='routes'||S.route==='biz') && !H.renderRoutes) return waitPage(editor());
     if (S.route === 'maintenance' && !side.ready) {
       $('viewHost').innerHTML = '<div class="card" role="status">正在读取配置…</div>';
       renderDirtyBar(); renderBrand();
@@ -1573,7 +1675,8 @@
     const changes = dirtyCount();
     (ROUTES[S.route] || H.renderOverview)(changes);
     bindLinks(changes);
-    if(S.route==='maintenance' && shortcut)requestAnimationFrame(revealShortcut);
+    if(S.route==='routes' && field){H.locateField(field);field=null;}
+    if(shortcut)requestAnimationFrame(revealShortcut);
     if (S.route === 'inbound' && S.entryPath) {
       const path = S.entryPath;
       delete S.entryPath;

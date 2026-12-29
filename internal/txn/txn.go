@@ -257,7 +257,11 @@ func (e *Engine) sleep(ctx context.Context, sec int) {
 		e.Sleep(ctx, sec)
 		return
 	}
-	t := time.NewTimer(time.Duration(sec) * time.Second)
+	sleepFor(ctx, time.Duration(sec)*time.Second)
+}
+
+func sleepFor(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-t.C:

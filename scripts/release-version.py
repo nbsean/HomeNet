@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import base64
 from collections import Counter
 import hashlib
 import json
@@ -329,14 +330,19 @@ def pack_web(groups):
     scripts = [name.decode() for _, name in re.findall(refs, template) if name.endswith(b".js")]
     parts = {Path(name).name: data for name, data in outputs.items()}
     parts["index.html"] = template
-    for name in scripts + ["qr.js", "page-inbound.js"]:
+    deferred = ["qr.js", "page-inbound.js", "page-routes.js", "page-vps.js", "page-maintenance.js"]
+    for name in scripts + deferred:
         if name != "lang-en.js":
             parts[name] = (ROOT / "homenet-web/www" / name).read_bytes()
     key = digest(b"".join(name.encode() + b"\0" + digest(data).encode()
                           for name, data in sorted(parts.items())))[:16].encode()
-    if script.count(b"ASSET_ID") != 1:
-        raise ValueError("Missing Web asset ID placeholder")
-    outputs[BUNDLE] = script.replace(b"ASSET_ID", b'"' + key + b'"')
+    if script.count(b"ASSET_ID") != 1 or script.count(b"DEFERRED_HASHES") != 1:
+        raise ValueError("Missing Web asset ID or integrity placeholder")
+    # Integrity is over the executable bytes. test_strip_www also checks
+    # the staged scripts to detect any future package transform here.
+    hashes = {name: "sha256-" + base64.b64encode(hashlib.sha256(parts[name]).digest()).decode()
+              for name in deferred}
+    outputs[BUNDLE] = script.replace(b"ASSET_ID", b'"' + key + b'"').replace(b"DEFERRED_HASHES", dump(hashes).encode())
     outputs[INDEX] = re.sub(refs, lambda match: match[1] + b'?v=' + key + b'"', template)
     outputs[ASSET_ID] = key
     return outputs

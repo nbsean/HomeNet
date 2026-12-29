@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 
@@ -32,10 +33,26 @@ def unique(pairs):
 
 
 def read(path, maximum=BLOB_LIMIT):
-    require(path.is_file() and not path.is_symlink(), "MISSING_OR_LINK")
-    with path.open("rb") as stream:
-        data = stream.read(maximum+1)
-    require(0 < len(data) <= maximum, "INVALID_SIZE")
+    # The limit is a ceiling, not the allocation size. In particular the
+    # catalog's six small inputs must not reserve 8 MiB for every read.
+    def revision(info):
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    try:
+        before = path.lstat()
+        require(stat.S_ISREG(before.st_mode), "MISSING_OR_LINK")
+        size = before.st_size
+        require(0 < size <= maximum, "INVALID_SIZE")
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(path, flags | getattr(os, "O_NONBLOCK", 0)), "rb") as stream:
+            opened = os.fstat(stream.fileno())
+            require(stat.S_ISREG(opened.st_mode) and revision(opened) == revision(before),
+                    "CONTENT_CHANGED")
+            data = stream.read(size + 1)
+            require(len(data) == size and revision(os.fstat(stream.fileno())) == revision(opened)
+                    and revision(path.lstat()) == revision(opened), "CONTENT_CHANGED")
+    except OSError as error:
+        raise Pause("MISSING_OR_LINK") from error
     return data
 
 

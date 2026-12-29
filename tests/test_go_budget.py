@@ -294,6 +294,8 @@ class TestGoNegativeExamples(unittest.TestCase):
 @unittest.skipUnless(GO_IMPL, "requires HOMENET_RPCD_IMPL=go")
 class TestGoBudget(unittest.TestCase):
     def test_binary_size_le_5mib(self):
+        # The legacy name is referenced by go_port_map.tsv. Both architectures
+        # follow the shared hard cap. check-core-size.sh handles growth warnings.
         if not os.path.isfile(BIN):
             self.skipTest("HOMENET_GO_BINARY not found")
         size = os.path.getsize(BIN)
@@ -303,8 +305,8 @@ class TestGoBudget(unittest.TestCase):
                 k, _, v = line.strip().partition("=")
                 if v.isdigit():
                     limits[k] = int(v)
-        # v2.3.2: the warning line is arm64's; this test builds for the runner (amd64): hard limit only
-        self.assertLessEqual(size, limits["GO_BIN_HARD"])  # scripts/size-limits.conf
+        self.assertGreater(size, 0)
+        self.assertLessEqual(size, limits["GO_BIN_HARD"])
 
     def test_static_linked(self):
         if not os.path.isfile(BIN):

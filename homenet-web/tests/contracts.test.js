@@ -32,6 +32,7 @@ function loadApi() {
   const ctx = { console, setTimeout, clearTimeout, JSON, Promise, Date, Math };
   ctx.globalThis = ctx;
   ctx.window = ctx;
+  require('./lang-keys.js').installLabels(ctx);
   vm.createContext(ctx);
   vm.runInContext(SHIPPED, ctx, { filename: 'api.js' });
   return ctx.HomeNetApi;
