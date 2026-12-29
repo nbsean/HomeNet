@@ -16,7 +16,7 @@ RESOLUTION_RE='Unknown package|Cannot satisfy|incompatible with the architecture
 # Error lines that a download failure produces. `opkg_install_cmd: Cannot
 # install package X.` is opkg's consequential summary of the download
 # failure; it is accepted only together with at least one real download line.
-DOWNLOAD_LINE_RE='opkg_download: Failed to download .*wget returned [0-9]+|opkg_install_pkg: Failed to download |opkg_install_cmd: Cannot install package '
+DOWNLOAD_LINE_RE='opkg_download: Failed to download .*wget returned [0-9]+|opkg_install_pkg: Failed to download |opkg_install_cmd: Cannot install package |^ \* opkg_download: Check your network settings and connectivity\.$'
 DOWNLOAD_CORE_RE='wget returned [0-9]+|Failed to download '
 
 # is_download_only <file>: exit 0 iff the opkg output shows download failures
@@ -68,7 +68,12 @@ EOF
 Collected errors:
  * opkg_install_cmd: Cannot install package homenet.
 EOF
+  # wget 4 emits a second diagnostic. It can accompany a download error,
+  # but cannot make a standalone failure eligible for retry.
+  echo ' * opkg_download: Check your network settings and connectivity.' > "$d/network.txt"
+  cat "$d/network.txt" >> "$d/dl.txt"
   local fail=0
+  if is_download_only "$d/network.txt" >/dev/null; then echo "SELF-TEST FAIL: standalone network hint"; fail=1; fi
   if is_download_only "$d/dep.txt" >/dev/null; then echo "SELF-TEST FAIL: dependency failure classified as download"; fail=1; else echo "self-test ok: dependency failure -> no retry"; fi
   if is_download_only "$d/dl.txt" >/dev/null; then echo "self-test ok: download failure -> retry"; else echo "SELF-TEST FAIL: download failure not classified as download"; fail=1; fi
   if is_download_only "$d/mixed.txt" >/dev/null; then echo "SELF-TEST FAIL: mixed failure classified as download"; fail=1; else echo "self-test ok: mixed failure -> no retry"; fi

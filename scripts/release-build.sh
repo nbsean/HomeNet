@@ -25,7 +25,7 @@ for a in arm64 amd64; do
   ACCESS_PACKAGE_PINS="$access_pins" sh scripts/build-core.sh "$a" "$b/homenet-$a"
   sh scripts/check-core-size.sh "$a" "$(stat -c %s "$b/homenet-$a")"
   GOOS=linux GOARCH=$a GOAMD64=v1 go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$out/homenet-serve_linux_$a" ./cmd/homenet-serve
-  GOOS=linux GOARCH=$a go list -deps ./cmd/homenet > "$b/deps"
+  GOOS=linux GOARCH=$a go list -buildvcs=false -deps ./cmd/homenet > "$b/deps"
   grep -v '\.' "$b/deps" | grep -v '^vendor/' | sort > "$out/stdlib-$a.txt"
 done
 cp LICENSE THIRD_PARTY_NOTICES.md "$out/"
