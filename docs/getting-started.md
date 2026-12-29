@@ -27,7 +27,7 @@ HomeNet 依赖 OpenClash 和 Mihomo。常规安装不改路由器防火墙。可
 从相同候选版本的可信源码取得 `scripts/install-openwrt.sh`，复制到路由器。脚本会核对工具、包数据库和已安装组件的归属。架构不明、包状态异常或归属冲突时请先排查，勿混装或切换工具重试。
 
 1. 在 25.12.7 上用 `apk --print-arch` 核对架构，并确认兼容的 OpenClash、Mihomo 和所需系统依赖已经就绪。OpenClash 包的下载摘要不能证明本机信任其签名。未通过验签时停止安装，勿关闭签名检查或导入来源不明的密钥。
-2. 从可信来源取得同版安装器。它会将内置的 [HomeNet 公钥](../packaging/apk/keys/homenet.pub) 写入临时目录，核对 SHA-256 后交给 apk 验签，无需手动导入，也不改动系统信任库。可下载同版附件并执行 `sha256sum homenet.pub` 独立复核。当前公钥文件的 SHA-256 为 `2b9d3ca5296e156fd4d6e2fd977ffc379792f44b249d469995dc0a9ea8c836b3`。请通过独立可信渠道确认摘要，发现不符时停止。主包另将公钥安装到 `/etc/homenet/keys.d/homenet.pub`，供接入包验签使用。保留旧公钥和旧安装器以备恢复。
+2. 从可信来源取得同版安装器。它会将内置的 [HomeNet 公钥](https://github.com/nbsean/HomeNet/blob/main/packaging/apk/keys/homenet.pub) 写入临时目录，核对 SHA-256 后交给 apk 验签，无需手动导入，也不改动系统信任库。可下载同版附件并执行 `sha256sum homenet.pub` 独立复核。当前公钥文件的 SHA-256 为 `2b9d3ca5296e156fd4d6e2fd977ffc379792f44b249d469995dc0a9ea8c836b3`。请通过独立可信渠道确认摘要，发现不符时停止。主包另将公钥安装到 `/etc/homenet/keys.d/homenet.pub`，供接入包验签使用。保留旧公钥和旧安装器以备恢复。
 3. 确认同版附件已提供，在路由器上用 SSH 执行下列命令。可先加 `--dry-run` 预览选包，这一步不会验签、核对摘要或解析依赖。实际安装需要清单、包摘要、签名及依赖检查全部通过。
 
 ```sh

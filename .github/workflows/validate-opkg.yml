@@ -45,8 +45,10 @@ jobs:
           trap 'rm -f "$root/test"' EXIT
           openssl genrsa -out "$root/test" 2048
           openssl rsa -in "$root/test" -pubout -out "$root/keys/test.pub"
+          chmod g+rwx "$root/out"
+          chmod 0640 "$root/test"
           docker pull "$IMAGE"
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+          docker run --rm --group-add "$(id -g)" --network none --cap-drop ALL --security-opt no-new-privileges \
             -v "$PWD:/src:ro" -v "$root:/work" -v "$(go env GOMODCACHE):/gomod:ro" -v "$RUNNER_TEMP/tools:/tools:ro" \
             -w /src -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/work/keys -e HN_APK_TEST_KEY=/work/test -e GOMODCACHE=/gomod \
             -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" sh -ec '

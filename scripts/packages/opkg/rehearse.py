@@ -36,6 +36,10 @@ def main():
             shutil.rmtree(path)
         else:
             path.unlink()
+    # The disposable tree drops the legacy guide. Preserve the historical
+    # wording while removing the link to the deliberately retired page.
+    log = dest / "CHANGELOG.md"
+    log.write_text(re.sub(r"\[([^\]]+)\]\(docs/legacy-opkg\.md\)", r"\1", log.read_text()))
     catalog = dest / "scripts/packages/catalog.py"
     text = catalog.read_text()
     old = 'BACKENDS = ("apk", "opkg")'

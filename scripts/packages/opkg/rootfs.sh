@@ -84,6 +84,11 @@ fetch() {
     from_tarball "$dir" "$MIRROR" mirror || die "no rootfs source available"
   fi
   check_release "$dir"
+  # The archive has no devtmpfs. TLS in the 24.10 client requires /dev/random
+  # even when urandom exists. Supply only the two read-only entropy devices.
+  [ -d "$dir/dev" ] && [ ! -L "$dir/dev" ] || die "invalid rootfs dev directory"
+  sudo mknod -m 444 "$dir/dev/random" c 1 8
+  sudo mknod -m 444 "$dir/dev/urandom" c 1 9
 }
 
 # ---- opkg feeds ---------------------------------------------------------------

@@ -34,4 +34,4 @@ sh homenet-web/build-ipk.sh ./ipk
 sh packaging/homenet-access/build-ipk.sh aarch64_cortex-a53 ./ipk
 ```
 
-单包开发构建没有接入包绑定，本地接入包默认修订号为 0。需要与发布件一致的绑定时，使用[完整离线构建](../scripts/README.md#离线构建与签名)。
+单包开发构建没有接入包绑定，本地接入包默认修订号为 0。需要与发布件一致的绑定时，使用[完整离线构建](https://github.com/nbsean/HomeNet/blob/main/scripts/README.md#离线构建与签名)。
