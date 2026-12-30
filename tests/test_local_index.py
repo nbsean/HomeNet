@@ -12,7 +12,6 @@ from scripts.public_rules.local_index import (OPTIONAL_SERVICES, local_catalog, 
 from scripts.public_rules.match import Pause, digest, fingerprint
 from scripts.public_rules.export import ROOT, catalog
 from scripts.public_rules.pack import capture, open_lock
-from scripts.public_rules.watch import Upstream, scan
 from public_fixture import OLD, NEW, TG, ADS, HOST, decode, fixture
 
 
@@ -119,22 +118,11 @@ class LocalProjection(unittest.TestCase):
                     project_index(self.root, self.key, decode, services=services)
         self.assertEqual(fingerprint(catalog()), tag)
 
-    def test_local_selection_cannot_feed_watcher(self):
+    def test_private_lock_cannot_be_opened_with_public_catalog(self):
         private = local_catalog(OPTIONAL_SERVICES)
-        forbidden = lambda *_: self.fail("Unexpected external request")
-        with self.assertRaisesRegex(Pause, "PRIVATE_INVENTORY"):
-            Upstream(private, forbidden)
-        changed = catalog()
-        changed["sources"][TG]["path"] = "geo/geosite/other.mrs"
-        with self.assertRaisesRegex(Pause, "PRIVATE_INVENTORY"):
-            Upstream(changed, forbidden)
-        public = Upstream(self.model, forbidden)
-        for name in OPTIONAL_SERVICES:
-            with self.assertRaisesRegex(Pause, "UNKNOWN_ORIGIN"):
-                public(private["sources"][name+"_domain"], NEW)
         key = capture(private, OLD, fixture(private), self.root).stem
-        with self.assertRaisesRegex(Pause, "MEMBER_COVERAGE"):
-            scan(self.model, self.root, public, baseline=key)
+        with self.assertRaisesRegex(Pause, "UNBOUND_INVENTORY"):
+            open_lock(self.root, key, self.model)
 
     def test_optional_sources_are_independent_per_generation(self):
         # Equal provider counts or payloads cannot substitute for an exact selection.

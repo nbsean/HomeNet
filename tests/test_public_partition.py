@@ -14,7 +14,6 @@ from scripts.public_rules.export import catalog
 from scripts.public_rules import match, observed, pack, partition
 from scripts.public_rules.match import Index, Pause, Plan, Row, compare, digest, witnesses
 from scripts.public_rules.partition import Sweep, observed_ad
-from scripts.public_rules.summary import summary
 
 
 def rows(prefix):
@@ -197,7 +196,6 @@ class WholeReport(unittest.TestCase):
         self.assertEqual(report["observed_checks"]["current"]["sk_reject"]["terms"], 3)
         self.assertIn("sk_reject", profile["format_blocks"])
         self.assertNotIn("conditional", report["suites"]["standard"]["balanced"])
-        self.assertNotIn("guard.example", summary(self.model, report, "1"*64, True))
         bad = self.run_pair(data, dict(data, sk_reject=data["sk_reject"]+"\n+.invalid_.example"))
         self.assertNotIn("conditional", bad["suites"]["extra_ads"]["mix"])
         self.assertIn("reason", bad["observed_checks"]["candidate"]["sk_reject"])

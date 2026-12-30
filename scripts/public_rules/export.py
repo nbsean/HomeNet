@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Core-only producer. Export the reviewed public catalog and a detached observer."""
+"""Export the reviewed public catalog and print its SHA-256."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
-import shutil
 import sys
 
 from .groups import render
@@ -14,8 +13,6 @@ from .pack import read, unique, version
 
 ROOT = Path(__file__).resolve().parents[2]
 PUBLIC = ROOT / "rules/public"
-OBSERVER = ("watch", "history", "pages", "summary", "interface", "pack", "groups",
-            "match", "observed", "partition")
 
 
 def catalog(inventory=None, source=None):
@@ -49,14 +46,11 @@ def export(directory):
     directory.mkdir()
     path = directory/"public-v1.json"
     path.write_bytes(data)
-    load_export(path, digest(data))
-    return path, digest(data)
+    sha = digest(data)
+    load_export(path, sha)
+    return path, sha
 
 
 if __name__ == "__main__":
-    path, sha = export(Path(sys.argv[1]))
-    package = path.parent/"scripts/public_rules"
-    package.mkdir(parents=True)
-    for name in OBSERVER:
-        shutil.copyfile(Path(__file__).with_name(name+".py"), package/(name+".py"))
+    _, sha = export(Path(sys.argv[1]))
     print(sha)

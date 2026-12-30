@@ -1,51 +1,38 @@
-# Public rule inventory and candidate review
+# Public rule inventory and local review
 
-This is a repository check. There is no promotion, device API, login, controller, or personal input. Every run leaves switching disabled. The deployment compiler and its current remote references remain unchanged.
+HomeNet owns the compiler tables, package definitions, catalog export and offline
+review and staging tools. [HomeNet-rules](https://github.com/nbsean/HomeNet-rules)
+runs public upstream observations and maintains the digest history, change pages
+and job summaries. Follow that repository's instructions for online checks and
+report verification. Observation results cannot authorize a local switch.
 
-## Observation input
+## Export the public catalog
 
-The core checks the actual compiler tables and the reviewed service lock. The export command writes a new directory containing only the observer modules and `public-v1.json`. The `homenet.public.v1` document carries the public inventory, ordered profiles, DNS and package definitions, service names, gap codes and source digests. Keep the SHA-256 printed by the trusted export step separately. All observer commands require that digest. Run them from the exported directory without a checkout. Keep local selections, provider bytes, receipts and configuration outside the export.
-
-A changed export requires a fresh observation. A partial comparison exits 2 and cannot promote a snapshot. The CI cache retains only public identity and content hashes. Keeper rotation uses independent synthetic wire data checked against the core projection in `test_local_index.py`.
+The exporter checks the compiler tables and reviewed service lock, then writes
+only `public-v1.json` to a new directory. The `homenet.public.v1` document contains
+the public inventory, ordered profiles, DNS and package definitions, service
+names, gap codes and source digests. Compare the printed SHA-256 with the digest
+pinned in `catalog/lock.json` in HomeNet-rules. A changed export needs a fresh
+review and observation. Keep local selections, provider bytes, receipts and
+configuration outside the export.
 
 ## Reproduce offline
 
-Use the repository Go toolchain and Python 3.11 or later from the repository root. Go needs the existing module cache. No converter is needed for the synthetic tests.
+Use the repository Go toolchain with a populated module cache and Python 3.11
+or later from the repository root. The synthetic tests include Keeper wire
+replay against the locked local projection and need no external converter.
 
 ~~~sh
 GOPROXY=off go test -count=1 -run '^TestPublic' ./internal/compiler
-OBSERVER="$(mktemp -d)/observer"
-EXPORT_SHA=$(python3 -B -m scripts.public_rules.export "$OBSERVER")
-EXPORT="$OBSERVER/public-v1.json"
-(cd "$OBSERVER" && python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" check)
+out=$(mktemp -d)
+python3 -B -m scripts.public_rules.export "$out/catalog"
+sha256sum "$out/catalog/public-v1.json"
 python3 -B -m unittest discover -s tests -p test_public_rules.py -v
-python3 -B -m unittest discover -s tests -p test_public_pages.py -v
 python3 -B -m unittest discover -s tests -p test_public_partition.py -v
-python3 -B -m unittest discover -s tests -p test_public_integration.py -v
 python3 -B -m unittest discover -s tests -p test_local_index.py -v
 python3 -B -m unittest discover -s tests -p test_public_stage.py -v
 python3 -B -m unittest discover -s tests -p test_public_prepare.py -v
 ~~~
-
-## Complete local change pages
-
-Use the locks from the same observation, including the actual floating source bytes. Compare their IDs with the pair in the summary. A fresh watch can produce a new pair but cannot reproduce missing historical bytes. Only the offline review accepts --pages. It uses the same ordered comparison for the ordinary report and the local detail.
-
-~~~sh
-python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" review "$STORE" "$OLD_LOCK" "$NEW_LOCK" \
-  --tool "$ABSOLUTE_MIHOMO_PATH" --tool-sha256 "$TRUSTED_BINARY_SHA256" --pages
-python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" verify-pages "$STORE" "$DETAILS"
-~~~
-
-A paused review still exits 2. Use the details hash from the first output line as DETAILS. Keep that original receipt. With details_unavailable there is no usable index. The verification command checks the index against this trusted hash, the original report, both catalogs, locks, available blobs, ordered pages, row counts, action totals and separate permissions. Its exit 0 confirms file integrity only. It cannot authorize a correction or switch. Replay with the pinned converter to verify matching semantics.
-
-Open details/<DETAILS>.json locally. Read each profile's pages in order from details/<sha256>.jsonl.gz after verification. Each JSON line is a witness with both first hits before and after. Inspect codes, review, after_exact_skip, requires_separate_permission and positive_lines when present. The first matching positive original lines give relative position only. An absent hit in a partial source is unknown. Rows marked covered carry the original proof of same-source coverage. Count them separately from affected regions. The complete change pages do not expand the comparison to unreadable sources. No page is a proposal, an approval or an update package.
-
-Each page holds at most 4,096 rows and 4 MiB expanded. The local index and stored pages together with the ordinary report fit in 16 MiB, at most 1,024 pages. If a scan or budget check fails, keep the earlier report and stop. Only a complete index is published after its content-addressed pages. Do not use unreferenced files left by an interruption. Both views share these limits. Do not upload local details.
-
-The local index separates the main projection in `profiles` from the additional `conditional` comparison. A profile can occur in both. Inspect `included` in the corresponding report to see which observed sources were added. Never sum the two views or use the second one to waive checks on the first. A literal single-label suffix in sk_reject supplies positive evidence at a matching label boundary, even on just one side. This does not add a device index key. A concrete wildcard match can also require a second check. Failure to find a matching line proves nothing about the rest of the range.
-
-Scheduled checks use `watch --check-pages` on a fresh observation. With a pinned converter, the same comparison writes and verifies both views in a private temporary directory before discarding its contents. The new summary fields contain counts and a digest or an explicit unverified result. No second fetch or conversion is needed for verification. Only the existing digest history is cached. An unavailable converter, a missing input, incomplete traversal or a failed budget or integrity check leaves the run paused. The temporary digest cannot recreate floating bytes. Keep your own matching pair if you need local inspection later.
 
 ## Maintain the rule packages
 
@@ -76,22 +63,11 @@ See [third-party notices](../../THIRD_PARTY_NOTICES.md). No third-party lists, b
 
 The standard test suite tracks the balanced, dedicated, blank, fixed Telegram, empty sensitive pool, minimal and no-adblock fixtures. The extra_ads test suite adds the optional Sukka ad source to the balanced fixture. The manifest is derived from the actual sources in those profiles. Other combinations, real custom routes, local exceptions, dynamic caches, application and port rules and runtime health require separate assessment. A provider appearing in a fixture is not proof of its installed version.
 
-## Upstream watch
+## Interpreting a local comparison
 
-Only the watch subcommand uses the network. Run it on an authorized build host in a fresh private directory. The read-only workflow restricts this step to a schedule or manual dispatch on the default branch. Pull requests only run the offline fixtures. It never publishes artifacts or commits changes.
-
-~~~sh
-python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" watch "$STORE" --history "$HISTORY" --summary "$STORE/job.md"
-python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" watch "$STORE" --revision "$COMMIT" --baseline "$OLD_LOCK"
-python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" review "$STORE" "$OLD_LOCK" "$NEW_LOCK" \
-  --tool "$ABSOLUTE_MIHOMO_PATH" --tool-sha256 "$TRUSTED_BINARY_SHA256"
-~~~
-
-Each observation allows up to three requests when a gateway returns 502, 503 or 504, DNS reports a temporary failure or TLS ends unexpectedly. Backoff is two and four seconds, extended for a numeric Retry-After up to 30 seconds. For a pinned Meta file only, the last attempt uses the same repository's Git blob API with the exact object ID from the verified tree. Both endpoints require the original length and Git blob digest. Redirects, certificate errors, rate limits, longer or malformed Retry-After values and content failures never trigger fallback. A failed floating observation remains missing for both sides of the run.
-
-After a partial run, keep its receipts. To recheck, use the candidate commit from the summary with watch --revision in a fresh private store. Omit --baseline unless you have a complete, trusted prior lock and its files in that store. Use the verified Linux converter for MRS comparison. Transport success alone cannot resolve unsupported predicates or prove coverage. Do not splice observations from multiple runs or deploy a partial result.
-
-A paused comparison never authorizes a correction. Comparable counts cover witness regions in the common domain projection only. Above 4,096 affected regions the comparison discards the review list, batch and proposals and reports REPORT_LIMIT. It finishes counting under the original work and partition limits. If the traversal itself stops, even the comparable count stays unknown.
+A paused comparison cannot authorize a correction. Counts cover only comparable
+domain regions. Above 4,096 affected regions the report omits proposals and
+records `REPORT_LIMIT`. An interrupted traversal leaves the count unknown.
 
 For a completed overflow scan, inspect the local report's domain_projection.diagnostics. Reasons can overlap. Overlaps count hidden bindings separately for traffic and DNS. PREDICATE_CHANGED means both owners and targets still match at this witness but at least one matching predicate changed. Check its scope. BOTH_NEW means neither source matched here before. Both cases retain their original review requirements. The first 64 conflict samples preserve the matching predicates. An after_exact_skip pair only shows which hit would follow one eligible exact removal on that source. Another ad or a download can still win. Routes count up to 64 distinct before/after pairs in traffic source, exit, DNS source, resolver order. Check omitted_conflicts and omitted_regions before interpreting either list. Only aggregate results belong in a public summary.
 
@@ -99,7 +75,7 @@ The limit field identifies a per-profile overflow (regions) or an oversized comb
 
 Inspect formats for counts and up to eight line numbers per issue in each observed or converted file. A failed parse excludes the whole source. SINGLE_LABEL and INDEX_DOMAIN identify terms the local index cannot represent. Such terms can still affect the domain comparison. Do not silently drop, expand or rewrite them. A projected block removal does not prove actual access while another source is unverified. Resolve every format and coverage gap and review both locks again before considering any hand-off.
 
-When malformed Sukka text excludes an entire source, the same review command can still identify positive evidence for individual conflict witnesses. Inspect partial_sources in the local report. Entries bind the side's lock, source hash and profile. Each zero-based sample points into the first 64 conflicts or, on overflow, diagnostics.samples. The exact and most specific covering suffix point to one-based lines in the original file. Each line hash covers bytes before the LF, including any CR. The traffic and DNS positions compare that source to the projected first hit on the same side. Candidate after_exact_skip positions refer only to the hypothetical removal. They do not authorize an exception.
+When malformed Sukka text excludes an entire source, the comparison can still identify positive evidence for individual conflict witnesses. Inspect partial_sources in the local report. Entries bind the side's lock, source hash and profile. Each zero-based sample points into the first 64 conflicts or, on overflow, diagnostics.samples. The exact and most specific covering suffix point to one-based lines in the original file. Each line hash covers bytes before the LF, including any CR. The traffic and DNS positions compare that source to the projected first hit on the same side. Candidate after_exact_skip positions refer only to the hypothetical removal. They do not authorize an exception.
 
 Canonical exact and suffix anchors remain separate from `lines.wildcard`. The latter records only positive, case-sensitive ASCII matches of the supplied spelling, in original order. A star can be empty or cross dots. A question mark can match a dot. Uppercasing a literal anchor can change a result. Unsupported or over-budget patterns prevent simplification of hidden exact edits in affected profiles. An unknown result never proves a miss. Inspect `observed_checks` for the original digest, line evidence and any unresolved syntax. No wildcard represents an entire suffix region.
 
@@ -107,7 +83,7 @@ When a literal observation exceeds the joint partition budget or a complete Sukk
 
 ### Review a conflict locally
 
-Run the offline `review` command above against the original lock pair. In
+Use the original lock pair for offline review. In
 `suites.<suite>.<profile>.review_plan`, each `sample` indexes the first 64
 conflicts, or `diagnostics.samples` on overflow. Indexes start at zero. Review
 items sharing a `case` together within this profile. Both versions' ordered
@@ -160,35 +136,10 @@ both projections. `OTHER_SIDE_UNREADABLE` preserves positive evidence on
 the readable side. `projected_action` shows the tentative recommendation
 before incomplete-source checks. Always check `unproven`, `format_blocks`
 and the full original report. No case ID, trial or plan is an approval.
-Keep detailed reports local. Only the aggregate belongs in a job summary.
 
-Keep HISTORY separate from STORE. The scheduled workflow restores and saves only floating.json, containing opaque SHA-256 pairs for public source observations, package definitions and cross-package order. No report, source text, host, key name, compiled output or cache directory is shared. Missing sources retain their last observation. A cold or expired history reports first observations. A hash change is a recheck signal only, never proof of a prior hit. The ordinary current-run comparisons use the same floating observation on both sides unless a full prior lock was supplied.
-
-Use the 40-character Meta commit in the summary. Lock arguments are 64-character receipt IDs without extensions. A run without a baseline observes each floating source once and uses that same context on both sides. Only a retained earlier lock enables comparison with an earlier observation. Even then the source stays floating. A fresh runner cannot recover a lost snapshot from a hash. For exact offline replay retain the same source tree, both locks, blobs and trusted converter. Check the observation hashes when rerunning online.
-
-The optional converter must be an independently trusted Linux executable. The workflow uses the repository variable PUBLIC_MIHOMO_11934_AMD64_SHA256 for the uncompressed v1.19.34 binary. Without it the watcher compares Meta blob hashes and other readable sources and labels MRS coverage unknown. Never take an executable or expected digest from the candidate. No network is required during local review.
-
-For GitLab, LINE, Notion, Signal, Slack and WhatsApp, `watch` reports
-`optional_sources` from the two public Git trees already read for fixed providers.
-It always checks this complete list and never takes a device selection or
-requests extra trees or blobs. The local report retains public blob IDs and
-sizes when available. The job summary shows only source IDs and statuses.
-These hints do not enter locks, package membership, observation history or
-the ordered traffic and DNS comparison.
-
-* `changed` and `unchanged` compare Git blob IDs. Neither proves rule coverage.
-* `missing` means a name was absent from a complete directory. It does not authorize removal.
-* `unknown` covers unavailable, truncated or invalid evidence, including an
-  earlier revision supplied by `--baseline` without its tree in this run.
-
-Check both generations privately before enabling a service. Offline `review`
-replays the fixed locks only and does not reconstruct optional tree observations.
-
-## How to read the result
-
-Exit 0 is a successful check. Exit 2 means a diagnostic comparison was produced but cannot authorize promotion. Exit 1 indicates an input, integrity or execution failure. The workflow reports 2 as a visible warning. No path writes a current pointer. Partial receipts name missing sources. Previously stored damaged files fail closed. A missing source cannot be counted as a removal.
-
-Reports under reports/ refer to immutable catalogs/, locks/ and blobs/. Summary output is limited to 48 KiB and 12 conflict groups per profile. Inspect the local report for domain-level facts. Counts describe witness regions. Exact names, suffix roots, nested boundaries, exclusions and fresh sibling branches cover the supported domain predicates. Both channels have their own first hit. Unsupported predicates, opaque data, unavailable conversion, limits and missing origins suspend conclusions. A projection can suggest a conflict without proving what was active on a device.
+Retain both locks, their blobs and the trusted converter for exact replay.
+A digest alone cannot recover the previous contents of a floating source.
+Keep reports local and share only aggregate results.
 
 An exact trial skips only that source at that name and rechecks both ordered tails. The original conflict remains in the report. No automatic allow list, suffix bypass or synthetic high priority route is created. Bind any trial to both inventories, profile, converter and receipt IDs. Never apply a partial result. Local user rules are exercised only with synthetic in-memory tests. Runtime reconciliation, approvals, activation and rollback are separate stages.
 
@@ -306,7 +257,7 @@ a preset, an exit or a DNS target. Only a local service assignment affects those
 settings. Leave the selection empty for the original batch.
 
 Prepare each side in a private store, outside the repository and the public
-watch job. Obtain the approved source files and revision independently.
+observation environment. Obtain the approved source files and revision independently.
 `read_verified_local` below is the operator's offline reader. It must provide
 the original bytes for the requested origin, path and approved revision from
 local storage. Do not use an upstream client here. Keep the extra source
