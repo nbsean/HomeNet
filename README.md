@@ -15,7 +15,7 @@
 
 <!-- release:version -->
 
-**v1.0.0-rc.7** · [功能版本](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.8** · [功能版本](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -32,7 +32,7 @@
 3. 用 SSH 登录路由器，在脚本目录运行下面这条命令。版本号换成你下载的标签。想先看选了哪些包，可以加 `--dry-run`。
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.7
+sh install-openwrt.sh --version v1.0.0-rc.8
 ```
 
 4. 打开 `http://<路由器 LAN 地址>:8090/`，或在 LuCI 2 点「服务 → HomeNet」。LuCI 1 提供控制台入口。已有 OpenClash 配置就点「接管现有配置」先预览。新建时填订阅或添加节点，看看哪些业务会因专用池为空而被拒绝。点「确认保存并检查」，通过后再确认生效。
@@ -49,13 +49,13 @@ sh install-openwrt.sh --version v1.0.0-rc.7
 把 `NEW_SUM` 设为你事先核实的清单文件 `sha256sums` 的 SHA-256。先看选包结果，确认后去掉 `--dry-run` 才会校验并安装。
 
 - **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
-  - `homenet-v1.0.0-rc.7-openwrt-apk-x86_64.tar`
-  - `homenet-v1.0.0-rc.7-audit.tar`
+  - `homenet-v1.0.0-rc.8-openwrt-apk-x86_64.tar`
+  - `homenet-v1.0.0-rc.8-audit.tar`
 - **[IPK](https://github.com/nbsean/HomeNet-docs/blob/main/docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
-  - `homenet-v1.0.0-rc.7-openwrt-ipk-x86_64.tar`
+  - `homenet-v1.0.0-rc.8-openwrt-ipk-x86_64.tar`
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.7 --offline /mnt/new "$NEW_SUM" --dry-run
+sh install-openwrt.sh --version v1.0.0-rc.8 --offline /mnt/new "$NEW_SUM" --dry-run
 ```
 
 <!-- /release:install -->

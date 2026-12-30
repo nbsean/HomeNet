@@ -1,5 +1,15 @@
 # HomeNet · 更新记录 / Changelog
 
+## 1.0.0-rc.8
+
+- 发布附件从 28 件散包收口为 **12 件**：按包格式与架构合并为 7 个无二次压缩 `.tar` 套装（3 个 APK、4 个 IPK）、1 个审计归档（`audit.tar`）、2 个脚本、公钥与 `sha256sums`。安装器与应用内 `homenet-access` 安装均支持安全验签解包并在写包前删掉临时 `.tar`，同时向下兼容旧版散包（`--offline` / `--previous`）。
+- `homenet-serve` 改为按需从源码编译，不再随默认发布分发；精简口语化五仓说明与发布模板，并清理了一批无调用函数、历史移植台账与旧测试/手工 QA 脚本。
+
+### English
+
+- Release attachments are consolidated from 28 loose files into **12**: 7 uncompressed single-architecture `.tar` bundles (3 APK, 4 IPK), 1 audit archive (`audit.tar`), 2 installer scripts, the APK public key, and `sha256sums`. Both `install-openwrt.sh` and the in-app `homenet-access` installer verify and extract archives safely, removing temporary `.tar` files before package installation while remaining backward-compatible with legacy loose packages (`--offline` / `--previous`).
+- `homenet-serve` is now built on demand from source instead of bundled in default releases. User guides and release templates are rewritten in plain language, and dead code, legacy shell test branches, and retired manual QA scripts are removed.
+
 ## 1.0.0-rc.7
 
 - APK、IPK 核心包及 SDK 构建显式保留 `/etc/homenet` 与 `/etc/homenet/keys.d` 的 `0700` 权限，避免升级覆盖目录权限；`homenet` `postinst` 在 `homenet-media` 未运行时改用 `start` 而非 `restart`，消除旧版 opkg / QWRT 升级时的 `Not found` 输出。
