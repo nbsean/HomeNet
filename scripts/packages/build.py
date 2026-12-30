@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.packages import catalog
+from scripts.prepare import installers
 from packaging.common.files import build, payload
 
 PRIVATE = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|(?<![A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{24,}|nzp_[a-zA-Z0-9_-]{16,}|github_pat_[a-zA-Z0-9_]{42,})")
@@ -88,6 +89,8 @@ def phase(phase, out, work):
     if "apk" in catalog.BACKENDS:
         from scripts.packages.apk.inputs import proof
         proof(out)
+    for name, data in installers(catalog.ROOT).items():
+        (out / name).write_bytes(data)
     manifest = "".join(sha((out / name).read_bytes()) + "  " + name + "\n" for name in sorted(catalog.assets()))
     (out / "sha256sums").write_bytes(manifest.encode())
 

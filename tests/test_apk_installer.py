@@ -9,6 +9,8 @@ import tempfile
 import unittest
 
 
+from scripts.prepare import installers
+
 ROOT = Path(__file__).resolve().parents[1]
 KEY = ROOT / "packaging/apk/keys/homenet.pub"
 
@@ -32,7 +34,7 @@ esac""",
             path = root / name
             path.write_text("#!/bin/sh\n" + script + "\n")
             path.chmod(0o755)
-        source = (ROOT / "scripts/install-openwrt.sh").read_text()
+        source = installers(ROOT)["install-openwrt.sh"].decode()
         # Stop after key setup and before staging, locking, or changing anything.
         prefix, marker, _ = source.partition("\ncopy_local() {")
         self.assertTrue(marker)

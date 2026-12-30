@@ -219,7 +219,7 @@ font-family:system-ui,-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft 
 	<% elseif w_state == "denied" then %>
 	<p class="hn-hint" id="hn-web-hint"><%:当前账号无权读取控制台设置（需要 luci-app-homenet 读权限）。%></p>
 	<% else %>
-	<p class="hn-label"><%:安装 homenet-web 以使用完整控制台：%></p>
+	<p class="hn-label"><%:安装 homenet-web 以使用完整控制台。请先从同版发布附件取安装脚本，按独立核验的 sha256sums 校验后执行。%></p>
 	<p><code>sh install-openwrt.sh --version v1.0.0-rc.5</code></p>
 	<% end %>
 </div>

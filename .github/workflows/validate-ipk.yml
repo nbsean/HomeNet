@@ -21,6 +21,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.26.11'
+      - uses: ./.github/actions/prepare
       - name: Validate native metadata, permissions, installed size and archives
         run: |
           set -euo pipefail

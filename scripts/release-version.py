@@ -31,6 +31,14 @@ else:
     from scripts.size_limits import parse_limits
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts import prepare
+
+
+def generated():
+    return prepare.stage(ROOT, "web")
+
+
 NUMBER = r"\d+\.\d+\.\d+"
 FAMILIES = "internal/intent/service_families.txt"
 CATALOG = "internal/intent/service_catalog.gz"
@@ -280,7 +288,8 @@ def pack_web(groups):
     assets = ROOT / "homenet-web/assets"
     messages = json.loads((assets / "messages.json").read_bytes())
     en = json.loads((assets / "en.json").read_bytes())
-    fragments = json.loads((assets / "markup.json").read_bytes())
+    intermediate = generated() / "homenet-web/assets"
+    fragments = json.loads((intermediate / "markup.json").read_bytes())
 
     # The two startup streams share one decode buffer. Keep translations
     # separate for the first English lookup, without a second HTTP request.
@@ -316,7 +325,7 @@ def pack_web(groups):
               len(english), len(translations), repeats, zlib.adler32(binary + english)]
     license_text, decoder = (assets / "inflate.min.js").read_text(encoding="utf-8").split("*/", 1)
     notice = " ".join(license_text[2:].split())
-    loader = (assets / "loader.min.js").read_text(encoding="utf-8")
+    loader = (intermediate / "loader.min.js").read_text(encoding="utf-8")
     loader = loader.replace("DATA_PARAMS", json.dumps(params))
     script = (f"// SPDX-License-Identifier: GPL-3.0-or-later AND MIT | {notice}\n"
             "(function (g) {\n'use strict';\n" + decoder.strip() + "\n"
@@ -333,7 +342,7 @@ def pack_web(groups):
     deferred = ["qr.js", "page-inbound.js", "page-routes.js", "page-vps.js", "page-maintenance.js"]
     for name in scripts + deferred:
         if name != "lang-en.js":
-            parts[name] = (ROOT / "homenet-web/www" / name).read_bytes()
+            parts[name] = (generated() / "homenet-web/www" / name).read_bytes()
     key = digest(b"".join(name.encode() + b"\0" + digest(data).encode()
                           for name, data in sorted(parts.items())))[:16].encode()
     if script.count(b"ASSET_ID") != 1 or script.count(b"DEFERRED_HASHES") != 1:
@@ -514,7 +523,7 @@ RELEASE = r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}(?:-rc[.][1-9][0-9]*)?"
 
 def targets(version):
     # Keep the offline rescue instructions aligned with the checked-out tag.
-    for script in ("scripts/installer/common.sh", "scripts/install-openwrt.sh",
+    for script in ("scripts/installer/common.sh",
                    "luci-app-homenet/htdocs/luci-static/resources/view/homenet/console.js",
                    "luci-app-homenet/root/usr/lib/lua/luci/view/homenet/overview.htm"):
         prefix = r"(?<=v)" if script.startswith("scripts/") else r"(?<=--version v)"
@@ -604,13 +613,14 @@ def screenshots(web):
         str(ROOT / "scripts/doc-screenshots.Dockerfile"), str(ROOT / "homenet-web/tests/ui"),
     ], text=True).strip()
     with tempfile.TemporaryDirectory() as out:
-        command = ["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64"]
+        command = ["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64", "-e", "HN_GENERATED_ROOT=/repo"]
         for item in ("VERSION", "contracts/README.md", "homenet-web/www", "homenet-web/tests/paths.js",
                      "homenet-web/tests/ui/stub", "homenet-web/tests/ui/package-lock.json",
                      "scripts/capture-doc-screenshots.js"):
-            command.extend(["--mount", f"type=bind,source={ROOT / item},target=/repo/{item},readonly"])
+            root = generated() if item == "homenet-web/www" else ROOT
+            command.extend(["--mount", f"type=bind,source={root / item},target=/repo/{item},readonly"])
         for name, content in web.items():
-            if content is not None and content != (ROOT / name).read_bytes():
+            if content is not None and content != (generated() / name).read_bytes():
                 proposed = Path(out) / Path(name).name
                 proposed.write_bytes(content)
                 command.extend(["--mount", f"type=bind,source={proposed},target=/repo/{name},readonly"])
@@ -681,6 +691,7 @@ def write_preview(path, selected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="verify without modifying sources (default)")
     parser.add_argument("--write", action="store_true", help="refresh all release inputs")
     parser.add_argument("--previous-build", type=Path, help="use the previous audited release directory for --write")
     parser.add_argument("--check-screenshots", action="store_true", help="also reproduce and verify screenshots")
@@ -695,6 +706,8 @@ def main():
     parser.add_argument("--rule-impact", type=Path, help="write a service delta before changing files, or use with --write")
     parser.add_argument("--check-browser", action="store_true", help="check release Python compatibility, Playwright lock and image")
     args = parser.parse_args()
+    if args.check and len(sys.argv) != 2:
+        parser.error("--check must be used alone")
     if args.previous_build and not args.write:
         parser.error("--previous-build requires --write")
     if args.service_preview:
@@ -726,9 +739,12 @@ def main():
     if args.write_web:
         if args.write or args.check_services or args.check_screenshots:
             parser.error("--write-web must be used alone")
+        root = prepare.selected_root(ROOT)
         outputs = pack_web(web_catalog((ROOT / NAMES).read_bytes()))
         for name, data in outputs.items():
-            target = ROOT / name
+            target = root / name
+            if target.resolve() != target or target.is_symlink() or (target.exists() and target.stat().st_nlink != 1):
+                raise ValueError("Unsafe generated Web target")
             if not target.exists() or target.read_bytes() != data:
                 target.write_bytes(data)
                 print(f"Updated {name}")
@@ -781,10 +797,13 @@ def main():
     assets[CATALOG] = pack_catalog(
         assets[NAMES] if NAMES in assets else (ROOT / NAMES).read_bytes(),
         assets[FAMILIES] if FAMILIES in assets else (ROOT / FAMILIES).read_bytes())
-    assets["vps/node-manager.sh"] = subprocess.check_output(
-        [sys.executable, str(ROOT / "vps/node-manager/build.py"), "--stdout"])
+    prepare.manager_path(ROOT)
+    prepare.installers(ROOT)
     web = pack_web(assets.get(ROUTES) or (ROOT / ROUTES).read_bytes())
-    assets.update(web)
+    for name, data in web.items():
+        if not args.write and (generated() / name).read_bytes() != data:
+            raise SystemExit("Stale generated " + name)
+    assets[prepare.PIN] = prepare.web_digest(ROOT, generated(), web)
     if args.write or args.check_screenshots:
         assets.update(screenshots(web))
     for name, data in assets.items():
@@ -811,6 +830,10 @@ def main():
                 path.write_bytes(summary.encode())
         print(summary)
     write_changes(changes)
+    if args.write:
+        for name, data in web.items():
+            if (generated() / name).read_bytes() != data:
+                (generated() / name).write_bytes(data)
 
 
 def write_changes(changes):

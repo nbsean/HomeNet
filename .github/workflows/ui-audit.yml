@@ -20,6 +20,9 @@ on:
       - 'luci-app-homenet/Makefile'
       - 'scripts/check-luci-strip.js'
       - 'tests/ui/**'
+      - 'homenet-web/assets/**'
+      - 'scripts/prepare.py'
+      - '.github/actions/prepare/**'
       - '.github/workflows/ui-audit.yml'
       - 'LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
@@ -35,6 +38,9 @@ on:
       - 'luci-app-homenet/Makefile'
       - 'scripts/check-luci-strip.js'
       - 'tests/ui/**'
+      - 'homenet-web/assets/**'
+      - 'scripts/prepare.py'
+      - '.github/actions/prepare/**'
       - '.github/workflows/ui-audit.yml'
       - 'LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
@@ -73,6 +79,8 @@ jobs:
         with:
           node-version: '22.12.0'
 
+      - uses: ./.github/actions/prepare
+        if: steps.previous.outputs.hit != 'true'
       - name: Install QA dependencies (pinned lockfile)
         if: steps.previous.outputs.hit != 'true'
         working-directory: tests/ui

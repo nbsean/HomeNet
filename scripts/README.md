@@ -49,24 +49,26 @@ python3 scripts/prepare-mihomo-core.py ./clash_meta ./mihomo.unpacked --sha256 "
 
 ## 版本准备
 
-先运行 `python3 scripts/release-version.py --check-browser`，核对发布脚本的 Python 3.9 语法和延迟类型注解，以及两套 Playwright 依赖、锁文件和截图镜像声明。Dependabot 将两套 UI 测试依赖和截图镜像放在同一更新组，目标为 `main`。更新时核对两套锁文件、镜像版本和固定摘要，任何一处版本不匹配都会阻止截图构建。截图前还会核实实际载入的 Playwright 依赖链和 Chromium 版本。在已安装控制台测试依赖及配套浏览器的环境中，单独运行 `node scripts/capture-doc-screenshots.js --check-runtime` 可验证运行环境，无需生成图片。修改过控制台源码时，先运行 `node homenet-web/assets/build-offline.cjs`，再执行版本准备。该命令使用 `homenet-web/assets` 中的锁定依赖，生成离线脚本、`loader.min.js` 和 `markup.json`。
+先运行 `python3 scripts/release-version.py --check-browser`，核对发布脚本的 Python 3.9 语法和延迟类型注解，以及两套 Playwright 依赖、锁文件和截图镜像声明。Dependabot 将两套 UI 测试依赖和截图镜像放在同一更新组，目标为 `main`。更新时核对两套锁文件、镜像版本和固定摘要，任何一处版本不匹配都会阻止截图构建。截图前还会核实实际载入的 Playwright 依赖链和 Chromium 版本。在已安装控制台测试依赖及配套浏览器的环境中，单独运行 `node scripts/capture-doc-screenshots.js --check-runtime` 可验证运行环境，无需生成图片。控制台源码改动后，按下节重建并核对生成摘要。
 
 修改仓库根目录的 `VERSION` 后，运行 `python3 scripts/release-version.py --write`。准备环境需要 Python 3.9 或更高版本、Node.js 22 和 Docker。脚本同步版本引用，刷新服务关系，并通过 Docker 中固定版本的 Chromium 打开本地模拟控制台，生成总览与查询（浅色和深色）、业务分流、出口与线路、系统与回连和更新与体检六张模拟截图。首次运行需要下载镜像和锁定的测试依赖，截图阶段仅使用容器内的回环网络。
 
-### 离线生成 VPS 脚本
+### 离线生成 VPS、安装器和 Web
 
-在源码根目录执行以下命令。输出目录须与源码树分离，且为空或尚不存在。
+使用 Linux、Python 3.9+ 和 Node 22，预先按 `homenet-web/assets/package-lock.json` 备好 npm 缓存，可在联网准备阶段运行 `npm ci --prefix homenet-web/assets --ignore-scripts --no-audit --no-fund`。离线阶段只用缓存，在临时目录执行 `npm ci --offline`、Node 构建和 `release-version.py --write-web`，不会更新服务快照、截图或工作树。输出目录必须独立且为空。
 
 ```sh
 export HN_GENERATED_ROOT="$(mktemp -d)"
 python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
-cmp "$HN_GENERATED_ROOT/vps/node-manager.sh" vps/node-manager.sh
+python3 -B scripts/release-version.py --check
 python3 -B -m unittest discover -s tests -p 'test_vps*.py'
 ```
 
-准备步骤只写入输出目录。它会核对续证模板和 `vps/caddy/sources.json` 固定的两架构摘要。上传上限为 128 KiB，剩余不足 1 KiB 时在标准错误流预警。暂存目录由调用者管理，使用后取消 `HN_GENERATED_ROOT` 设置。
+准备步骤只写入输出目录。它会核对续证模板和 `vps/caddy/sources.json` 固定的两架构摘要。修改续证渲染器后运行 `python3 -B vps/node-manager/build.py --write`，只同步 `acme-renew.sh` 的托管段。上传上限为 128 KiB，剩余不足 1 KiB 时在标准错误流预警。暂存目录由调用者管理，使用后取消 `HN_GENERATED_ROOT` 设置。
 
-指定该变量时，打包和 VPS 测试只接受绝对路径下与源码重建结果一致的脚本。缺件、链接或字节不符均停止。未指定时，`release-build.sh` 每轮独立生成，单包开发入口和直接运行的测试暂用 Git 对照件。更新对照件和续证模板仍须显式运行 `python3 -B vps/node-manager/build.py --write`。
+测试和 SDK 使用同一个绝对路径。单包构建未指定变量时会自动准备所需文件。可用 `--only vps` 或 `--only scripts` 单独生成脚本，无需 Node。两份路由器脚本位于输出目录的 `scripts/`，发布时按原文件名列入 `sha256sums`。取件及旧版恢复见[安装指南](../docs/getting-started.md)。`scripts/packages/assemble.py --check` 核对保留在源码中的两个 Go 注册表文件，`--write` 只更新这两个文件。
+
+Web 单独生成使用 `--only web`。输出目录的 `homenet-web/www/` 与两个中间文件共同受 `homenet-web/assets/web.sha256` 约束。变更源码后若摘要不符，先在两个新目录独立重建，比对完整输出并审阅差异，确认后将打印的十六进制摘要及换行写入该文件，再从空目录重跑。发布构建分别挂载两份已核验目录为只读，容器内设置 `HN_GENERATED_ROOT`，无需在 Go 镜像安装 Node。
 
 ### 离线构建与签名
 
@@ -105,7 +107,7 @@ python3 -B -m unittest discover -s tests -p 'test_vps*.py'
 
 同一命令也会生成文档。只想在本地刷新文档时用 `python3 scripts/release-version.py --write-docs`，无需联网或 Docker。生成器仅写入有变化的文件，手写说明保留在 `<!-- release:... -->` 标记外。
 
-- 安装示例使用根目录的 `VERSION`。后端、修订号和架构由 `scripts/packages/catalog.py` 及后端版本模块渲染。中英文 README、快速上手和网站使用同一版本。修改模板后用 `python3 scripts/packages/assemble.py --write` 重生安装器、初始化脚本和 Go 注册表。
+- 安装示例使用根目录的 `VERSION`。后端、修订号和架构由 `scripts/packages/catalog.py` 及后端版本模块渲染。中英文 README、快速上手和网站使用同一版本。修改安装模板后重新运行 `prepare.py`。后端注册变化时用 `python3 scripts/packages/assemble.py --write` 同步 Go 文件。
 - Web 权限表、接口数和契约号取自 `contracts/acl-groups.json`。会话权限单列。接口重复或权限组异常会中止生成。
 - 功能首次支持的版本记在 `scripts/doc-features.json`。每项填写名称、关联接口，以及已确定的 `since` 或待发布的 `after`，两者只能选一个。新功能随下一版发布时，`after` 填当前基线。首次准备更高版本会将其改为对应的 `since`，以后不再跟随版本递增。仅为确实会随该版交付的功能添加记录，审核时将清单和文档一起核对。
 

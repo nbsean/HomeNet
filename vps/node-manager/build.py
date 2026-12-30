@@ -12,7 +12,6 @@ import sys
 
 
 SOURCE = Path(__file__).resolve().parent
-TARGET = SOURCE.parent / "node-manager.sh"
 PARTS = (
     "base", "state", "naive", "artifacts", "containers", "host", "front", "firewall", "docker_install",
     "owners", "exports", "changes", "transactions", "actions", "upgrade", "main",
@@ -51,7 +50,7 @@ def assemble():
     comments = {t.start[0] for t in tokenize.generate_tokens(io.StringIO(body).readline)
                 if t.type == tokenize.COMMENT and t.start[1] and not t.line[:t.start[1]].strip()}
     body = "".join(line for i, line in enumerate(body.splitlines(True), 1) if i not in comments)
-    compile(body, str(TARGET), "exec")  # never run the node manager during a build
+    compile(body, "node-manager.sh", "exec")  # never run the node manager during a build
     data = wrapper.replace(MARKER, body).encode("ascii")
     free = UPLOAD_LIMIT - len(data)
     budget = f"node-manager.sh upload: {len(data)}/{UPLOAD_LIMIT} bytes, {free} bytes remaining"
@@ -101,7 +100,7 @@ def renewal_template(text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--write", action="store_true", help="only update a changed script")
+    mode.add_argument("--write", action="store_true", help="sync the managed section of acme-renew.sh")
     mode.add_argument("--stdout", action="store_true", help="return bytes to the release checks")
     args = parser.parse_args()
     data = assemble()
@@ -113,11 +112,6 @@ def main():
     if args.stdout:
         sys.stdout.buffer.write(data)
         return
-    if not TARGET.exists() or TARGET.read_bytes() != data:
-        if not args.write:
-            raise SystemExit("Stale node-manager.sh. Run python3 vps/node-manager/build.py --write")
-        TARGET.write_bytes(data)
-        print("Updated vps/node-manager.sh")
     if text != synced:
         acme.write_bytes(synced.encode("ascii"))
         print("Updated vps/acme-renew.sh")

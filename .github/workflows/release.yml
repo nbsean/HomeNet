@@ -30,8 +30,7 @@ on:
       - 'scripts/generate-rpc.py'
       - 'scripts/service-families.cjs'
       - 'scripts/service-families.lock.json'
-      - 'scripts/install-openwrt.sh'
-      - 'scripts/bootstrap-openclash.sh'
+      - '.github/actions/prepare/**'
       - 'tests/test_vps*.py'
       - 'tests/helpers/**'
       - 'tests/test_service_families.py'
@@ -113,12 +112,15 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
-          python3 scripts/release-version.py
           python3 scripts/packages/apk/inputs.py
           mkdir "$RUNNER_TEMP/keys"
           cp packaging/apk/keys/homenet.pub "$RUNNER_TEMP/keys/"
           git log -1 --format=%ct HEAD > "$RUNNER_TEMP/sde"
           git archive --format=tar -o "$RUNNER_TEMP/src.tar" HEAD
+      - uses: ./.github/actions/prepare
+        with:
+          twice: 'true'
+      - run: python3 -B scripts/release-version.py --check
       - name: Prepare pinned host tools and Go modules
         run: |
           set -euo pipefail
@@ -185,6 +187,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: ./.github/actions/prepare
+        with:
+          twice: 'true'
       - name: Match the single release version
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag')
         env:
@@ -272,7 +277,7 @@ jobs:
               -v "$t/tools:/tools:ro" -v "$t/keys:/keys:ro" -v "$t/input:/input:ro" \
               -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/keys \
               --user 0:0 --group-add "$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-build \
-              -v "$t/src.tar:/src.tar:ro" -v "$t/gomod:/gomod:ro" -v "$t/$n/out:/out" \
+              -v "$t/generated-$n:/generated:ro" -e HN_GENERATED_ROOT=/generated -v "$t/src.tar:/src.tar:ro" -v "$t/gomod:/gomod:ro" -v "$t/$n/out:/out" \
               -v "$t/$n/keeper:/keeper" -e "HN_BUILD_COMMIT=$commit" -e "BUILD=$n" -e "EVENT=$GITHUB_EVENT_NAME" \
               -e GOMODCACHE=/gomod -e "SDE=$sde" "$IMAGE" sh -ec '
                 mkdir /tmp/src; cd /tmp/src; tar --no-same-owner -xf /src.tar

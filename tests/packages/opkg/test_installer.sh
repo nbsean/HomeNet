@@ -2,9 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Run with sh, or with busybox ash and BUSYBOX pointing to the executable.
 set -eu
-installer="$(pwd)/scripts/install-openwrt.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+if [ -z "${HN_GENERATED_ROOT+x}" ]; then
+  HN_GENERATED_ROOT="$work/generated"
+  python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT" --only scripts
+fi
+installer="$HN_GENERATED_ROOT/scripts/install-openwrt.sh"
 mkdir "$work/bin" "$work/assets" "$work/tmp"
 export TMPDIR="$work/tmp" FIXTURE="$work"
 # Isolate payload, package hooks and config even on a provisioned router.
@@ -72,7 +76,8 @@ for name in homenet_9.8.7-1_x86_64 homenet-web_9.8.7-1_all luci-app-homenet_9.8.
   tar -czf "$work/data.tar.gz" -C "$work/data" "$@"
   tar -czf "$work/assets/$name.ipk" -C "$work" ./control.tar.gz ./data.tar.gz
 done
-(cd "$work/assets" && sha256sum *.ipk > sha256sums)
+cp "$installer" "$HN_GENERATED_ROOT/scripts/bootstrap-openclash.sh" "$work/assets/"
+(cd "$work/assets" && sha256sum *.ipk *.sh > sha256sums)
 cat > "$work/bin/uci" <<'EOF'
 #!/bin/sh
 case "$3" in

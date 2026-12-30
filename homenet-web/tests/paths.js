@@ -28,7 +28,8 @@ module.exports = {
   // run may supply QA_PACKAGE_VERSION in the stub environment.
   packageVersion: () => fs.readFileSync(path.join(REPO, 'VERSION'), 'utf8').trim(),
   PKG,
-  WWW: path.join(PKG, 'www'),
+  GENERATED: path.join(process.env.HN_GENERATED_ROOT, 'homenet-web'),
+  WWW: path.join(process.env.HN_GENERATED_ROOT, 'homenet-web', 'www'),
   ROOTFS: path.join(PKG, 'root'),
   TESTS: __dirname,
   CONTRACTS: path.join(REPO, 'contracts'),

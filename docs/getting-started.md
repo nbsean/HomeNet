@@ -24,7 +24,19 @@ HomeNet 依赖 OpenClash 和 Mihomo。常规安装不改路由器防火墙。可
 
 ### 方式 A：使用自动选包与校验脚本（推荐）
 
-从相同候选版本的可信源码取得 `scripts/install-openwrt.sh`，复制到路由器。脚本会核对工具、包数据库和已安装组件的归属。架构不明、包状态异常或归属冲突时请先排查，勿混装或切换工具重试。
+在[发布页](https://github.com/nbsean/HomeNet/releases)选择目标标签，下载同版 `install-openwrt.sh` 和 `sha256sums`。初始化时按需取同版 `bootstrap-openclash.sh`。在可信主机的空目录中校验后再复制到路由器。先从独立可信渠道取得完整清单的 SHA-256，赋给 `NEW_SUM`。以下命令只选中一条精确匹配的记录，任何一步失败都应停止。
+
+```sh
+set -eu
+script=install-openwrt.sh
+test "$(sha256sum sha256sums | cut -d' ' -f1)" = "$NEW_SUM"
+line=$(awk -v f="$script" 'NF == 2 && $2 == f {n++; s=$1} END {if (n != 1 || length(s) != 64 || s ~ /[^0-9a-f]/) exit 1; print s}' sha256sums)
+test "$(sha256sum "$script" | cut -d' ' -f1)" = "$line"
+```
+
+校验初始化脚本时将 `script` 改为 `bootstrap-openclash.sh`。旧发布若无脚本附件，请从该标签已验证的源码取原脚本。新源码可在仓库根目录运行 `python3 -B scripts/prepare.py --only scripts --source-root "$PWD" --output-root /tmp/hn-scripts`，从全新输出目录的 `scripts/` 取件。不要执行来自浮动分支的脚本。离线恢复时保留已核验的同版脚本及原清单，恢复目录的摘要只用于核验恢复集。
+
+脚本会核对工具、包数据库和已安装组件的归属。架构不明、包状态异常或归属冲突时请先排查，勿混装或切换工具重试。
 
 1. 在 25.12.7 上用 `apk --print-arch` 核对架构，并确认兼容的 OpenClash、Mihomo 和所需系统依赖已经就绪。OpenClash 包的下载摘要不能证明本机信任其签名。未通过验签时停止安装，勿关闭签名检查或导入来源不明的密钥。
 2. 从可信来源取得同版安装器。它会将内置的 [HomeNet 公钥](https://github.com/nbsean/HomeNet/blob/main/packaging/apk/keys/homenet.pub) 写入临时目录，核对 SHA-256 后交给 apk 验签，无需手动导入，也不改动系统信任库。可下载同版附件并执行 `sha256sum homenet.pub` 独立复核。当前公钥文件的 SHA-256 为 `2b9d3ca5296e156fd4d6e2fd977ffc379792f44b249d469995dc0a9ea8c836b3`。请通过独立可信渠道确认摘要，发现不符时停止。主包另将公钥安装到 `/etc/homenet/keys.d/homenet.pub`，供接入包验签使用。保留旧公钥和旧安装器以备恢复。

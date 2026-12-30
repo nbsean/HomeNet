@@ -11,6 +11,10 @@ cd "$ROOT"
 TMP="${RUNNER_TEMP:-$(mktemp -d)}/g3-final"
 rm -rf "$TMP"
 mkdir -p "$TMP"
+if [ -z "${HN_GENERATED_ROOT+x}" ]; then
+  export HN_GENERATED_ROOT="$TMP/generated"
+  python3 -B scripts/prepare.py --only vps --source-root "$ROOT" --output-root "$HN_GENERATED_ROOT"
+fi
 PKG="$ROOT/packaging/homenet"
 SHARE_PREFIX="usr/share/homenet/"
 DOC_PREFIX="usr/share/doc/homenet/"
@@ -82,7 +86,7 @@ echo "== gate 3: verify installed members against the manifest"
 payload_reference() {
   case "$1" in
     @BINARY@) printf '%s\n' "$2" ;;
-    vps/node-manager.sh) printf '%s/%s\n' "${HN_GENERATED_ROOT-$ROOT}" "$1" ;;
+    vps/node-manager.sh) printf '%s/%s\n' "$HN_GENERATED_ROOT" "$1" ;;
     *) printf '%s/%s\n' "$ROOT" "$1" ;;
   esac
 }

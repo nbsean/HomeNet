@@ -163,7 +163,7 @@ class TestLuciAgainstContract(unittest.TestCase):
 
 class TestNoVersionEquality(unittest.TestCase):
     def _js(self) -> list[str]:
-        files = glob.glob(os.path.join(WEB, "www", "*.js"))
+        files = glob.glob(os.path.join(os.environ["HN_GENERATED_ROOT"], "homenet-web", "www", "*.js"))
         files += glob.glob(os.path.join(LUCI, "htdocs", "**", "*.js"), recursive=True)
         self.assertGreaterEqual(len(files), 5)
         return files

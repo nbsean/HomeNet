@@ -26,6 +26,7 @@ def main():
     if dest.exists() or ROOT in dest.parents or any(not (ROOT / p).exists() for p in REMOVE):
         raise SystemExit("Need a new sibling tree and a current retirement manifest")
     os.environ.pop("HN_PACKAGE_BACKENDS", None)
+    os.environ.pop("HN_GENERATED_ROOT", None)
     shutil.copytree(ROOT, dest, symlinks=True, ignore=shutil.ignore_patterns(
         ".git", "node_modules", "dist", "__pycache__", ".pytest_cache", ".venv", "test-results"))
     for name in REMOVE:

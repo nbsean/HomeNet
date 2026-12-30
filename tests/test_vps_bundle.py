@@ -63,13 +63,13 @@ class TestNodeManagerBundle(unittest.TestCase):
 
     def test_independent_stages_never_read_or_replace_checkout_copy(self):
         source = self.root.parent
-        expected = (VPS / "node-manager.sh").read_bytes()
+        expected = self.build("--stdout")
         a, b = self.work / "a", self.work / "b"
         a.mkdir()
-        prepare(source, a)
+        prepare(source, a, "vps")
         self.assertFalse(self.script.exists())
         self.script.write_bytes(b"stale checkout")
-        prepare(source, b)
+        prepare(source, b, "vps")
         self.assertEqual(self.script.read_bytes(), b"stale checkout")
         for dest in (a, b):
             self.assertEqual((dest / MANAGER).read_bytes(), expected)
@@ -79,7 +79,7 @@ class TestNodeManagerBundle(unittest.TestCase):
                     self.assertEqual(source_bytes(MANAGER), expected)
         for invalid in (source, source / "output", self.work, a):
             with self.assertRaises(ValueError):
-                prepare(source, invalid)
+                prepare(source, invalid, "vps")
         self.assertFalse((source / "output").exists())
         self.script.write_bytes(expected)
         staged = a / MANAGER
@@ -106,27 +106,20 @@ class TestNodeManagerBundle(unittest.TestCase):
                 self.build("--write", success=False)
                 self.assertFalse(self.script.exists())
 
-    def test_single_file_only_written_on_change(self):
-        expected = (VPS / "node-manager.sh").read_bytes()
-        self.assertEqual(self.build("--stdout"), expected)
-        self.assertFalse(self.script.exists())
-        self.build("--write")
-        self.assertEqual(self.script.read_bytes(), expected)
-        os.utime(self.script, (946684800, 946684800))
+    def test_source_check_and_renewal_do_not_materialize_manager(self):
+        expected = self.build("--stdout")
         self.build()
         self.build("--write")
-        self.assertEqual(self.script.stat().st_mtime, 946684800)
+        self.assertFalse(self.script.exists())
         with (self.src / "host.py").open("ab") as f:
             f.write(b"\n# test-only edit\n")
-        self.build(success=False)
-        self.assertEqual(self.script.read_bytes(), expected)
-        self.build("--write")
-        self.assertIn(b"# test-only edit\n", self.script.read_bytes())
-        self.assertEqual(self.script.read_bytes(), self.build("--stdout"))
+        self.assertNotEqual(self.build("--stdout"), expected)
+        self.assertIn(b"# test-only edit", self.build("--stdout"))
+        self.assertFalse(self.script.exists())
 
     def test_invalid_input_does_not_replace_last_script(self):
-        self.build("--write")
-        expected = self.script.read_bytes()
+        expected = self.build("--stdout")
+        self.script.write_bytes(expected)
         target = self.src / "actions.py"
         valid = target.read_bytes()
         target.write_bytes(valid.replace(b"from __future__ import annotations\n", b"", 1))

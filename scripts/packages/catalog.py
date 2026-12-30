@@ -23,8 +23,9 @@ if selection is not None:
 VERSION = (ROOT / "VERSION").read_text().strip()
 REVISION = 1
 PACKAGES = ("homenet-access", "homenet", "homenet-web", "luci-app-homenet")
-FIXED = ("LICENSE", "THIRD_PARTY_NOTICES.md", "payloads.tsv",
-         "homenet-serve_linux_arm64", "homenet-serve_linux_amd64")
+INSTALLERS = ("install-openwrt.sh", "bootstrap-openclash.sh")
+FIXED = INSTALLERS + ("LICENSE", "THIRD_PARTY_NOTICES.md", "payloads.tsv",
+                      "homenet-serve_linux_arm64", "homenet-serve_linux_amd64")
 if "apk" in BACKENDS:
     FIXED += ("homenet.pub", "release-proof.json")
 VERSION_RE = r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}(?:-rc[.][1-9][0-9]*)?"

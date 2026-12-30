@@ -32,7 +32,7 @@ return view.extend({
 		if (typeof html !== 'string' || html.indexOf('<head>') < 0) {
 			return E('div', { 'class': 'cbi-section', 'id': 'hn-console-missing' }, [
 				E('h2', {}, [ 'HomeNet' ]),
-				E('p', {}, [ '安装 homenet-web 以在此使用 HomeNet 控制台：' ]),
+				E('p', {}, [ '安装 homenet-web 以在此使用 HomeNet 控制台。请先从同版发布附件取安装脚本，按独立核验的 sha256sums 校验后执行。' ]),
 				E('p', {}, [ E('code', {}, [ INSTALL_CMD ]) ])
 			]);
 		}

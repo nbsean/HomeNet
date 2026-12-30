@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,7 +39,15 @@ func vdParams(extra map[string]any) map[string]any {
 }
 
 func repoScript(t *testing.T) []byte {
-	b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(nezha.NodesScriptRel)))
+	root := os.Getenv("HN_GENERATED_ROOT")
+	if root == "" {
+		root = t.TempDir()
+		cmd := exec.Command("python3", "../../scripts/prepare.py", "--only", "vps", "--source-root", "../..", "--output-root", root)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("prepare VPS: %v\n%s", err, out)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(nezha.NodesScriptRel)))
 	if err != nil {
 		t.Fatal(err)
 	}

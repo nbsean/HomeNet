@@ -52,6 +52,7 @@ endef
 define Build/Prepare
 	$(call Build/Prepare/Default)
 	mkdir -p $(PKG_BUILD_DIR)
+	cd .. && python3 -B -c 'from packaging.common.files import ROOT, web_root; import shutil, sys; shutil.copytree(web_root(ROOT) / "homenet-web/www", sys.argv[1])' "$(PKG_BUILD_DIR)/generated"
 endef
 
 define Build/Compile
@@ -64,7 +65,7 @@ endef
 # build. $(1)=js|css $(2)=file under www/.
 define HomeNetWebStrip
 	mkdir -p $(PKG_BUILD_DIR)/www
-	awk -v mode=$(1) -v rel=www/$(2) -f ./strip-www.awk ./www/$(2) > $(PKG_BUILD_DIR)/www/$(2)
+	awk -v mode=$(1) -v rel=www/$(2) -f ./strip-www.awk $(PKG_BUILD_DIR)/generated/$(2) > $(PKG_BUILD_DIR)/www/$(2)
 endef
 
 define Package/homenet-web/install
@@ -79,10 +80,10 @@ define Package/homenet-web/install
 	$(INSTALL_DIR) $(1)/usr/share/doc/homenet-web
 	$(INSTALL_DATA) ./assets/NOTICE.md $(1)/usr/share/doc/homenet-web/NOTICE.md
 	$(INSTALL_DIR) $(1)/usr/share/homenet/www
-	$(INSTALL_DATA) ./www/index.html $(1)/usr/share/homenet/www/index.html
-	$(INSTALL_DATA) ./www/asset.txt $(1)/usr/share/homenet/www/asset.txt
-	test -s ./www/static.bin
-	$(INSTALL_DATA) ./www/static.bin $(1)/usr/share/homenet/www/static.bin
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/generated/index.html $(1)/usr/share/homenet/www/index.html
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/generated/asset.txt $(1)/usr/share/homenet/www/asset.txt
+	test -s $(PKG_BUILD_DIR)/generated/static.bin
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/generated/static.bin $(1)/usr/share/homenet/www/static.bin
 	$(call HomeNetWebStrip,css,app.css)
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/www/app.css $(1)/usr/share/homenet/www/app.css
 	$(call HomeNetWebStrip,js,app.js)

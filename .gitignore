@@ -36,7 +36,12 @@ cache.db
 *.gz
 !internal/intent/service_catalog.gz
 *.bin
-!/homenet-web/www/static.bin
+/homenet-web/www/
+/homenet-web/assets/loader.min.js
+/homenet-web/assets/markup.json
+/vps/node-manager.sh
+/scripts/install-openwrt.sh
+/scripts/bootstrap-openclash.sh
 *.img
 *.bak
 

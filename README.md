@@ -118,7 +118,7 @@ sh install-openwrt.sh --version v1.0.0-rc.5 --offline /mnt/new "$NEW_SUM" --dry-
 <!-- /release:install -->
 
 > [!TIP]
-> **自动选包**。从对应版本源码取得 [install-openwrt.sh](scripts/install-openwrt.sh)。仅在该候选的附件可用后执行。安装器核对架构和 `sha256sums`。可追加 `--dry-run` 仅预览选包，预览不验证摘要或依赖。
+> **自动选包**。从[目标版本发布附件](https://github.com/nbsean/HomeNet/releases)取得 `install-openwrt.sh`，先按[安装指南](docs/getting-started.md)独立核验清单及脚本。旧版缺少附件时只用该标签的可信源码。安装器核对架构和 `sha256sums`。可追加 `--dry-run` 仅预览选包，预览不验证摘要或依赖。
 > ```sh
 > sh install-openwrt.sh --version v1.0.0-rc.5
 > ```
@@ -243,7 +243,7 @@ flowchart TD
 | [openclash/](openclash/README.md) | 编译骨架 `HomeNet-v4.skeleton.yaml` |
 | [backup/](backup/README.md) | 快照与回滚规范 |
 | [security/](security/README.md) | VPS 侧 TLS 证书工具 |
-| [vps/](vps) | 仅在 VPS 运行：`node-manager.sh`（统一管理 VPS 上的全部节点：Docker、宿主机、第三方，见 [docs/vps-nodes.md](docs/vps-nodes.md)）、`discover-nodes.sh`（识别已有节点）与 `acme-renew.sh`（证书续期，见 [docs/acme-renew.md](docs/acme-renew.md)） |
+| [vps/](vps) | 仅在 VPS 运行：由 `vps/node-manager/` 生成的 `node-manager.sh`（统一管理 VPS 上的全部节点：Docker、宿主机、第三方，见 [docs/vps-nodes.md](docs/vps-nodes.md)）、`discover-nodes.sh`（识别已有节点）与 `acme-renew.sh`（证书续期，见 [docs/acme-renew.md](docs/acme-renew.md)） |
 | [scripts/](scripts/README.md) | 发布构建、CI 门禁与 rootfs 冒烟脚本 |
 | [tests/](tests) | 仓库级测试。控制台单元测试和浏览器测试见 [homenet-web/tests](homenet-web/tests) |
 | [docs/](docs/index.md) | 路线图、专题文档与排障手册 |

@@ -43,7 +43,8 @@ def _contracts_dir() -> str:
 
 
 CONTRACTS = _contracts_dir()
-WWW = os.path.join(PKG, "www")
+GENERATED = os.path.join(os.environ["HN_GENERATED_ROOT"], "homenet-web")
+WWW = os.path.join(GENERATED, "www")
 ROOT = os.path.join(PKG, "root")
 import sys
 sys.path.insert(0, os.path.dirname(PKG))
@@ -136,7 +137,7 @@ class TestHomenetWebPackage(unittest.TestCase):
         man = _manifest()
         self.assertEqual({k: v[0] for k, v in man.items()}, EXPECTED_PAYLOAD)
         for dst, (_mode, src) in man.items():
-            self.assertTrue(os.path.isfile(os.path.join(PKG, src)), src)
+            self.assertTrue(os.path.isfile(os.path.join(GENERATED if src.startswith("www/") else PKG, src)), src)
 
     def test_makefile_contract(self) -> None:
         mk = _read(MAKEFILE)
@@ -153,7 +154,7 @@ class TestHomenetWebPackage(unittest.TestCase):
         self.assertIn("$(INSTALL_BIN) ./root/etc/init.d/homenet-web", mk)
         self.assertIn("$(INSTALL_CONF) ./root/etc/config/homenet_web", mk)
         for f in SPA_FILES:  # js / css installed from the stripped PKG_BUILD_DIR copy
-            src = "$(PKG_BUILD_DIR)/www/" if f.endswith((".js", ".css")) else "./www/"
+            src = "$(PKG_BUILD_DIR)/www/" if f.endswith((".js", ".css")) else "$(PKG_BUILD_DIR)/generated/"
             self.assertIn(src + f + " $(1)/usr/share/homenet/www/" + f, mk)
 
     def test_maintainer_scripts_identical(self) -> None:
@@ -333,7 +334,7 @@ class TestHomenetWebPackage(unittest.TestCase):
 
     def test_spa_forbidden_constructs(self) -> None:
         sources = self._spa()
-        fragments = json.loads(_read(os.path.join(PKG, "assets", "markup.json")))
+        fragments = json.loads(_read(os.path.join(GENERATED, "assets", "markup.json")))
         for key, parts in fragments.items():
             sources["markup:" + key] = "\n".join(parts)
         for filename in ("services.json", "brands.json", "en.json", "messages.json",
@@ -375,7 +376,7 @@ class TestHomenetWebPackage(unittest.TestCase):
         self.assertRegex(app, r"\.status\.contract\s*>=\s*4\b")  # also check the shipped build
         # Check only literals actually referenced by each shipped bundle.
         # lang.test.js verifies the decoded fragment lists byte for byte.
-        fragments = json.loads(_read(os.path.join(PKG, "assets", "markup.json")))
+        fragments = json.loads(_read(os.path.join(GENERATED, "assets", "markup.json")))
         labels = []
         for name in SPA_FILES:
             if name not in ("app.js","api.js") and not name.startswith("page-"):

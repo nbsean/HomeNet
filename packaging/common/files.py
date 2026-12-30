@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.packages import catalog
-from scripts.prepare import MANAGER, manager_path
+from scripts.prepare import MANAGER, manager_path, web_root
 from scripts.size_limits import limits, package_limits
 
 
@@ -41,7 +41,12 @@ def source_bytes(src):
         if boot.count(marker) != 1:
             raise ValueError("Access paths marker missing")
         return boot.replace(marker, marker + (base / "paths.sh").read_bytes()).replace(b"# shellcheck shell=sh\n", b"")
-    path = manager_path(ROOT) if src == MANAGER else ROOT / src
+    if src == MANAGER:
+        path = manager_path(ROOT)
+    elif src.startswith("homenet-web/www/"):
+        path = web_root(ROOT) / src
+    else:
+        path = ROOT / src
     if not path.is_file() or path.is_symlink() or not path.stat().st_size:
         raise ValueError("Missing or empty payload: " + src)
     if path.suffix in (".css", ".js"):
@@ -94,7 +99,7 @@ def stage(folder, files, epoch):
 
 def build(asset, out, binary=None):
     if asset.package == "homenet-web":
-        source = sum(p.stat().st_size for p in (ROOT / "homenet-web/www").iterdir() if p.is_file())
+        source = sum(p.stat().st_size for p in (web_root(ROOT) / "homenet-web/www").iterdir() if p.is_file())
         if not 0 < source <= limits()["WWW_SOURCE_CAP"]:
             raise ValueError("Generated www/ exceeds the source budget")
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "1767225600"))

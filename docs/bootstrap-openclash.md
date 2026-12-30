@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# 干净环境初始化：`scripts/bootstrap-openclash.sh`
+# 干净环境初始化：`bootstrap-openclash.sh`
 
-`scripts/bootstrap-openclash.sh` 用于在**刚刷好的干净 OpenWrt** 上检查并按需安装 OpenClash 运行依赖。脚本采用 POSIX sh，兼容 BusyBox ash，不随路由器包安装。需要时从匹配版本手动复制到路由器。
+`bootstrap-openclash.sh` 用于在**刚刷好的干净 OpenWrt** 上检查并按需安装 OpenClash 运行依赖。脚本采用 POSIX sh，兼容 BusyBox ash，不随路由器包安装。从同版发布附件取得，按[安装指南](./getting-started.md)用独立确认的清单摘要校验脚本后，再复制到路由器。
 
 ::: warning 仅用于干净环境
 - 推荐 OpenWrt 25.12.7 和原生 `apk`。24.10.8 与 23.05 仅作历史兼容测试。

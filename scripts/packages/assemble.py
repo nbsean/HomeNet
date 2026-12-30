@@ -6,7 +6,10 @@ import argparse
 import hashlib
 from pathlib import Path
 
-from catalog import BACKENDS, ROOT
+if __package__:
+    from .catalog import BACKENDS, ROOT
+else:
+    from catalog import BACKENDS, ROOT
 
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE.parent / "installer"
@@ -34,7 +37,7 @@ def selector(name):
 }"""
 
 
-def outputs():
+def shell_outputs():
     install = "".join(read(TEMPLATES / (n + ".sh")) for n in ("common", "guard", "recovery"))
     boot = read(TEMPLATES / "bootstrap.sh")
     for name in ("options", "validate"):
@@ -49,8 +52,10 @@ def outputs():
                 raise SystemExit("Unexpected APK release public key")
             source = source.replace("#@APK_PUBLIC_KEY@\n", key.decode("ascii"))
             source = source.replace("#@APK_KEY_SHA256@", digest)
-        yield HERE.parent / (script + ".sh"), source.replace("set -eu\n", "# " + GENERATED + "\nset -eu\n", 1)
+        yield script + ".sh", source.replace("set -eu\n", "# " + GENERATED + "\nset -eu\n", 1)
 
+
+def go_outputs():
     header = "// SPDX-License-Identifier: GPL-3.0-or-later\n\n// " + GENERATED + "\n"
     module = read(ROOT / "go.mod").split("module ", 1)[1].split()[0]
     imports = "".join(f'\t"{module}/internal/pkgmgr/{b}"\n' for b in BACKENDS)
@@ -73,9 +78,17 @@ if __name__ == "__main__":
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true")
     action.add_argument("--write", action="store_true")
+    action.add_argument("--shell-root", type=Path)
     args = parser.parse_args()
-    for path, data in outputs():
-        if not path.is_file() or read(path) != data:
-            if args.check:
-                raise SystemExit("Regenerate with scripts/packages/assemble.py --write: " + path.name)
-            path.write_bytes(data.encode("utf-8"))
+    if args.shell_root:
+        from scripts.prepare import independent_root
+        output = independent_root(ROOT, args.shell_root) / "scripts"
+        output.mkdir(parents=True)
+        for name, data in shell_outputs():
+            (output / name).write_bytes(data.encode())
+    else:
+        for path, data in go_outputs():
+            if not path.is_file() or read(path) != data:
+                if args.check:
+                    raise SystemExit("Regenerate with scripts/packages/assemble.py --write: " + path.name)
+                path.write_bytes(data.encode("utf-8"))

@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/prepare
       - name: Check driver registration and prepare isolated inputs
         run: |
           set -euo pipefail
@@ -42,6 +43,7 @@ jobs:
           chmod 0640 "$RUNNER_TEMP/input/test"
           chmod 0644 "$RUNNER_TEMP/keys/test.pub"
           docker run --rm --group-add "$(id -g)" --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$HN_GENERATED_ROOT:/generated:ro" -e HN_GENERATED_ROOT=/generated \
             -v "$PWD:/src:ro" -v "$RUNNER_TEMP/tools:/tools:ro" -v "$RUNNER_TEMP/gomod:/gomod:ro" \
             -v "$RUNNER_TEMP/input:/input:ro" -v "$RUNNER_TEMP/keys:/keys:ro" -v "$RUNNER_TEMP/r1:/out" \
             -w /src -e GOMODCACHE=/gomod -e GOTOOLCHAIN=local -e GOPROXY=off -e HN_APK=/tools/bin/apk \

@@ -21,7 +21,7 @@ const PORT = Number(process.env.QA_PORT || 18790);
 const HOST = '127.0.0.1';
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const RES_DIR = path.join(REPO, 'luci-app-homenet', 'htdocs', 'luci-static', 'resources');
-const WEB_DIR = path.join(REPO, 'homenet-web', 'www');
+const WEB_DIR = path.join(process.env.HN_GENERATED_ROOT, 'homenet-web', 'www');
 const STUB_DIR = __dirname;
 const SID = '0a1b2c3d4e5f60718293a4b5c6d7e8f9';
 

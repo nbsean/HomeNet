@@ -9,6 +9,9 @@ on:
     branches: [dev, main]
     paths:
       - 'homenet-web/**'
+      - 'scripts/prepare.py'
+      - 'scripts/release-version.py'
+      - '.github/actions/prepare/**'
       - 'packaging/common/**'
       - 'packaging/spec/**'
       - 'scripts/packages/catalog.py'
@@ -22,6 +25,9 @@ on:
   pull_request:
     paths:
       - 'homenet-web/**'
+      - 'scripts/prepare.py'
+      - 'scripts/release-version.py'
+      - '.github/actions/prepare/**'
       - 'packaging/common/**'
       - 'packaging/spec/**'
       - 'scripts/packages/catalog.py'
@@ -59,10 +65,10 @@ jobs:
       - name: Check the Playwright version and pinned container before building
         run: python3 scripts/release-version.py --check-browser
 
+      - uses: ./.github/actions/prepare
       - name: Check generated browser code against readable sources
         run: |
-          npm ci --prefix homenet-web/assets --ignore-scripts --no-audit --no-fund
-          node homenet-web/assets/build-offline.cjs --check
+          python3 -B scripts/release-version.py --check
 
       - name: Stage the release payload twice and report sizes
         env:
@@ -77,9 +83,9 @@ jobs:
           test "$shipped" -gt 0 && test "$shipped" -le "$WWW_SHIPPED_CAP" || exit 1
           free=$((WWW_SHIPPED_CAP - shipped))
           [ "$free" -ge "$WARN_FREE_BYTES" ] || echo "::warning::Shipped Web size headroom $free bytes"
-          test -s homenet-web/www/static.bin
-          cmp "$installed/static.bin" homenet-web/www/static.bin
-          www=$(find homenet-web/www -type f -printf '%s\n' | awk '{s+=$1} END{print s+0}')
+          test -s "$HN_GENERATED_ROOT/homenet-web/www/static.bin"
+          cmp "$installed/static.bin" "$HN_GENERATED_ROOT/homenet-web/www/static.bin"
+          www=$(find "$HN_GENERATED_ROOT/homenet-web/www" -type f -printf '%s\n' | awk '{s+=$1} END{print s+0}')
           echo "generated www/: $www B (source cap $WWW_SOURCE_CAP); installed: $shipped B (cap $WWW_SHIPPED_CAP)"
           test "$www" -gt 0 && test "$www" -le "$WWW_SOURCE_CAP" || exit 1
 
@@ -103,6 +109,7 @@ jobs:
         shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/prepare
       - name: Prepare Playwright image
         run: |
           docker build -t homenet-ui-ci -f scripts/doc-screenshots.Dockerfile homenet-web/tests/ui
@@ -114,6 +121,7 @@ jobs:
           started=$SECONDS
           mkdir -p homenet-web/tests/ui/test-results
           docker run --rm --network none --shm-size=1g --user "$(id -u):$(id -g)" \
+            -v "$HN_GENERATED_ROOT:/generated:ro" -e HN_GENERATED_ROOT=/generated \
             -e HOME=/tmp -e CI=1 -e SHARD -v "$PWD:/repo:ro" \
             -v "$PWD/homenet-web/tests/ui/test-results:/repo/homenet-web/tests/ui/test-results" \
             -w /repo/homenet-web/tests/ui homenet-ui-ci sh -ec '

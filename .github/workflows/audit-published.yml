@@ -19,6 +19,8 @@ jobs:
           ref: ${{ format('refs/tags/{0}', github.event.release.tag_name || inputs.tag) }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/prepare
+        if: hashFiles('homenet-web/assets/web.sha256') != ''
       - name: Check the repository public key and prepare pinned tools
         run: |
           set -eu

@@ -2,7 +2,7 @@
 
 路由器经哪吒（Nezha V2 MCP）统一管理 VPS 上的**全部**代理节点：HomeNet 用 Docker 或 systemd 部署的，以及第三方面板、脚本或手工部署的。控制台对每台 VPS 只有一个节点列表，每个节点能做什么、新建和编辑表单有哪些字段，都由 VPS 上报，界面按上报内容生成。每次操作都使用**一次性部署 PAT**（只在内存中传递，任务结束即可在面板吊销）；日常状态通过[专用拉取 PAT](./nezha-export.md#6-日常拉取-pat-的权限)读取。新版面板读文件也要求服务器写权限。远端操作成功但 `router_synced=false` 时，排查日常令牌与缓存后只重试拉取，避免重复执行变更。
 
-VPS 侧脚本是 [`vps/node-manager.sh`](https://github.com/nbsean/HomeNet/blob/main/vps/node-manager.sh)，随 `homenet` 包安装在路由器的 `/usr/share/homenet/vps/`。每次节点管理任务只上传 node-manager.sh。VPS 在暂存目录校验 SHA-256 后安装并执行。
+VPS 侧脚本是 由 `vps/node-manager/` 生成的 `node-manager.sh`，随 `homenet` 包安装在路由器的 `/usr/share/homenet/vps/`。每次节点管理任务只上传 node-manager.sh。VPS 在暂存目录校验 SHA-256 后安装并执行。
 
 ## 支持的系统与依赖
 
@@ -115,7 +115,7 @@ sha256sum --check SHA256SUMS
 ```
 
 ```sh
-sh vps/node-manager.sh add --vps-id 29 --method docker --name edge --region JP \
+sh ./node-manager.sh add --vps-id 29 --method docker --name edge --region JP \
   --proto naive --backend sing-box --transport https --sni edge.example.test --uot_version off
 ```
 
@@ -212,7 +212,7 @@ Web 与 LuCI 按各自包的主版本声明核心最低版本。安装时请选�
 
 按功能编辑 `vps/node-manager/` 下的源码。入口和系统依赖在 `wrapper.sh.in`，第三方归属在 `owners.py`，变更及恢复在 `changes.py` 和 `transactions.py`，升级在 `upgrade.py`，导出与状态在 `exports.py`。各段按 `build.py` 的固定顺序共享一个 Python 环境。
 
-在仓库根目录运行 `python3 vps/node-manager/build.py --write`，仅在内容变化时更新 `vps/node-manager.sh`。省略 `--write` 可以只读检查。安装包和上传任务仍使用同一份脚本，VPS 无需安装这些源码文件。
+手动部署时，从已验证的同版核心包中提取 `/usr/share/homenet/vps/node-manager.sh`，或从该标签可信源码的根目录运行 `python3 -B scripts/prepare.py --only vps --source-root "$PWD" --output-root /tmp/hn-vps`，从全新输出目录的 `vps/` 取件。上传到 VPS 后先比对 SHA-256，再从脚本所在目录执行示例。安装包和上传任务仍使用同一份脚本，VPS 无需安装这些源码文件。
 
 ## 测试
 

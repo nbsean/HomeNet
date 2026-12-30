@@ -1,0 +1,28 @@
+name: Prepare offline HomeNet inputs
+description: Prime the npm cache, then build from a clean archive outside the checkout
+inputs:
+  twice:
+    description: Compare independent inputs for the release builders
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version: '22.12.0'
+    - shell: bash
+      env:
+        TWICE: ${{ inputs.twice }}
+      run: |
+        set -euo pipefail
+        cache=$(mktemp -d)
+        cp homenet-web/assets/package*.json "$cache/"
+        npm ci --prefix "$cache" --ignore-scripts --no-audit --no-fund
+        for n in A B; do
+          src=$(mktemp -d)
+          git archive HEAD | tar -xf - -C "$src"
+          env -u HN_PACKAGE_BACKENDS python3 -B "$src/scripts/prepare.py" --source-root "$src" --output-root "$RUNNER_TEMP/generated-$n"
+          if [ "$TWICE" != true ]; then break; fi
+        done
+        if [ "$TWICE" = true ]; then diff -qr "$RUNNER_TEMP/generated-A" "$RUNNER_TEMP/generated-B"; fi
+        echo "HN_GENERATED_ROOT=$RUNNER_TEMP/generated-A" >> "$GITHUB_ENV"

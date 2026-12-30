@@ -18,6 +18,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.packages import catalog
 from scripts.packages.build import PRIVATE, inspect, evidence, inventory, pin, sha
+from scripts.prepare import installers
 from scripts.size_limits import limits, package_limits
 
 
@@ -217,6 +218,8 @@ def verify_files(folder, tag, published=None, details=None):
             require(len(data) == asset["size"] and "sha256:" + digest == asset["digest"], name)
         if name in expected:
             require(digest == manifest[name], name)
+    for name, data in installers(catalog.ROOT).items():
+        require((folder / name).read_bytes() == data and not PRIVATE.search(data), name)
     for name in licenses:
         original = ((Path(__file__).resolve().parents[1] / name).read_bytes() if local else
                     output("git", "show", f"refs/tags/{tag}:{name}"))

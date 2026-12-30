@@ -116,7 +116,7 @@ class Preflight(unittest.TestCase):
 
     def test_screenshot_trigger_covers_inputs(self):
         workflow = (ROOT / ".github/workflows/doc-screenshots.yml").read_text(encoding="utf-8")
-        for source in ("contracts/README.md", "homenet-web/tests/paths.js", "homenet-web/www/**",
+        for source in ("contracts/README.md", "homenet-web/tests/paths.js", "homenet-web/assets/**",
                        "homenet-web/tests/ui/stub/**", "scripts/release_notes.py"):
             self.assertIn(f"      - '{source}'", workflow)
         services = workflow.split("\n  services:\n", 1)[1]
@@ -232,7 +232,13 @@ class ServiceRelease(unittest.TestCase):
         shutil.copyfile(ROOT / "vps/acme-renew.sh", self.root / "vps/acme-renew.sh")
         web = self.root / release.ROUTES
         shutil.copytree(ROOT / "homenet-web/assets", web.parent, ignore=shutil.ignore_patterns("node_modules"))
-        shutil.copytree(ROOT / "homenet-web/www", (self.root / release.BUNDLE).parent)
+        self.stage = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        shutil.copytree(release.prepare.web_root(ROOT) / "homenet-web", self.stage / "homenet-web")
+        shutil.copytree(ROOT / "packaging/spec", self.root / "packaging/spec")
+        self.enterContext(patch.dict(os.environ, HN_GENERATED_ROOT=str(self.stage)))
+        self.enterContext(patch.object(release.prepare, "installers", return_value={}))
+        (self.stage / "vps").mkdir()
+        (self.stage / release.prepare.MANAGER).write_bytes(release.prepare.render_manager(self.root))
         web.write_text('[["test", "google google-gemini"]]')
         self.screens = self.enterContext(patch.object(release, "screenshots", return_value={}))
         self.enterContext(patch.object(release, "ROOT", self.root))
@@ -295,21 +301,21 @@ class ServiceRelease(unittest.TestCase):
 
     def test_manager_rebuild_changes_only_when_needed(self):
         self.invoke("--write")
-        script = self.root / "vps/node-manager.sh"
+        script = self.stage / "vps/node-manager.sh"
         os.utime(script, (1700000000, 1700000000))
         self.invoke("--write")
         self.assertEqual(script.stat().st_mtime, 1700000000)
         section = self.root / "vps/node-manager/exports.py"
         with section.open("ab") as f:
             f.write(b"# test assembly\n")
-        with self.assertRaisesRegex(SystemExit, "vps/node-manager.sh"):
+        with self.assertRaisesRegex(ValueError, "vps/node-manager.sh"):
             self.invoke()
-        self.invoke("--write")
-        self.assertIn(b"# test assembly", script.read_bytes())
+        self.assertNotIn(b"# test assembly", script.read_bytes())
+        self.assertFalse((self.root / "vps/node-manager.sh").exists())
 
     def test_public_preview_is_local_and_keeps_previous_report_on_error(self):
         self.invoke("--write")
-        targets = [self.lock, self.table, self.root / release.NAMES, self.root / release.BUNDLE, self.root / release.STATIC]
+        targets = [self.lock, self.table, self.root / release.NAMES, self.stage / release.BUNDLE, self.stage / release.STATIC]
         prior = [p.read_bytes() for p in targets]
         path = self.root / "preview.json"
         self.invoke("--service-preview", path)
@@ -455,7 +461,7 @@ class ServiceRelease(unittest.TestCase):
     def test_preview_removed_service_without_mutating_inputs(self):
         self.invoke("--write")
         inputs = [self.lock, self.table, *(self.root / name for name in (
-            release.NAMES, release.REVISION, release.ROUTES, release.CATALOG, release.BUNDLE, release.STATIC))]
+            release.NAMES, release.REVISION, release.ROUTES, release.CATALOG)), self.stage / release.BUNDLE, self.stage / release.STATIC]
         before = [f.read_bytes() for f in inputs]
         self.commit = "2" * 40
         self.names = ["google", "replacement"]
@@ -484,7 +490,7 @@ class ServiceRelease(unittest.TestCase):
     def test_web_only_is_offline_and_idempotent(self):
         self.invoke("--write")
         with patch.object(release, "fetch", side_effect=AssertionError("unexpected network")):
-            outputs = [self.root / name for name in (release.BUNDLE, release.STATIC, release.CSS,
+            outputs = [self.stage / name for name in (release.BUNDLE, release.STATIC, release.CSS,
                                                      release.INDEX, release.ASSET_ID)]
             before = [p.read_bytes() for p in outputs]
             for output in outputs:
@@ -501,7 +507,7 @@ class ServiceRelease(unittest.TestCase):
 
     def test_all_assets_invalidate_index_and_loader_even_for_same_length_changes(self):
         self.invoke("--write-web")
-        www = (self.root / release.INDEX).parent
+        www = (self.stage / release.INDEX).parent
         original = (www / "asset.txt").read_bytes()
         for script in sorted(www.glob("*.js")):
             if script.name == "lang-en.js":
@@ -530,10 +536,10 @@ class ServiceRelease(unittest.TestCase):
               "关闭": "close", "未引用": "unused"}
         source = self.root / "homenet-web/assets/messages.json"
         source.write_bytes(json.dumps(messages).encode())
-        source.with_name("markup.json").write_bytes(json.dumps(markup).encode())
+        (self.stage / "homenet-web/assets/markup.json").write_bytes(json.dumps(markup).encode())
         source.with_name("en.json").write_bytes(json.dumps(en).encode())
         self.invoke("--write-web")
-        bundle = self.root / release.BUNDLE
+        bundle = self.stage / release.BUNDLE
         out = subprocess.check_output([
             "node", "-e",
             "const fs = require('node:fs'), vm = require('node:vm');"
@@ -542,7 +548,7 @@ class ServiceRelease(unittest.TestCase):
             "const Bytes = vm.runInContext('Uint8Array',ctx);"
             "ctx.HomeNetLoad(new Bytes(fs.readFileSync(process.argv[2])));"
             "process.stdout.write(JSON.stringify([ctx.HomeNetMessages,ctx.HomeNetFragments,dict]));",
-            str(bundle), str(self.root / release.STATIC),
+            str(bundle), str(self.stage / release.STATIC),
         ])
         self.assertEqual(json.loads(out), [messages, markup, en])
 
@@ -587,7 +593,7 @@ class ServiceRelease(unittest.TestCase):
         self.commit = "2" * 40
         self.names.append("example")
         self.data = snapshot("outside.example") + site("example","example.org")
-        files = [self.table,self.lock,self.root / release.NAMES,self.root / release.BUNDLE,self.root / release.STATIC]
+        files = [self.table,self.lock,self.root / release.NAMES,self.stage / release.BUNDLE,self.stage / release.STATIC]
         before = [p.read_bytes() for p in files]
         out = self.root / "rules.json"
         with patch.object(sys, "argv", ["release-version.py", "--rule-impact", str(out)]):
@@ -642,7 +648,7 @@ class ServiceRelease(unittest.TestCase):
 
     def test_invalid_input_and_screenshot_failure_leave_files_untouched(self):
         self.invoke("--write")
-        files = [self.table, self.lock, self.root / release.BUNDLE, self.root / release.STATIC]
+        files = [self.table, self.lock, self.stage / release.BUNDLE, self.stage / release.STATIC]
         before = [p.read_bytes() for p in files]
         self.data = b"bad"
         with self.assertRaisesRegex(SystemExit, "SHA-256"):

@@ -18,7 +18,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
-WWW = os.path.join(PKG, "www")
+GENERATED = os.path.join(os.environ["HN_GENERATED_ROOT"], "homenet-web")
+WWW = os.path.join(GENERATED, "www")
 AWK = os.path.join(PKG, "strip-www.awk")
 import sys
 sys.path.insert(0, os.path.dirname(PKG))
@@ -52,7 +53,7 @@ class TestStripWWW(unittest.TestCase):
             root = os.path.join(tmp, "homenet-web")
             os.mkdir(root)
             for name in ("root", "www"):
-                shutil.copytree(os.path.join(PKG, name), os.path.join(root, name))
+                shutil.copytree(os.path.join(GENERATED if name == "www" else PKG, name), os.path.join(root, name))
             os.mkdir(os.path.join(root, "assets"))
             for name in ("assets/NOTICE.md", "Makefile", "strip-www.awk"):
                 shutil.copyfile(os.path.join(PKG, name), os.path.join(root, name))
@@ -60,7 +61,7 @@ class TestStripWWW(unittest.TestCase):
             from unittest.mock import patch
             from pathlib import Path
             spec = files.catalog.spec("homenet-web")
-            with patch.object(files, "ROOT", Path(tmp)):
+            with patch.object(files, "ROOT", Path(tmp)), patch.object(files, "web_root", return_value=Path(tmp)):
                 normal = files.payload(spec, None)
                 size = sum(len(v[2]) for k, v in normal.items() if k.startswith("usr/share/homenet/www/"))
                 with open(data, "ab") as out:

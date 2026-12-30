@@ -216,7 +216,7 @@ ssh -N -L 8091:127.0.0.1:8091 "root@$ROUTER"  # 在电脑另开终端，先把 R
 - 只监听回环地址；绑定其它地址必须显式加 `--allow-remote`，且请求为明文 HTTP，只应在可信网络内使用。
 - 令牌：每次启动随机生成 32 字节（64 位十六进制），只保存在进程内存，只在启动时输出到标准错误一次；也可用环境变量 `HOMENET_SERVE_TOKEN`（至少 32 个字符）指定。浏览器端只保存在页面内存中，不写入存储、Cookie 或 URL。
 - 接口：`POST /api/v1/call/<方法>`（只接受 `contracts/acl-groups.json` 列出的方法，见[权限表](#rpcd-permissions)，请求体为参数 JSON，最大 64 KiB），`GET /api/v1/tasks/<task_id>/events`（SSE，任务结束或客户端断开即关闭，最多 8 路），`GET /api/v1/health`（无需令牌）。未认证返回 401 `E_AUTH`。
-- 请配套使用同版本的 `homenet-serve` 和 Web 资源。独立服务只在返回的首页根元素上添加 `data-homenet-route="b"`，控制台据此启用令牌登录和 REST/SSE。uhttpd 的静态首页和 LuCI 嵌入页使用 `/ubus`。启动时无需请求健康接口。
+- 请配套使用同版本的 `homenet-serve` 和 Web 资源。开发机按下文离线生成后，指定 `--www "$HN_GENERATED_ROOT/homenet-web/www"`。独立服务只在返回的首页根元素上添加 `data-homenet-route="b"`，控制台据此启用令牌登录和 REST/SSE。uhttpd 的静态首页和 LuCI 嵌入页使用 `/ubus`。启动时无需请求健康接口。
 - 不做的事（按设计）：没有多用户与权限分级、没有 TLS 证书申请、没有数据库；需要这些能力时请使用 Route A。
 
 <a id="service-routing"></a>
@@ -691,9 +691,9 @@ node scripts/service-families.cjs old.dat --domain-diff internal/intent/service_
 
 ## 离线网页资源
 
-线路页的开发源码放在 `homenet-web/assets/routes/`，由 `page-routes.js` 依次引入。新增功能分段后，在入口文件中登记一次。运行 `node homenet-web/assets/build-offline.cjs`，再运行 `python3 scripts/release-version.py --write-web`。构建和本地测试共用相同的拼接顺序。路由器仍只加载原有线路页脚本。
+线路页的开发源码放在 `homenet-web/assets/routes/`，由 `page-routes.js` 依次引入。新增功能分段后，在入口文件中登记一次。在仓库根目录设置 `export HN_GENERATED_ROOT="$(mktemp -d)"`，按 `homenet-web/assets/README.md` 预备锁定依赖后运行 `python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"`。构建和本地测试共用相同的拼接顺序。路由器仍只加载原有线路页脚本。
 
-在 `homenet-web/assets/` 修改样式、英文词典、服务分类与图标，然后运行 `python3 scripts/release-version.py --write-web`。该命令只用本地文件生成 `www/app.css`、`www/lang-en.js` 和 `www/static.bin`。生成的 `www/` 上限为 480 KiB。安装后的 `www/`（含 `static.bin`）单独计量，上限为 472 KiB，余量不足 32 KiB 时会预警。静态数据只从同源加载一次，长度或校验不符时可重试，加载完成前不启动登录和业务操作。版本准备也会自动生成这三个文件。英文词典随页面一起下载，首次使用英文时在本地解压，切换语言无需额外请求。图标和解压器的授权见 `THIRD_PARTY_NOTICES.md`。
+在 `homenet-web/assets/` 修改样式、英文词典、服务分类与图标，然后在新的空目录重新生成。准备脚本先离线构建 JavaScript 和中间文件，再调用 `release-version.py --write-web` 生成样式、词典、静态数据、入口页和版本标识。生成的 `www/` 上限为 480 KiB。安装后的 `www/`（含 `static.bin`）单独计量，上限为 472 KiB，余量不足 32 KiB 时会预警。静态数据只从同源加载一次，长度或校验不符时可重试，加载完成前不启动登录和业务操作。英文词典随页面一起下载，首次使用英文时在本地解压，切换语言无需额外请求。图标和解压器的授权见 `THIRD_PARTY_NOTICES.md`。
 
 ## 界面语言（中文 / English）
 

@@ -13,7 +13,9 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
-SOURCE = (Path(__file__).resolve().parents[1] / "scripts/install-openwrt.sh").read_text(encoding="utf-8")
+from scripts.prepare import installers
+
+SOURCE = installers(Path(__file__).resolve().parents[1])["install-openwrt.sh"].decode()
 FUNCTION = SOURCE[SOURCE.index("curl_github() {"):SOURCE.index("resolve_latest_tag() {")]
 HARNESS = r"""
 set -eu

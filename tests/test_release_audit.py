@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -47,6 +48,44 @@ class ReleaseAudit(unittest.TestCase):
             expected = [a.filename for a in catalog.matrix() if a.backend == name]
             fixed = [n for n in catalog.FIXED if name == "apk" or n not in ("homenet.pub", "release-proof.json")]
             self.assertEqual(selected, expected + fixed)
+
+    @unittest.skipUnless("apk" in catalog.BACKENDS, "Requires signed packages")
+    def test_assembly_rejects_substituted_public_key(self):
+        from scripts.packages import assemble
+        with tempfile.TemporaryDirectory() as tmp, patch.object(assemble, "ROOT", Path(tmp)):
+            key = Path(tmp) / PUBLIC_KEY.relative_to(catalog.ROOT)
+            key.parent.mkdir(parents=True)
+            key.write_bytes(PUBLIC_KEY.read_bytes() + b" ")
+            with self.assertRaisesRegex(SystemExit, "public key"):
+                list(assemble.shell_outputs())
+
+    def test_generated_inputs_reject_missing_and_changed_files(self):
+        from scripts import prepare
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scripts = prepare.installers(catalog.ROOT)
+            self.assertEqual(set(scripts), {"install-openwrt.sh", "bootstrap-openclash.sh"})
+            (root / "scripts").mkdir()
+            for name, data in scripts.items():
+                (root / "scripts" / name).write_bytes(data)
+            shutil.copytree(prepare.web_root(catalog.ROOT) / "homenet-web", root / "homenet-web")
+            with patch.dict(os.environ, HN_GENERATED_ROOT=str(root)):
+                for read, name in [(prepare.installers, "scripts/" + n) for n in scripts] + [
+                        (prepare.web_root, "homenet-web/www/app.js"),
+                        (prepare.web_root, "homenet-web/assets/markup.json")]:
+                    path = root / name
+                    data = path.read_bytes()
+                    read(catalog.ROOT)
+                    path.unlink()
+                    with self.assertRaises(ValueError):
+                        read(catalog.ROOT)
+                    path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                    with self.assertRaises(ValueError):
+                        read(catalog.ROOT)
+                    path.write_bytes(data)
+                (root / "homenet-web/www/extra.js").write_bytes(b"extra")
+                with self.assertRaises(ValueError):
+                    prepare.web_root(catalog.ROOT)
 
     def test_payload_tampering_even_after_rehash(self):
         for a in catalog.matrix():
@@ -94,6 +133,9 @@ class ReleaseAudit(unittest.TestCase):
             rows, pins = [], ""
             for name in catalog.FIXED:
                 (root / name).write_bytes((catalog.ROOT / name).read_bytes() if name in ("LICENSE", "THIRD_PARTY_NOTICES.md") else b"standalone")
+            from scripts.prepare import installers
+            for name, data in installers(catalog.ROOT).items():
+                (root / name).write_bytes(data)
             for a in catalog.matrix(version):
                 path = root / a.filename
                 path.write_bytes(a.filename.encode())
@@ -137,10 +179,17 @@ class ReleaseAudit(unittest.TestCase):
                 with patch.dict(os.environ, HN_APK_KEYS=str(root / "untrusted")):
                     self.assertEqual(fn(root, TAG, assets), len(assets))
                     self.assertEqual(os.environ["HN_APK_KEYS"], str(root / "untrusted"))
+                first = next(catalog.matrix(version))
+                path = "usr/bin/" + first.package
+                files = real[first.filename][0]
+                kind, mode, binary = files[path]
+                wrong = binary[:18] + b"\x00\x00" + binary[20:]
+                with patch.dict(files, {path: (kind, mode, wrong)}), self.assertRaisesRegex(ValueError, "architecture"):
+                    fn(root, TAG)
                 for invalid in (assets[1:], assets + [assets[0]], [dict(assets[0], size=0)] + assets[1:]):
                     with self.assertRaises(ValueError):
                         fn(root, TAG, invalid)
-                for name in ("payloads.tsv", "LICENSE", next(catalog.matrix(version)).filename):
+                for name in (*catalog.INSTALLERS, "payloads.tsv", "LICENSE", next(catalog.matrix(version)).filename):
                     p = root / name
                     old = p.read_bytes()
                     p.write_bytes(old + b"changed")

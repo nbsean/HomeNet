@@ -9,7 +9,7 @@ const app=read('assets/app.js');
 vm.runInContext('window.HomeNetUI.diffCount='+app.slice(app.indexOf('function diffCount'),app.indexOf('function dirtyCount')),ctx);
 vm.runInContext(read('assets/draft-merge.js'),ctx);
 require('./lang-keys.js').installLabels(window);
-vm.runInContext(read('www/api.js'),ctx);
+vm.runInContext(fs.readFileSync(path.join(require('./paths').WWW,'api.js'),'utf8'),ctx);
 H.Api=window.HomeNetApi;
 const {viewIntent,wireIntent}=window.HomeNetApi._adapter;
 const run=(a,b,c,x=null,choose='live',held=new Set())=>{

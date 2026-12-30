@@ -8,7 +8,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const vm = require('node:vm');
 const packageVersion = require('./paths.js').packageVersion();
-const source = join(__dirname,'..',process.argv.includes('--built')?'www':'assets','api.js');
+const source = process.argv.includes('--built') ? join(require('./paths').WWW, 'api.js') : join(__dirname,'..','assets','api.js');
 const context = {window:{fetch(){assert.fail('projection must not fetch')}}};
 if(process.argv.includes('--built')) require('./lang-keys.js').installLabels(context.window);
 vm.runInNewContext(readFileSync(source,'utf8'),context,{filename:'api.js'});

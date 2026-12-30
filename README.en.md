@@ -118,7 +118,7 @@ sh install-openwrt.sh --version v1.0.0-rc.5 --offline /mnt/new "$NEW_SUM" --dry-
 <!-- /release:install -->
 
 > [!TIP]
-> **Automatic selection.** Copy [install-openwrt.sh](scripts/install-openwrt.sh) from the matching source. It checks the architecture and `sha256sums`. Append `--dry-run` to preview package selection without verifying checksums or dependencies.
+> **Automatic selection.** Get `install-openwrt.sh` from the [matching release](https://github.com/nbsean/HomeNet/releases). Verify the manifest independently and check the script before running it. For older tags without this asset, use the trusted source of that exact tag. It checks the architecture and `sha256sums`. Append `--dry-run` to preview package selection without verifying checksums or dependencies.
 > ```sh
 > sh install-openwrt.sh --version v1.0.0-rc.5
 > ```
@@ -245,7 +245,7 @@ flowchart TD
 | [openclash/](openclash/README.md) | Compiler skeleton `HomeNet-v4.skeleton.yaml` |
 | [backup/](backup/README.md) | Snapshot and rollback specification |
 | [security/](security/README.md) | VPS-side TLS certificate utilities |
-| [vps/](vps) | Run on the VPS only: `node-manager.sh` (manages every node on the VPS: Docker, host, third party; see [docs/vps-nodes.md](docs/vps-nodes.md)), `discover-nodes.sh` (discover existing nodes), and `acme-renew.sh` (certificate renewal, see [docs/acme-renew.md](docs/acme-renew.md)) |
+| [vps/](vps) | Run on the VPS only: `node-manager.sh` generated from `vps/node-manager/` (manages every node on the VPS: Docker, host, third party; see [docs/vps-nodes.md](docs/vps-nodes.md)), `discover-nodes.sh` (discover existing nodes), and `acme-renew.sh` (certificate renewal, see [docs/acme-renew.md](docs/acme-renew.md)) |
 | [scripts/](scripts/README.md) | Release build, CI gates, and rootfs smoke scripts |
 | [tests/](tests) | Repository tests. See [homenet-web/tests](homenet-web/tests) for Web unit and browser tests. |
 | [docs/](docs/index.md) | Roadmap, guides, and troubleshooting |

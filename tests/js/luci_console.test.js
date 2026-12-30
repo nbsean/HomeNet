@@ -60,7 +60,7 @@ test('homenet-web present: one srcdoc frame of the same-origin console, assets p
 });
 
 test('the generated index keeps one version across all LuCI srcdoc script and style URLs', async () => {
-	const www = path.join(__dirname, '../../homenet-web/www');
+	const www = path.join(process.env.HN_GENERATED_ROOT, 'homenet-web', 'www');
 	const html = fs.readFileSync(path.join(www, 'index.html'), 'utf8');
 	const id = fs.readFileSync(path.join(www, 'asset.txt'), 'utf8');
 	const r = await render(async () => ({ ok: true, text: async () => html }));

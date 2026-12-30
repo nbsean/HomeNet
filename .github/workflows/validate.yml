@@ -33,6 +33,7 @@ jobs:
       - name: Check generated RPC contracts and ACLs
         run: python3 -B scripts/generate-rpc.py --check
 
+      - uses: ./.github/actions/prepare
       - name: Exercise the installer offline with BusyBox
         run: |
           if ! command -v busybox >/dev/null; then sudo apt-get update && sudo apt-get install -y busybox; fi
@@ -42,13 +43,6 @@ jobs:
 
       - name: Verify package versions, install examples, ACLs and feature versions
         run: python3 scripts/release-version.py
-
-      - name: Stage offline VPS payload for package and VPS tests
-        run: |
-          generated="$RUNNER_TEMP/generated"
-          python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$generated"
-          cmp "$generated/vps/node-manager.sh" vps/node-manager.sh
-          echo "HN_GENERATED_ROOT=$generated" >> "$GITHUB_ENV"
 
       - name: Bash & Python syntax check
         run: bash tests/test-syntax.sh
@@ -73,7 +67,7 @@ jobs:
       - name: ShellCheck static analysis
         run: |
           shellcheck --version
-          shellcheck -S error $(find . -type f -name '*.sh' -not -path './.git/*')
+          shellcheck -S error $(find . "$HN_GENERATED_ROOT" -type f -name '*.sh' -not -path './.git/*')
 
       - name: Install Lua 5.1 (LuCI 1 controller harness)
         run: |
@@ -122,7 +116,7 @@ jobs:
       - name: Check sensitive filenames
         run: |
           if git ls-files \
-            | grep -vE '(^|/)\.env\.example$|\.example\.[^/]+$|^homenet-web/www/static\.bin$' \
+            | grep -vE '(^|/)\.env\.example$|\.example\.[^/]+$' \
             | grep -iE '(^|/)(secrets\.ya?ml|config\.(json|ya?ml)|node\.yaml|landing_nodes\.yaml|high_risk_custom\.yaml|settings|candidate\.json|node\.tmp|cache\.db|\.env(\..*)?)$|\.(pem|p12|pfx|key|env|log|bak|zip|tgz|tar|tar\.gz|tar\.xz|7z|bin|img|mrs|dat|mmdb)$|(id_rsa|id_ed25519|private-key|password|passwd|secret|token|subscription)'; then
             echo "ERROR: Sensitive filename detected in git tracked files!" >&2
             exit 1

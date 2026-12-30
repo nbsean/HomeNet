@@ -68,15 +68,14 @@ uhttpd entry checks asset.txt without caching because equal file timestamps
 can produce stale 304s. LuCI fetches its index without caching and Route B
 marks its index dynamically. Only static resources may be revalidated.
 Always regenerate, stage and roll back the entire www/ directory together.
-The installed www/ budget is 450 KiB, with a 340,000-byte first visit.
+The installed www/ budget is 472 KiB, with a 340,000-byte first visit.
 The browser needs no compressed script sidecars or executable decoder.
-Run these commands from the repository root on the build host. The final
-command checks the generated JavaScript byte for byte. Never use real keys
+Run these commands from the repository root on the build host. Only the npm cache priming step needs network access. The offline build checks all 16 Web outputs against web.sha256. After intentional changes, compare two fresh builds and review the output before updating that digest. Never use real keys
 in tests.
 
 ```sh
 npm ci --prefix homenet-web/assets --ignore-scripts --no-audit --no-fund
-node homenet-web/assets/build-offline.cjs
-python3 scripts/release-version.py --write-web
-node homenet-web/assets/build-offline.cjs --check
+export HN_GENERATED_ROOT="$(mktemp -d)"
+python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
+python3 -B scripts/release-version.py --check
 ```

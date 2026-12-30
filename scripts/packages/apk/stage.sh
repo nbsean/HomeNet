@@ -18,7 +18,7 @@ for n in A B; do
   chmod g+rwx "$out"
   docker run --group-add "$(id -g)" --rm --network none --cap-drop ALL --security-opt no-new-privileges \
     -v "$t/tools:/tools:ro" -v "$t/keys:/keys:ro" -v "$t/input:/input:ro" \
-    -v "$t/src.tar:/src.tar:ro" -v "$t/gomod:/gomod:ro" -v "$out:/out" \
+    -v "$t/generated-$n:/generated:ro" -e HN_GENERATED_ROOT=/generated -v "$t/src.tar:/src.tar:ro" -v "$t/gomod:/gomod:ro" -v "$out:/out" \
     -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/gomod \
     -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/keys -e HN_SIGNED_INPUTS=/input \
     -e "HN_UNSIGNED_STAGE=$phase" -e "SDE=$sde" "$IMAGE" sh -ec '

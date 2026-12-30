@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -218,12 +219,21 @@ func TestStaticAllowlistAndHeaders(t *testing.T) {
 
 func TestConsoleRoute(t *testing.T) {
 	const marker = `data-homenet-route="b"`
-	index, err := os.ReadFile("../../homenet-web/www/index.html")
+	root := os.Getenv("HN_GENERATED_ROOT")
+	if root == "" {
+		root = t.TempDir()
+		cmd := exec.Command("python3", "../../scripts/prepare.py", "--only", "web", "--source-root", "../..", "--output-root", root)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("prepare Web: %v\n%s", err, out)
+		}
+	}
+	www := filepath.Join(root, "homenet-web", "www")
+	index, err := os.ReadFile(filepath.Join(www, "index.html"))
 	if err != nil || bytes.Contains(index, []byte(marker)) {
 		t.Fatal("expected an unmarked shared console", err)
 	}
 	_, ts := newTest(t, func(cfg *Config) {
-		cfg.WWW = "../../homenet-web/www"
+		cfg.WWW = www
 	})
 	for _, path := range []string{"/", "/index.html?route=a"} {
 		resp, body := req(t, "GET", ts.URL+path, "", "")

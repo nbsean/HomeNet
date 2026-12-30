@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/prepare
       - run: |
           if ! command -v busybox >/dev/null; then sudo apt-get update && sudo apt-get install -y busybox; fi
           BUSYBOX="$(command -v busybox)" busybox ash tests/packages/opkg/test_installer.sh
@@ -29,7 +30,7 @@ jobs:
           cd "$RUNNER_TEMP/single"
           python3 -B -m unittest discover -s tests -p 'test_documentation.py'
           test "$(python3 -B scripts/packages/catalog.py backends)" = apk
-          test "$(python3 -B scripts/packages/catalog.py assets | wc -l)" -eq 15
+          test "$(python3 -B scripts/packages/catalog.py assets | wc -l)" -eq 17
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.26.11'
@@ -37,6 +38,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/single"
+          export HN_GENERATED_ROOT="$RUNNER_TEMP/reduced"
+          python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
           go mod download
           go test -timeout 20m ./...
           sh packaging/apk/fetch.sh "$RUNNER_TEMP/tools"
@@ -49,6 +52,7 @@ jobs:
           chmod 0640 "$root/test"
           docker pull "$IMAGE"
           docker run --rm --group-add "$(id -g)" --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$HN_GENERATED_ROOT:/generated:ro" -e HN_GENERATED_ROOT=/generated \
             -v "$PWD:/src:ro" -v "$root:/work" -v "$(go env GOMODCACHE):/gomod:ro" -v "$RUNNER_TEMP/tools:/tools:ro" \
             -w /src -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/work/keys -e HN_APK_TEST_KEY=/work/test -e GOMODCACHE=/gomod \
             -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" sh -ec '
@@ -74,7 +78,7 @@ jobs:
         run: |
           set -eux
           export HN_GENERATED_ROOT="$RUNNER_TEMP/generated"
-          python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
+          python3 -B scripts/prepare.py --only vps --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
           echo "HN_GENERATED_ROOT=$HN_GENERATED_ROOT" >> "$GITHUB_ENV"
           sh scripts/build-core.sh amd64 /tmp/homenet-amd64
           sh packaging/homenet/build-ipk.sh x86_64 /tmp/homenet-amd64 /tmp/ipk

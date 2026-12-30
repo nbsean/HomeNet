@@ -20,13 +20,13 @@ SH = os.path.join(ROOT, "scripts", "release-build.sh")
 
 
 class TestTrackedFilenames(unittest.TestCase):
-    def test_only_the_generated_web_bundle_is_exempt(self):
+    def test_no_generated_binary_is_exempt(self):
         workflow = Path(WF).with_name("validate.yml").read_text(encoding="utf-8")
         step = workflow.split("name: Check sensitive filenames\n")[1].split("\n      - name:")[0]
         # Supply git ls-files output on stdin, including case variants on any filesystem.
         guard = 'git() { test "$*" = ls-files && cat; }\n' + step.split("run: |\n")[1]
-        allowed = ["homenet-web/www/static.bin", ".env.example", "docs/config.example.yaml"]
-        blocked = ["www/static.bin", "other/homenet-web/www/static.bin",
+        allowed = [".env.example", "docs/config.example.yaml"]
+        blocked = ["homenet-web/www/static.bin", "www/static.bin", "other/homenet-web/www/static.bin",
                    "HomeNet-web/www/static.bin", "homenet-web/www/Static.bin",
                    "homenet-web/www/static.BIN", "homenet-web/www/another.bin",
                    "homenet-web/www/static.bin.bak", "config.yaml", ".env"]
@@ -58,7 +58,7 @@ class TestReleaseWorkflow(unittest.TestCase):
                      "scripts/installer/recovery.sh", "openclash/HomeNet-v4.skeleton.yaml",
                      "contracts/rpc-methods.json", "scripts/prepare.py", "scripts/generate-rpc.py",
                      "scripts/service-families.cjs", "scripts/service-families.lock.json",
-                     "scripts/install-openwrt.sh", "scripts/bootstrap-openclash.sh",
+                     "scripts/installer/common.sh", "scripts/installer/bootstrap.sh", ".github/actions/prepare/action.yml",
                      "tests/test_vps_bundle.py", "tests/test_service_families.py",
                      "tests/helpers/vps_assets.py", "scripts/doc-features.json",
                      "README.md", "README.en.md", "CHANGELOG.md", "docs/getting-started.md",
@@ -68,10 +68,13 @@ class TestReleaseWorkflow(unittest.TestCase):
                      "packaging/common/files.py", "packaging/homenet-access/Makefile",
                      "scripts/check-core-size.sh", "scripts/size_limits.py", "scripts/size-limits.conf",
                      "scripts/build-rule-keeper.sh", "scripts/check-keeper.sh", "scripts/audit-release.py",
-                     "homenet-web/www/app.js", "go.mod", "go.sum"):
+                     "homenet-web/assets/app.js", "go.mod", "go.sum"):
             self.assertTrue(any(fnmatchcase(path, pattern) for pattern in paths), path)
         self.assertIn('ACCESS_PACKAGE_PINS="$access_pins" sh scripts/build-core.sh', self.sh)
         self.assertLess(self.sh.index("scripts/prepare.py"), self.sh.index("scripts/packages/build.py remaining"))
+        self.assertEqual(self.wf.count("twice: 'true'"), 2)
+        for script in (self.wf, (Path(ROOT) / "scripts/packages/apk/stage.sh").read_text()):
+            self.assertIn('-v "$t/generated-$n:/generated:ro" -e HN_GENERATED_ROOT=/generated', script)
         self.assertIn('test_vps_bundle.py', self.wf.split("name: Build A and B offline")[1])
         self.assertIn('sh scripts/check-core-size.sh', self.sh)
         self.assertIn('if [ "$EVENT" = pull_request ]; then', self.wf)

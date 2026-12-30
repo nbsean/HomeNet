@@ -57,6 +57,8 @@ endef
 
 define Build/Prepare
 	$(call Build/Prepare/Default)
+	mkdir -p $(PKG_BUILD_DIR)/share/vps
+	cd ../.. && python3 -B -c 'from packaging.common.files import ROOT, manager_path; import shutil, sys; shutil.copyfile(manager_path(ROOT), sys.argv[1])' "$(PKG_BUILD_DIR)/share/vps/node-manager.sh"
 endef
 
 define Build/Compile

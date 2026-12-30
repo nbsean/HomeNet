@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Use the same selected payload as the package builder, including in standalone tests."""
+from __future__ import annotations
+
 from pathlib import Path
 import sys
 

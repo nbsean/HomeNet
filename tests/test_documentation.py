@@ -62,7 +62,7 @@ class DocumentationTest(unittest.TestCase):
                 self.assertIn(f"`{digest}`", read(path))
         names = assets()
         notes = release_notes.render(ROOT, "example/project", "".join("0"*64+"  "+n+"\n" for n in names))
-        for name in ("homenet.pub", "release-proof.json"):
+        for name in ("homenet.pub", "release-proof.json", "install-openwrt.sh", "bootstrap-openclash.sh"):
             self.assertIn(name, names)
             self.assertIn(name, notes)
 
