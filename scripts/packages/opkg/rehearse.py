@@ -14,6 +14,7 @@ REMOVE = (
     "internal/pkgmgr/opkg", "scripts/packages/opkg", "packaging/opkg", "tests/packages/opkg",
     "packaging/homenet/build-ipk.sh", "packaging/homenet-access/build-ipk.sh",
     "luci-app-homenet/build-ipk.sh", "homenet-web/build-ipk.sh",
+    "tests/interop/openwrt.sh", "tests/interop/restore.sh",
     "docs/legacy-opkg.md",
 )
 HISTORY = {"CHANGELOG.md", "tests/go_port_map.tsv"}

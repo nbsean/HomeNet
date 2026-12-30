@@ -64,7 +64,8 @@ Keep N and the previous reviewed combination in separate directories. Use
 synthetic accounts on a disposable host. No credentials, request bodies,
 browser traces or production configuration belong in test artifacts.
 
-**Route A** uses an offline OpenWrt x86_64 image with opkg, uhttpd-mod-ubus,
+**Route A** requires the IPK backend and its OpenWrt test scripts. Use an
+offline OpenWrt x86_64 image with an IPK package manager, uhttpd-mod-ubus,
 rpcd and LuCI Bootstrap. Mount current IPKs at `/packages`, the old Web and
 LuCI IPKs at `/prev` and `tests/interop` at `/qa`, all read-only. Start with
 `--network none -e HN_ISOLATED=1 --entrypoint sh` and `/qa/openwrt.sh`.
