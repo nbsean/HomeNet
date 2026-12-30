@@ -91,8 +91,29 @@ def matrix(version=VERSION, revision=REVISION):
                 yield Asset(name, package, arch, version, revision)
 
 
-def assets(version=VERSION, revision=REVISION):
-    return tuple(a.filename for a in matrix(version, revision)) + FIXED
+def bundle(name, arch, version=VERSION):
+    return f"homenet-v{version}-openwrt-{backend(name).FORMAT.lower()}-{arch}.tar"
+
+
+def archives(version=VERSION):
+    packages = list(matrix(version))
+    for name in BACKENDS:
+        driver = backend(name)
+        for arch in driver.ARCHES:
+            yield bundle(name, arch, version), tuple(
+                a.filename for a in packages if a.backend == name and a.arch in (arch, driver.INDEPENDENT))
+    licenses = ("LICENSE", "THIRD_PARTY_NOTICES.md")
+    yield f"homenet-serve-v{version}-linux.tar.gz", licenses + (
+        "homenet-serve_linux_arm64", "homenet-serve_linux_amd64")
+    audit = licenses + ("payloads.tsv",)
+    if "apk" in BACKENDS:
+        audit += ("release-proof.json",)
+    yield f"homenet-v{version}-audit.tar", audit
+
+
+def assets(version=VERSION):
+    return tuple(name for name, _ in archives(version)) + INSTALLERS + (
+        ("homenet.pub",) if "apk" in BACKENDS else ())
 
 
 if __name__ == "__main__":

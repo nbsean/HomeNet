@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.packages import catalog
+from scripts.packages import bundles, catalog
 from scripts.packages.build import evidence, inspect, inventory, pin, sha
 from packaging.common.files import payload, hooks
 
@@ -45,9 +45,12 @@ class ReleaseAudit(unittest.TestCase):
                     catalog.native(name, version)
             selected = subprocess.check_output([os.sys.executable, catalog.ROOT / "scripts/packages/catalog.py", "assets"],
                 env=dict(os.environ, HN_PACKAGE_BACKENDS=name), text=True).splitlines()
-            expected = [a.filename for a in catalog.matrix() if a.backend == name]
-            fixed = [n for n in catalog.FIXED if name == "apk" or n not in ("homenet.pub", "release-proof.json")]
-            self.assertEqual(selected, expected + fixed)
+            expected = [catalog.bundle(name, arch) for arch in catalog.backend(name).ARCHES]
+            expected += [f"homenet-serve-v{catalog.VERSION}-linux.tar.gz", f"homenet-v{catalog.VERSION}-audit.tar",
+                         *catalog.INSTALLERS]
+            if name == "apk":
+                expected.append("homenet.pub")
+            self.assertEqual(selected, expected)
 
     @unittest.skipUnless("apk" in catalog.BACKENDS, "Requires signed packages")
     def test_assembly_rejects_substituted_public_key(self):
@@ -136,6 +139,8 @@ class ReleaseAudit(unittest.TestCase):
             rows, pins = [], ""
             for name in catalog.FIXED:
                 (root / name).write_bytes((catalog.ROOT / name).read_bytes() if name in ("LICENSE", "THIRD_PARTY_NOTICES.md") else b"standalone")
+            for cpu, machine in (("amd64", 62), ("arm64", 183)):
+                (root / ("homenet-serve_linux_" + cpu)).write_bytes(b"\x7fELF\x02\x01" + bytes(12) + bytes([machine, 0]))
             from scripts.release.prepare import installers
             for name, data in installers(catalog.ROOT).items():
                 (root / name).write_bytes(data)
@@ -157,6 +162,7 @@ class ReleaseAudit(unittest.TestCase):
             (root / "payloads.tsv").write_bytes("".join(rows).encode())
             if "apk" in catalog.BACKENDS:
                 apk_proof(root, TAG, PUBLIC_KEY.read_bytes())
+            bundles.pack(root, 123, version)
 
             def manifest():
                 entries = {n: sha((root / n).read_bytes()) for n in catalog.assets(version)}
@@ -192,7 +198,7 @@ class ReleaseAudit(unittest.TestCase):
                 for invalid in (assets[1:], assets + [assets[0]], [dict(assets[0], size=0)] + assets[1:]):
                     with self.assertRaises(ValueError):
                         fn(root, TAG, invalid)
-                for name in (*catalog.INSTALLERS, "payloads.tsv", "LICENSE", next(catalog.matrix(version)).filename):
+                for name in catalog.assets(version):
                     p = root / name
                     old = p.read_bytes()
                     p.write_bytes(old + b"changed")

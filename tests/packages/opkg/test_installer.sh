@@ -111,6 +111,7 @@ case "$1" in
   print-architecture) echo 'arch x86_64 10' ;;
   compare-versions) [ "$2" = 9.8.6-1 ] && [ "$3" = '<' ] && [ "$4" = 9.8.7-1 ] ;;
   --noaction)
+    for f in ./*.tar ./bundle.*/*.tar; do [ ! -e "$f" ] || exit 91; done
     [ "$2" = install ]
     if [ -e "$FIXTURE/offline" ]; then echo preflight >> "$FIXTURE/events"; fi
     if [ -e "$FIXTURE/change-at-preflight" ]; then echo added > "$FIXTURE/root/etc/homenet/intent.json"; fi
@@ -153,6 +154,11 @@ case "$1" in
       same|stale|badlink) echo 'Version: 9.8.7-1' ;;
     esac ;;
   install)
+    if [ -n "${measure_install:-}" ]; then
+      # Count staged bytes at the real package-manager boundary. Extraction
+      # itself temporarily needs room for both the download and its members.
+      find . -type f -exec wc -c {} \; | awk '{n+=$1}END{print n}' > "$measure_install"
+    fi
     shift
     if [ "$MODE" = installfail ];then echo failed-install >> "$FIXTURE/events";exit 1;fi
     case "$MODE" in
@@ -213,6 +219,7 @@ case "$MODE:$route" in fallback:direct|corrupt:direct|unavailable:direct) exit 7
 if [ "$MODE" = unavailable ]; then exit 7; fi
 if [ "$name" = latest ]; then printf 'Location: https://example.invalid/tag/v9.8.7\r\n' > "$headers"; exit; fi
 if [ "$MODE" = rc_fetch ]; then cp "$FIXTURE/rc/$name" "$out"; exit 0; fi
+if [ "$MODE" = bundle_fetch ]; then cp "$FIXTURE/bundled/$name" "$out"; exit 0; fi
 cp "$FIXTURE/assets/$name" "$out"
 if [ "$name" = sha256sums ]; then
   case "$MODE" in
@@ -227,7 +234,7 @@ EOF
 chmod +x "$work/bin/"curl "$work/bin/"uci "$work/bin/"opkg
 if [ -n "${BUSYBOX:-}" ]; then
   # Run against the same redirected installer, without changing the x86 fixtures.
-  ( . ./tests/packages/opkg/vendor21.sh )
+  for previous_rc in 5 7; do ( . ./tests/packages/opkg/vendor21.sh ); done
 fi
 for MODE in missing_ts legacy_access duplicate_versions missing_version malformed_version pending_exit task_busy tx_busy gate_busy direct direct_retry fallback unavailable corrupt partial partial_timeout partial_fallback partial_offline manual environment access upgrade minimal blocked duplicate missing damaged local_ok local_hash local_bytes protected oldbad installfail same stale newer skipped badlink tight after_backup stop_files stop_services; do
   export MODE
@@ -994,6 +1001,79 @@ sh "$installer" "$@" --protect "$work/prepare" --previous "$backup" "$backup_pin
 grep -qx installed "$work/events"
 no_network
 echo 'offline minimal installation and protected upgrade passed'
+
+(
+  # Re-pin the outer manifest, so corrupt members reach the inner checks.
+  mkdir "$work/bundled" "$work/prev-bundled"
+  for v in 9.8.6 9.8.7; do
+    source=$work/assets; dest=$work/bundled
+    if [ "$v" = 9.8.6 ]; then source=$work/old; dest=$work/prev-bundled; fi
+    archive=homenet-v$v-openwrt-ipk-x86_64.tar
+    (cd "$source" && sha256sum *.ipk > "$dest/sha256sums" && cp ./*.ipk "$dest/")
+    (cd "$dest" && tar -cf "$archive" *.ipk sha256sums && mv sha256sums inner && sha256sum "$archive" >sha256sums)
+  done
+  hash=$(sha256sum "$dest/sha256sums")
+  prev=$(sha256sum "$work/prev-bundled/sha256sums")
+  : > "$work/events"
+  rm "$work/offline"
+  MODE=bundle_fetch
+  sh "$installer" --version v9.8.7 > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+  [ "$(grep -c '^direct ' "$work/events")" = 2 ]
+  grep -Fxq "direct $archive" "$work/events"
+  grep -qx installed "$work/events"
+  touch "$work/offline"
+  set -- --version v9.8.7 --offline "$dest" "${hash%% *}" --protect "$work/prepare"
+  MODE=offline_full
+  export measure_install="$work/install.bytes"
+  for layout in loose old prev-bundled; do
+    : > "$work/events"
+    sum=$oldpin
+    if [ "$layout" = prev-bundled ]; then sum=${prev%% *}; fi
+    if [ "$layout" = loose ]; then
+      sh "$installer" --version v9.8.7 --offline "$work/assets" "$targetpin" --protect "$work/prepare" \
+        --previous "$work/old" "$oldpin" > "$work/log" 2>&1
+    else
+      sh "$installer" "$@" --previous "$work/$layout" "$sum" > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+    fi
+    dir=$(sed -n 's/^Recovery directory: //p' "$work/log")
+    pin=$(sed -n 's/^Resume SHA256: //p' "$work/log")
+    grep -qx installed "$work/events"
+    bytes=$(cat "$measure_install")
+    saved=$(cd "$dir" && wc -c ./* | awk 'END{print $1}')
+    if [ "$layout" = loose ]; then baseline=$bytes; recovery_bytes=$saved; fi
+    echo "$layout install=$bytes recovery=$saved"
+    [ "$bytes" -gt 0 ] && [ "$bytes" -le "$baseline" ] && [ "$saved" = "$recovery_bytes" ] || exit 1
+    for f in "$dir"/*.tar; do [ ! -e "$f" ] || exit 1; done
+    for f in "$work"/old/*.ipk; do cmp "$f" "$dir/${f##*/}"; done
+    : > "$work/events"
+    sh "$installer" --check-rollback "$dir" "$pin" > "$work/log" 2>&1
+    no_network
+  done
+  cd "$dest"
+  printf x >> "$archive"
+  refuse_offline --version v9.8.7 --offline "$dest" "${hash%% *}"
+  cp inner sha256sums
+  printf x >> homenet_9.8.7-1_x86_64.ipk
+  for bad in digest link subdir traversal duplicate; do
+    cp inner sha256sums
+    set -- ./*.ipk
+    case "$bad" in
+      link) rm "$1"; ln -s inner "$1" ;;
+      subdir) rm "$1"; mkdir "$1" ;;
+      traversal) rmdir "$1"; cp "$work/assets/${1#./}" "$1";;
+    esac
+    case "$bad" in
+      traversal) tar -cf "$archive" *.ipk sha256sums ../assets/sha256sums ;;
+      duplicate) tar -cf "$archive" *.ipk sha256sums sha256sums ;;
+      *) tar -cf "$archive" *.ipk sha256sums ;;
+    esac
+    sha256sum "$archive" >sha256sums
+    hash=$(sha256sum sha256sums)
+    refuse_offline --version v9.8.7 --offline "$dest" "${hash%% *}"
+    [ ! -s "$work/events" ]
+  done
+  echo 'bundled installation, loose and bundled recovery, invalid members and checksums passed'
+)
 
 : > "$work/events"
 sh "$installer" --version v9.8.6 --offline "$work/old" "$oldpin" \

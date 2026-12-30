@@ -17,6 +17,9 @@ import (
 // A local build without trusted pins cannot install downloaded packages.
 var accessPins string
 
+// Core, Web, LuCI and USTAR overhead in addition to the pinned companion.
+const bundleAllowance = 4 << 20
+
 type accessPackage struct {
 	version, arch, digest, program, service, release, file string
 	size, installed                                        int
@@ -37,8 +40,9 @@ func newAccessHost() accessHost {
 }
 
 func accessResources(pkg accessPackage) string {
+	staging := 2*pkg.size + bundleAllowance
 	kb, ok := platform.AvailableKB(platform.MeminfoPath())
-	if !ok || kb < 24576+(pkg.size+1023)/1024 {
+	if !ok || kb < 24576+(staging+1023)/1024 {
 		return "memory"
 	}
 	mount := "/"
@@ -53,11 +57,11 @@ func accessResources(pkg accessPackage) string {
 		dir = filepath.Dir(dir)
 	}
 	slot, se := platform.Statfs(dir)
-	if se != nil || slot.AvailableBytes < uint64(pkg.size)+(2<<20) {
+	if se != nil || slot.AvailableBytes < uint64(staging)+(2<<20) {
 		return "space"
 	}
 	if err != nil || e != nil || flash.AvailableBytes < uint64(pkg.installed)+(2<<20) ||
-		temp.AvailableBytes < uint64(pkg.size)+(2<<20) {
+		temp.AvailableBytes < uint64(staging)+(2<<20) {
 		return "space"
 	}
 	return ""

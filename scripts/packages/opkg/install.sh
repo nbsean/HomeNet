@@ -33,6 +33,7 @@ detect_arch() {
 }
 
 set_package_names() {
+  bundle_format=ipk
   VER=$(opkg_version "$ASSET_VERSION")
   native_version=$VER-1
   CORE_MIN=${VER%%.*}.0.0

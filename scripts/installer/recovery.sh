@@ -25,18 +25,32 @@ record_previous() {
     if [ -z "$package_status" ] && [ "$name" != homenet ]; then continue; fi
     old=$(parse_installed) || { echo "ERROR: $name installed state unconfirmed." >&2; return 1; }
     prior_name || return 1
+    echo "$name $old $arch $old_tag $prior" >> "$TMPDIR/installed.rows" || return 1
+  done
+  while read -r name old arch old_tag prior; do
     url="https://github.com/${REPO}/releases/download/v$old_tag"
     sums="$TMPDIR/v${old%-*}.sha256"
     if [ -n "$PREVIOUS" ]; then
       sums="$TMPDIR/local.sha256"
     elif [ ! -s "$sums" ]; then curl_github "$sums" -fsSL "$url/sha256sums" || return 1; fi
     prior_inventory || return 1
-    line=$(select_checksum "$prior" "$sums") || return 1
-    printf '%s\n' "$line" >> "$recovery/sha256sums" || return 1
-    if [ -n "$PREVIOUS" ]; then
-      copy_local "$PREVIOUS/$prior" "$recovery/$prior" || return 1
+    if bundled "$sums"; then
+      if [ ! -f "$recovery/$prior" ]; then
+        set --
+        while read -r _ _ _ version file; do
+          if [ "$version" = "$old_tag" ]; then set -- "$@" "$file"; fi
+        done < "$TMPDIR/installed.rows"
+        stage_bundle "$old_tag" "$sums" "$PREVIOUS" "$recovery" "$recovery/sha256sums" "$@" || return 1
+      fi
+      line=$(select_checksum "$prior" "$recovery/sha256sums") || return 1
     else
-      curl_github "$recovery/$prior" -fsSL "$url/$prior" || return 1
+      line=$(select_checksum "$prior" "$sums") || return 1
+      printf '%s\n' "$line" >> "$recovery/sha256sums" || return 1
+      if [ -n "$PREVIOUS" ]; then
+        copy_local "$PREVIOUS/$prior" "$recovery/$prior" || return 1
+      else
+        curl_github "$recovery/$prior" -fsSL "$url/$prior" || return 1
+      fi
     fi
     if [ -n "$PREVIOUS" ] || [ "$BACKUP_ONLY" = 1 ]; then
       # Check this package before inspecting it. The full set is checked below.
@@ -44,7 +58,8 @@ record_previous() {
       [ "${digest%% *}" = "${line%% *}" ] || { echo "ERROR: corrupt recovery package $prior" >&2; return 1; }
       check_previous "$arch" || { echo "ERROR: recovery package does not match installed $name" >&2; return 1; }
     fi
-  done
+  done < "$TMPDIR/installed.rows"
+  rm -f "$TMPDIR/installed.rows" "$TMPDIR/inventory.version" || return 1
   [ -s "$recovery/sha256sums" ] || { echo 'ERROR: protected upgrade requires an existing installation' >&2; return 1; }
   (cd "$recovery" && sha256sum -c sha256sums) || return 1
   with_config snapshot_config || { echo 'ERROR: configuration snapshot not verified.' >&2; return 1; }
@@ -292,9 +307,13 @@ if [ -n "$FORWARD" ]; then
   }
 fi
 # Require exactly one digest for each literal filename, before any install.
-for pkg in "$@"; do
-  select_checksum "$pkg" "$TMPDIR/sha256sums" >> "$TMPDIR/selected.sha256"
-done
+if bundled "$TMPDIR/sha256sums"; then
+  stage_bundle "$ASSET_VERSION" "$TMPDIR/sha256sums" "$OFFLINE" "$TMPDIR" "$TMPDIR/selected.sha256" "$@"
+else
+  for pkg in "$@"; do
+    select_checksum "$pkg" "$TMPDIR/sha256sums" >> "$TMPDIR/selected.sha256"
+  done
+fi
 if [ -n "$RESUME" ]; then
   recovery="$RESUME"
   resume_previous || {
@@ -306,7 +325,9 @@ if [ "$WITH_ACCESS" = 1 ] && access_old; then
   echo 'ERROR: previous access package uses a different interface. Review it separately. No packages changed.' >&2
   exit 1
 fi
-for pkg in "$@"; do stage_asset "$pkg"; done
+if ! bundled "$TMPDIR/sha256sums"; then
+  for pkg in "$@"; do stage_asset "$pkg"; done
+fi
 target_inventory
 echo "Verifying SHA-256 checksums ..."
 (

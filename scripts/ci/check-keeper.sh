@@ -7,6 +7,7 @@ out=${2:?package directory}
 python3 -B scripts/ci/size_limits.py
 . scripts/ci/size-limits.conf
 work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 for arch in amd64 arm64; do
     binary="$keeper/rule-keeper-$arch"
     size=$(stat -c %s "$binary")

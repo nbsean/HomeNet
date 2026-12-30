@@ -100,16 +100,13 @@ Download matching packages from [GitHub Releases](https://github.com/nbsean/Home
 
 <!-- release:install -->
 
-Offline example for x86_64. Choose one format and the exact device architecture. Include `sha256sums` and `payloads.tsv`. Set `NEW_SUM` to the independently verified SHA-256 of the manifest. For APK, the installer verifies its embedded `homenet.pub` against a pinned SHA-256. Review the dry run before removing `--dry-run`.
+Offline example for x86_64. Choose one format and the exact device architecture. Keep the tar files below intact alongside `sha256sums`. The APK installer also reads `payloads.tsv` from the audit archive. Each router bundle includes core, Web, LuCI and optional Access. The installer checks the archive and selected packages, then removes its temporary tar before installation. Older loose packages still work with `--offline` and `--previous`. Set `NEW_SUM` to the independently verified SHA-256 of the manifest. For APK, the installer verifies its embedded `homenet.pub` against a pinned SHA-256. Review the dry run before removing `--dry-run`.
 
 - **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
-  - `homenet-1.0.0_rc7-r1-x86_64.apk`
-  - `homenet-web-1.0.0_rc7-r1-noarch.apk`
-  - `luci-app-homenet-1.0.0_rc7-r1-noarch.apk`
+  - `homenet-v1.0.0-rc.7-openwrt-apk-x86_64.tar`
+  - `homenet-v1.0.0-rc.7-audit.tar`
 - **[IPK](https://github.com/nbsean/HomeNet-docs/blob/main/docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
-  - `homenet_1.0.0-rc.7-1_x86_64.ipk`
-  - `homenet-web_1.0.0-rc.7-1_all.ipk`
-  - `luci-app-homenet_1.0.0-rc.7-1_all.ipk`
+  - `homenet-v1.0.0-rc.7-openwrt-ipk-x86_64.tar`
 
 ```sh
 sh install-openwrt.sh --version v1.0.0-rc.7 --offline /mnt/new "$NEW_SUM" --dry-run

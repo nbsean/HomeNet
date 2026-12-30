@@ -100,16 +100,13 @@
 
 <!-- release:install -->
 
-以下是 x86_64 的离线示例。选择与设备架构和包管理器匹配的一组文件，另备 `sha256sums` 与 `payloads.tsv`。将独立核实的清单 SHA-256 赋给 `NEW_SUM`。安装 APK 时，安装器自动核对内置公钥 `homenet.pub` 的 SHA-256，无需手动导入。先核对预演结果，再去掉 `--dry-run`。
+以下是 x86_64 的离线示例。按设备架构和包管理器选择下列一组归档，与 `sha256sums` 放在同一目录，无需解包。APK 安装还会从审计归档读取 `payloads.tsv`。路由器套装内含核心、Web、LuCI 和可选的 Access。安装器依次核验归档和所选包，在安装前删除临时归档。`--offline` 和 `--previous` 也支持旧版散包。将独立核实的清单 SHA-256 赋给 `NEW_SUM`。安装 APK 时，安装器自动核对内置公钥 `homenet.pub` 的 SHA-256，无需手动导入。先核对预演结果，再去掉 `--dry-run`。
 
 - **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
-  - `homenet-1.0.0_rc7-r1-x86_64.apk`
-  - `homenet-web-1.0.0_rc7-r1-noarch.apk`
-  - `luci-app-homenet-1.0.0_rc7-r1-noarch.apk`
+  - `homenet-v1.0.0-rc.7-openwrt-apk-x86_64.tar`
+  - `homenet-v1.0.0-rc.7-audit.tar`
 - **[IPK](https://github.com/nbsean/HomeNet-docs/blob/main/docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
-  - `homenet_1.0.0-rc.7-1_x86_64.ipk`
-  - `homenet-web_1.0.0-rc.7-1_all.ipk`
-  - `luci-app-homenet_1.0.0-rc.7-1_all.ipk`
+  - `homenet-v1.0.0-rc.7-openwrt-ipk-x86_64.tar`
 
 ```sh
 sh install-openwrt.sh --version v1.0.0-rc.7 --offline /mnt/new "$NEW_SUM" --dry-run

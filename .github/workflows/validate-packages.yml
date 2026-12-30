@@ -51,6 +51,16 @@ jobs:
             -e HN_APK_TEST_KEY=/input/test -e HN_APK_KEYS=/keys -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" sh -ec '
               sh scripts/release/release-build.sh /src /out 1767225600
               python3 scripts/release/audit-release.py --local /out'
+      - name: Share audited x86_64 bundles with rootfs tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: router-x86_64
+          path: |
+            ${{ runner.temp }}/r1/*-openwrt-*-x86_64.tar
+            ${{ runner.temp }}/r1/sha256sums
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
       - name: Verify native signatures, version order, installed files, scripts and recovery
         run: |
           docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE \
@@ -122,7 +132,7 @@ jobs:
           cd "$RUNNER_TEMP/single"
           python3 -B -m unittest discover -s tests -p 'test_documentation.py'
           test "$(python3 -B scripts/packages/catalog.py backends)" = apk
-          test "$(python3 -B scripts/packages/catalog.py assets | wc -l)" -eq 17
+          test "$(python3 -B scripts/packages/catalog.py assets | wc -l)" -eq 8
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.26.11'
@@ -154,6 +164,7 @@ jobs:
         env:
           IMAGE: golang@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
   homenet-ipk-rootfs:
+    needs: native
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-homenet-ipk-rootfs-${{ matrix.release }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -166,19 +177,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          go-version: '1.26.11'
-
-      - name: Build x86_64 homenet IPK
+          name: router-x86_64
+          path: /tmp/release
+      - name: Verify the x86_64 IPK bundle
         run: |
           set -eux
           export HN_GENERATED_ROOT="$RUNNER_TEMP/generated"
           python3 -B scripts/release/prepare.py --only vps --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
           echo "HN_GENERATED_ROOT=$HN_GENERATED_ROOT" >> "$GITHUB_ENV"
-          sh scripts/release/build-core.sh amd64 /tmp/homenet-amd64
-          sh packaging/homenet/build-ipk.sh x86_64 /tmp/homenet-amd64 /tmp/ipk
-          ls -l /tmp/ipk
+          mkdir /tmp/ipk
+          bundle="homenet-v$(cat VERSION)-openwrt-ipk-x86_64.tar"
+          (cd /tmp/release && grep -F "  $bundle" sha256sums | sha256sum -c -)
+          (cd /tmp/ipk && tar -xf "/tmp/release/$bundle" && sha256sum -c sha256sums)
 
       - name: Fetch pinned OpenWrt rootfs (verified official or mirror)
         run: |

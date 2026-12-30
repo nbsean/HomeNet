@@ -11,7 +11,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.packages import catalog
+from scripts.packages import catalog, bundles
 from scripts.release.prepare import installers
 from packaging.common.files import build, payload
 
@@ -91,8 +91,7 @@ def phase(phase, out, work):
         proof(out)
     for name, data in installers(catalog.ROOT).items():
         (out / name).write_bytes(data)
-    manifest = "".join(sha((out / name).read_bytes()) + "  " + name + "\n" for name in sorted(catalog.assets()))
-    (out / "sha256sums").write_bytes(manifest.encode())
+    bundles.pack(out, int(os.environ["SOURCE_DATE_EPOCH"]))
 
 
 if __name__ == "__main__":
@@ -100,7 +99,8 @@ if __name__ == "__main__":
     if mode == "program":
         # The caller already verified the build. Only its local program is exercised.
         asset = next(a for a in catalog.matrix() if a.package == "homenet" and a.arch == "x86_64")
-        Path(work).write_bytes(asset.handler.program(Path(out) / asset.filename, asset.package))
+        with bundles.unpacked(Path(out)) as folder:
+            Path(work).write_bytes(asset.handler.program(folder / asset.filename, asset.package))
     elif mode in ("access", "remaining"):
         phase(mode, Path(out), Path(work))
     else:

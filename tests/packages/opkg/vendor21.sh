@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Synthetic QWRT 21.02 profile. Sourced in a subshell of test_installer.sh.
 # The architecture list models a vendor build, not a hardware inventory.
-jd="$work/vendor21"
+jd="$work/vendor21-$previous_rc"
 mkdir -p "$jd/old" "$jd/new" "$jd/recovery"
 cp -R "$work/bin" "$work/root" "$jd/"
 export FIXTURE="$jd" PATH="$jd/bin:$PATH" MODE=vendor
@@ -31,7 +31,7 @@ case "$1" in
       *) exit 1 ;;
     esac
     echo 'Status: install user installed' ;;
-  compare-versions) [ "$2 $3 $4" = '1.0.0~rc9-1 < 1.0.0~rc10-1' ] ;;
+  compare-versions) [ "$2 $3 $4" = "$(cat "$FIXTURE/version") < 1.0.0~rc10-1" ] && [ "$2" != 1.0.0-1 ] ;;
   --noaction) [ "$2" = install ] ;;
   install)
     [ "$#" = 4 ]
@@ -60,8 +60,8 @@ grep -Fxq "  - homenet_1.0.0-rc.10-1_$arch.ipk" log
 # BusyBox tar applies -C to every member. Stage both under the same root.
 mkdir -p ".${rpc%/*}"
 cp -P "$work/data$rpc" ".$rpc"
-for rc in 9 10; do
-  if [ "$rc" = 9 ]; then dest=old; else dest=new; fi
+for rc in "$previous_rc" 10; do
+  if [ "$rc" = "$previous_rc" ]; then dest=old; else dest=new; fi
   for pkg in homenet homenet-web luci-app-homenet; do
     cpu=all
     if [ "$pkg" = homenet ]; then cpu=$arch; fi
@@ -78,14 +78,23 @@ for rc in 9 10; do
   done
   (cd "$dest" && sha256sum *.ipk > sha256sums)
 done
-echo core-rc9 > root/usr/homenet
+echo "core-rc$previous_rc" > root/usr/homenet
+# The previous release is loose. Only the new release has a transport archive.
+(
+  cd new
+  archive="homenet-v1.0.0-rc.10-openwrt-ipk-$arch.tar"
+  echo unselected > "homenet-access_1.0.0-rc.10-1_$arch.ipk"
+  sha256sum *.ipk > sha256sums
+  tar -cf "$archive" *.ipk sha256sums
+  sha256sum "$archive" > sha256sums
+)
 old=$(sha256sum old/sha256sums)
 new=$(sha256sum new/sha256sums)
 set -- --version v1.0.0-rc.10 --offline "$jd/new" "${new%% *}"
 echo '1.0.0-1' > version
 if run_jd "$@"; then exit 1; fi
 grep -Fq 'version comparison failed (1.0.0-1 -> 1.0.0~rc10-1' log
-echo '1.0.0~rc9-1' > version
+echo "1.0.0~rc$previous_rc-1" > version
 MODE=tight
 if run_jd "$@"; then exit 1; fi
 grep -q 'need 2060 KiB writable, 2059 KiB available' log
@@ -94,7 +103,7 @@ run_jd "$@" --protect "$jd/recovery" --previous "$jd/old" "${old%% *}" --prepare
 dir=$(sed -n 's/^Recovery directory: //p' log)
 pin=$(sed -n 's/^Resume SHA256: //p' log)
 [ "${#pin}" = 64 ] && grep -qx prepared "$dir/phase" || exit 1
-grep -Fxq 'compare-versions 1.0.0~rc9-1 < 1.0.0~rc10-1' calls
+grep -Fxq "compare-versions 1.0.0~rc$previous_rc-1 < 1.0.0~rc10-1" calls
 if grep -q '^install ' calls; then exit 1; fi
 MODE=fail
 if run_jd "$@" --resume "$dir" "$pin"; then exit 1; fi
@@ -105,9 +114,9 @@ grep -q 'installed files or hooks do not match' log
 # Manual recovery on the synthetic root only, using the independently saved pin.
 [ "$(sha256sum "$dir/sha256sums" | cut -d ' ' -f1)" = "$pin" ]
 (cd "$dir" && sha256sum -c sha256sums >/dev/null)
-tar -xzOf "$dir/homenet_1.0.0-rc.9-1_$arch.ipk" ./data.tar.gz |
+tar -xzOf "$dir/homenet_1.0.0-rc.$previous_rc-1_$arch.ipk" ./data.tar.gz |
   tar -xzO ./usr/homenet > root/usr/homenet
-grep -qx core-rc9 root/usr/homenet
+grep -qx "core-rc$previous_rc" root/usr/homenet
 MODE=vendor
 run_jd --check-rollback "$dir" "$pin"
 run_jd "$@" --resume "$dir" "$pin"
@@ -117,4 +126,4 @@ grep -qx customized root/etc/config/homenet_web
 [ "$(grep -c '^install ' calls)" = 2 ]
 if grep -q -- '--force-' calls || [ -s events ]; then exit 1; fi
 trap - EXIT
-echo '21.02 vendor BusyBox: architecture, version, space, recovery and offline resume passed'
+echo "21.02 vendor BusyBox: loose rc.$previous_rc recovery and offline bundle resume passed"

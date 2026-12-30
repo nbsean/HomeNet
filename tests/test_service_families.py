@@ -46,7 +46,7 @@ def snapshot(*extra):
 def copy_preflight(root):
     for script in ("release/release-version.py", "release/release_docs.py", "release/release_notes.py",
                    "ci/size_limits.py", "release/audit-release.py", "release/release-metrics.py",
-                   "release/prepare.py", "release/frontend.py"):
+                   "release/prepare.py", "release/frontend.py", "packages/bundles.py"):
         (root / "scripts" / script).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "scripts" / script, root / "scripts" / script)
 

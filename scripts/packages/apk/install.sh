@@ -41,6 +41,7 @@ pkg_arch() {
   esac
 }
 set_package_names() {
+  bundle_format=apk
   VER=$(printf '%s' "$ASSET_VERSION" | sed 's/-rc[.]/_rc/')
   native_version=$VER-r1
   PKG_CORE="homenet-$native_version-$ARCH.apk"
@@ -78,12 +79,25 @@ prior_name() {
   prior="$name-$old-$arch.apk"
 }
 target_inventory() (
+  if bundled "$TMPDIR/sha256sums"; then
+    stage_inventory "$ASSET_VERSION" "$TMPDIR/sha256sums" "$OFFLINE" "$TMPDIR"
+    exit $?
+  fi
   stage_asset payloads.tsv || exit 1
   select_checksum payloads.tsv "$TMPDIR/sha256sums" >"$TMPDIR/rows.sum" || exit 1
   cd "$TMPDIR" && sha256sum -c rows.sum >/dev/null
 )
 prior_inventory() (
   # Keep the recovery inventory pinned along with the original packages.
+  if bundled "$sums"; then
+    if [ ! -e "$recovery/payloads.tsv" ]; then
+      stage_inventory "$old_tag" "$sums" "$PREVIOUS" "$recovery" || exit 1
+      (cd "$recovery" && sha256sum payloads.tsv >>sha256sums) || exit 1
+      echo "$old_tag" > "$TMPDIR/inventory.version"
+    fi
+    [ "$(cat "$TMPDIR/inventory.version")" = "$old_tag" ]
+    exit $?
+  fi
   item=$(select_checksum payloads.tsv "$sums") || exit 1
   if [ ! -e "$recovery/payloads.tsv" ]; then
     if [ -n "$PREVIOUS" ]; then copy_local "$PREVIOUS/payloads.tsv" "$recovery/payloads.tsv" || exit 1

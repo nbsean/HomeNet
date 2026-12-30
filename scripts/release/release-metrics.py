@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSION = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", re.ASCII)
 TASKS = ("sync", "list", "audit_v4")
 sys.path.insert(0, str(ROOT))
-from scripts.packages import catalog
+from scripts.packages import bundles, catalog
 from scripts.ci.size_limits import package_limits, limits
 
 
@@ -44,13 +44,21 @@ def read_build(folder, exe, version=catalog.VERSION):
         digest, name = line.split("  ")
         check(name not in hashes, "duplicate manifest entry")
         hashes[name] = digest
+    if any(name.endswith(".tar") for name in hashes):
+        with bundles.unpacked(folder, version) as flat:
+            return measure(flat, exe, version)
+    return measure(folder, exe, version, hashes)
+
+
+def measure(folder, exe, version, hashes=None):
     sizes = {}
     for asset in catalog.matrix(version):
         pkg, arch, name = asset.package, asset.arch, asset.filename
         path = folder / name
         check(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= 16 << 20, "invalid package")
         raw = path.read_bytes()
-        check(hashlib.sha256(raw).hexdigest() == hashes.get(name), "package checksum mismatch")
+        if hashes is not None:
+            check(hashlib.sha256(raw).hexdigest() == hashes.get(name), "package checksum mismatch")
         sizes[f"{pkg} {arch} {catalog.backend(asset.backend).FORMAT}"] = len(raw)
         if arch not in ("x86_64", "aarch64_generic") and pkg != "homenet-web":
             continue

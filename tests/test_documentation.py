@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from scripts.release import release_docs as docs
-from scripts.packages.catalog import assets, matrix, BACKENDS
+from scripts.packages.catalog import assets, bundle, BACKENDS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,7 +60,8 @@ class DocumentationTest(unittest.TestCase):
         self.assertIn(f"`{digest}`", read("scripts/README.md"))
         names = assets()
         notes = release_notes.render(ROOT, "example/project", "".join("0"*64+"  "+n+"\n" for n in names))
-        for name in ("homenet.pub", "release-proof.json", "install-openwrt.sh", "bootstrap-openclash.sh"):
+        self.assertIn("release-proof.json", notes)
+        for name in ("homenet.pub", "install-openwrt.sh", "bootstrap-openclash.sh"):
             self.assertIn(name, names)
             self.assertIn(name, notes)
 
@@ -70,9 +71,8 @@ class DocumentationTest(unittest.TestCase):
             with self.subTest(path=path):
                 # Include escaped grep expressions, which the release updater cannot rewrite.
                 text = read(path).replace(r"\.", ".")
-                for item in matrix(version):
-                    if item.package != "homenet-access" and item.arch in {"x86_64","all","noarch"}:
-                        self.assertIn(item.filename, text)
+                for backend in BACKENDS:
+                    self.assertIn(bundle(backend, "x86_64", version), text)
                 self.assertIn("--version v" + version, text)
 
     def test_contract_version(self):
@@ -109,9 +109,8 @@ class ReleaseDocumentationTest(unittest.TestCase):
         for path in docs.INSTALL:
             page = after[path].decode()
             self.assertIn("--version v" + next_version, page)
-            for item in matrix(next_version):
-                if item.package != "homenet-access" and item.arch in {"x86_64","all","noarch"}:
-                    self.assertIn(item.filename, page)
+            for backend in BACKENDS:
+                self.assertIn(bundle(backend, "x86_64", next_version), page)
         for name, data in after.items():
             (self.root / name).write_bytes(data)
         self.assertEqual(after, self.render(next_version))

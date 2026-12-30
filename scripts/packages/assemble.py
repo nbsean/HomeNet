@@ -38,7 +38,7 @@ def selector(name):
 
 
 def shell_outputs():
-    install = "".join(read(TEMPLATES / (n + ".sh")) for n in ("common", "guard", "recovery"))
+    install = "".join(read(TEMPLATES / (n + ".sh")) for n in ("common", "bundles", "guard", "recovery"))
     boot = read(TEMPLATES / "bootstrap.sh")
     for name in ("options", "validate"):
         boot = boot.replace("#@" + name.upper() + "@", fragments(name + (".inc" if name == "options" else ".sh")).rstrip())

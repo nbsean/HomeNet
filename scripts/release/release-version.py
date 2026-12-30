@@ -331,7 +331,8 @@ def arm64_limits(text, tag, previous=None):
     if tag == history[0][0] and previous is None:
         size = int(history[0][1].replace(",", ""))
     else:
-        from scripts.packages.catalog import matrix
+        from scripts.packages import bundles
+        from scripts.packages.catalog import archives, bundle, matrix
         candidates = [a for a in matrix(tag[1:]) if a.package == "homenet" and a.arch == "aarch64_generic"]
         def read(file):
             if previous is None:
@@ -341,12 +342,20 @@ def arm64_limits(text, tag, previous=None):
                 raise SystemExit("Invalid previous build input: " + file)
             return path.read_bytes()
         manifest = read("sha256sums").decode().splitlines()
-        selected = next((a for a in candidates if any(row.endswith("  " + a.filename) for row in manifest)), None)
+        containers = dict(archives(tag[1:]))
+        bundled = any("-openwrt-" in row and row.endswith(".tar") for row in manifest)
+        def transport(a):
+            return bundle(a.backend, a.arch, a.version) if bundled else a.filename
+        selected = next((a for a in candidates if any(row.endswith("  " + transport(a)) for row in manifest)), None)
         if selected is None:
             raise SystemExit("ARM64 baseline package checksum missing")
-        raw = read(selected.filename)
-        if [line for line in manifest if line.endswith("  " + selected.filename)] != [digest(raw) + "  " + selected.filename]:
+        name = transport(selected)
+        raw = read(name)
+        if [line for line in manifest if line.endswith("  " + name)] != [digest(raw) + "  " + name]:
             raise SystemExit("ARM64 baseline package checksum mismatch")
+        if bundled:
+            members, _ = bundles.decode(name, raw, containers[name])
+            raw = members[selected.filename]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / selected.filename
             path.write_bytes(raw)
@@ -364,7 +373,7 @@ def verify_release_python(root):
         raise SystemExit("Release preparation requires Python 3.9 or newer")
     for relative in ("release/release-version.py", "release/release_docs.py", "release/release_notes.py",
                      "ci/size_limits.py", "release/audit-release.py", "release/release-metrics.py",
-                     "release/prepare.py", "release/frontend.py"):
+                     "release/prepare.py", "release/frontend.py", "packages/bundles.py"):
         src = root / "scripts" / relative
         script = src.name
         try:

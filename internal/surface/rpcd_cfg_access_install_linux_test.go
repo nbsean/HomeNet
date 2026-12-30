@@ -4,6 +4,7 @@
 package surface
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -98,11 +99,11 @@ func (f *accessFake) Run(_ context.Context, name string, args []string, stdin []
 				return nil, nil, 52, nil
 			}
 		}
-		if args[0] != "-q" || args[len(args)-1] != "https://github.com/nbsean/HomeNet/releases/download/v"+releaseVersion(f.t)+"/homenet-access-"+candidate(f.t)+"-r1-x86_64.apk" ||
-			!strings.Contains(cmd, "--proto =https --proto-redir =https") || !strings.Contains(cmd, "--max-filesize 4") {
+		if args[0] != "-q" || args[len(args)-1] != "https://github.com/nbsean/HomeNet/releases/download/v"+releaseVersion(f.t)+"/homenet-v"+releaseVersion(f.t)+"-openwrt-apk-x86_64.tar" ||
+			!strings.Contains(cmd, "--proto =https --proto-redir =https") || !strings.Contains(cmd, "--max-filesize 4194308") {
 			f.t.Fatal("curl arguments")
 		}
-		f.path = args[len(args)-2]
+		f.path = strings.TrimSuffix(args[len(args)-2], ".tar")
 		data := "good"
 		if f.fault == "download" {
 			return nil, []byte("sensitive stderr"), 1, nil
@@ -110,7 +111,20 @@ func (f *accessFake) Run(_ context.Context, name string, args []string, stdin []
 		if f.fault == "checksum" {
 			data = "evil"
 		}
-		if err := os.WriteFile(f.path, []byte(data), 0600); err != nil {
+		var buf bytes.Buffer
+		w := tar.NewWriter(&buf)
+		for _, member := range []string{"core", "homenet-access-" + candidate(f.t) + "-r1-x86_64.apk", "web", "luci", "sha256sums"} {
+			if err := w.WriteHeader(&tar.Header{Name: member, Size: int64(len(data)), Mode: 0644, Format: tar.FormatUSTAR}); err != nil {
+				f.t.Fatal(err)
+			}
+			if _, err := w.Write([]byte(data)); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			f.t.Fatal(err)
+		}
+		if err := os.WriteFile(f.path+".tar", buf.Bytes(), 0600); err != nil {
 			f.t.Fatal(err)
 		}
 	case name == "apk" && strings.HasSuffix(cmd, " verify "+f.path):
@@ -247,7 +261,7 @@ func TestAccessInstall(t *testing.T) {
 			if f.writes != n {
 				t.Fatalf("writes %d", f.writes)
 			}
-			if f.path != "" && exists(f.path) {
+			if f.path != "" && (exists(f.path) || exists(f.path+".tar")) {
 				t.Fatal("leftover download")
 			}
 		})

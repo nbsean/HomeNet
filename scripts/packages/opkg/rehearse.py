@@ -71,6 +71,10 @@ def main():
     for args in (("packages/assemble.py", "--write"), ("release/release-version.py", "--write-docs"),
                  ("packages/assemble.py", "--check"), ("release/release-version.py",)):
         subprocess.run([sys.executable, "-B", "scripts/" + args[0], *args[1:]], cwd=dest, check=True)
+    assets = subprocess.check_output([sys.executable, "-B", "scripts/packages/catalog.py", "assets"],
+                                     cwd=dest, text=True).splitlines()
+    if len(set(assets)) != 8 or len(assets) != 8 or sum("-openwrt-apk-" in n for n in assets) != 3:
+        raise SystemExit("Expected eight checksummed attachments in the reduced release")
     found = []
     for p in dest.rglob("*"):
         name = p.relative_to(dest).as_posix()

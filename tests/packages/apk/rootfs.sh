@@ -10,9 +10,18 @@ ARCH=$(detect_arch)
 ASSET_VERSION=$(cat /src/VERSION)
 TMPDIR=/tmp
 set_package_names
-cp /packages/payloads.tsv .
-for f in "$PKG_CORE" "$PKG_WEB" "$PKG_LUCI"; do
-  cp "/packages/$f" .
+(cd /packages && sha256sum -c sha256sums)
+# Exercise the distributed bundle reader with the real BusyBox tar and APKs.
+sed -n '/^copy_local() {/,/^CONFIG_FILES=/p' /packages/install-openwrt.sh > /tmp/helpers.sh
+. /tmp/helpers.sh
+OFFLINE=/packages
+cp /packages/sha256sums .
+stage_bundle "$ASSET_VERSION" "$TMPDIR/sha256sums" "$OFFLINE" "$TMPDIR" "$TMPDIR/selected.sha256" \
+  "$PKG_CORE" "$PKG_WEB" "$PKG_LUCI" "$PKG_ACCESS"
+target_inventory
+sha256sum -c selected.sha256
+for f in /tmp/*.tar /tmp/bundle.*; do [ ! -e "$f" ] || exit 1; done
+for f in "$PKG_CORE" "$PKG_WEB" "$PKG_LUCI" "$PKG_ACCESS"; do
   if apk --no-network --repositories-file /dev/null --keys-dir /tmp/empty verify "./$f" >/dev/null 2>&1; then
     echo 'Unknown signer accepted' >&2; exit 1
   fi

@@ -502,7 +502,10 @@ fi
 if [ "$DRY_RUN" -eq 1 ]; then
   if [ -n "$OFFLINE" ]; then echo '[dry-run] Would verify local assets:'
   else echo "[dry-run] Would download from ${BASE_URL}:"; fi
-  printf '  - %s\n' sha256sums "$@"
+  echo "  - sha256sums"
+  echo "  - homenet-$TAG-openwrt-$bundle_format-$ARCH.tar (or legacy packages)"
+  if [ "$PM" = apk ]; then echo "  - homenet-$TAG-audit.tar (or legacy payloads.tsv)"; fi
+  printf '  - %s\n' "$@"
   if [ "$PREPARE_ONLY" = 1 ]; then echo '[dry-run] Would preflight and back up only.'; exit 0; fi
   printf '[dry-run] Would verify SHA-256 and run:\n  %s' "$install_label"
   printf ' ./%s' "$@"

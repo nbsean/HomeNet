@@ -79,6 +79,8 @@ def render(root, repo, manifest):
 
 ### 校验、许可与源码
 
+独立服务端使用 `homenet-serve-v{version}-linux.tar.gz`，含 amd64 和 arm64 程序及校验清单。审计归档 `homenet-v{version}-audit.tar` 收录逐包清单、签名证明和许可文件。
+
 两轮离线构建先比对未签名包。接入包签名后，将其最终摘要写入主程序，再完成其余 APK 的比对和签名。下载全部附件后可运行 `sha256sum -c sha256sums`。请独立核对清单摘要和[发布公钥]({base}packaging/apk/keys/homenet.pub)，保留 `release-proof.json` 供复核。
 
 本项目采用 GPL-3.0-or-later。详见 [LICENSE]({base}LICENSE) 和 [THIRD_PARTY_NOTICES.md]({base}THIRD_PARTY_NOTICES.md)。对应源码见标签 `v{version}` 及本页的源码压缩包，附[构建脚本]({base}scripts/release/release-build.sh)。"""

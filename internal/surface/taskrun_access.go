@@ -2,6 +2,7 @@
 package surface
 
 import (
+	"archive/tar"
 	"context"
 	"github.com/nbsean/HomeNet/internal/pkgmgr"
 	"io"
@@ -40,15 +41,59 @@ func (h *accessWorker) stage(name string) {
 	}
 }
 
+// Never use an archive path as a filesystem path. The core pins the exact
+// companion bytes independently of the release manifest and the transport.
+func stageCompanion(pkg accessPackage, path string) string {
+	src, err := os.Open(path + ".tar")
+	if err != nil {
+		return "download"
+	}
+	defer src.Close()
+	reader := tar.NewReader(io.LimitReader(src, int64(pkg.size+bundleAllowance)))
+	found := false
+	for i := 0; i < 5; i++ {
+		entry, err := reader.Next()
+		if err != nil || entry.Format != tar.FormatUSTAR || entry.Typeflag != tar.TypeReg ||
+			strings.ContainsAny(entry.Name, "/\\") || strings.Contains(entry.Name, "..") {
+			return "checksum"
+		}
+		if entry.Name != pkg.file {
+			continue
+		}
+		if found || entry.Size != int64(pkg.size) {
+			return "checksum"
+		}
+		dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return "space"
+		}
+		n, err := io.Copy(dst, reader)
+		if dst.Close() != nil || err != nil || n != entry.Size {
+			return "checksum"
+		}
+		found = true
+	}
+	if _, err := reader.Next(); !found || err != io.EOF {
+		return "checksum"
+	}
+	return ""
+}
+
 // Only transport failures qualify for one retry. Never retry an HTTP,
 // certificate, file size, local I/O or digest error using another route.
 func (h *accessWorker) download(pkg accessPackage, path string) string {
-	url := "https://github.com/nbsean/HomeNet/releases/download/v" + pkg.release + "/" + pkg.file
+	format := pkg.file[strings.LastIndexByte(pkg.file, '.')+1:]
+	url := "https://github.com/nbsean/HomeNet/releases/download/v" + pkg.release + "/homenet-v" + pkg.release + "-openwrt-" + format + "-" + pkg.arch + ".tar"
+	archive := path + ".tar"
+	defer os.Remove(archive)
+	if err := os.Remove(archive); err != nil && !os.IsNotExist(err) {
+		return "space"
+	}
 	fetch := func(route []string, auth []byte) int {
 		ctx, stop := context.WithTimeout(h.ctx, 25*time.Second)
 		defer stop()
-		args := append([]string{"-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5", "--connect-timeout", "5", "--max-time", "20", "--max-filesize", strconv.Itoa(pkg.size)}, route...)
-		_, _, rc, err := h.run.Run(ctx, "curl", append(args, "-o", path, url), auth)
+		args := append([]string{"-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5", "--connect-timeout", "5", "--max-time", "20", "--max-filesize", strconv.Itoa(pkg.size + bundleAllowance)}, route...)
+		_, _, rc, err := h.run.Run(ctx, "curl", append(args, "-o", archive, url), auth)
 		if err != nil || ctx.Err() != nil {
 			return -1
 		}
@@ -57,7 +102,7 @@ func (h *accessWorker) download(pkg accessPackage, path string) string {
 	h.stage("direct")
 	switch fetch([]string{"--noproxy", "*"}, nil) {
 	case 0:
-		return ""
+		return stageCompanion(pkg, path)
 	case 5, 6, 7, 16, 18, 28, 35, 52, 55, 56, 92:
 	default:
 		return "download"
@@ -65,7 +110,7 @@ func (h *accessWorker) download(pkg accessPackage, path string) string {
 	if h.ctx.Err() != nil {
 		return "interrupted"
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(archive); err != nil && !os.IsNotExist(err) {
 		return "space"
 	}
 	if reason := h.resources(pkg); reason != "" {
@@ -87,7 +132,7 @@ func (h *accessWorker) download(pkg accessPackage, path string) string {
 	if fetch([]string{"-K", "-", "--noproxy", "", "--proxy", "http://" + host + ":" + strconv.Itoa(ep.MixedPort)}, auth) != 0 {
 		return "download"
 	}
-	return ""
+	return stageCompanion(pkg, path)
 }
 
 // The task slot protects the private staging file. The configuration
