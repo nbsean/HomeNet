@@ -15,7 +15,15 @@ build_and_check() {
   x="$out/x"; mkdir -p "$x/outer" "$x/root" "$x/ctrl"
   tar -xzf "$ipk" -C "$x/outer"
   tar -xzf "$x/outer/control.tar.gz" -C "$x/ctrl"
-  tar -xzf "$x/outer/data.tar.gz" -C "$x/root"
+  tar -xzpf "$x/outer/data.tar.gz" -C "$x/root"
+  (cd "$x/root" && find . -mindepth 1 -type d -printf '%m %P\n') > "$x/dirs"
+  while read -r mode dir; do
+    case "$dir" in
+      etc/homenet|etc/homenet/keys.d) expected=700 ;;
+      *) expected=755 ;;
+    esac
+    [ "$mode" = "$expected" ] || { echo "FAIL: $pkgarch /$dir mode $mode, want $expected"; exit 1; }
+  done < "$x/dirs"
   # Keep the SDK and the standalone package lifecycle identical, including
   # Make's doubled dollars in the upgrade argument and the cron marker.
   for hook in postinst prerm; do

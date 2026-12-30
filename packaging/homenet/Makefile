@@ -69,6 +69,7 @@ endef
 
 define Package/homenet/install
 	$(INSTALL_DIR) $(1)/etc/homenet/keys.d
+	chmod 0700 $(1)/etc/homenet $(1)/etc/homenet/keys.d
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/share/packaging/apk/keys/homenet.pub $(1)/etc/homenet/keys.d/homenet.pub
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/share/packaging/homenet/recover.init $(1)/etc/init.d/homenet-recover
@@ -96,7 +97,13 @@ define Package/homenet/postinst
 /etc/init.d/homenet-recover enable || exit 1
 /etc/init.d/homenet-recover start || exit 1
 /etc/init.d/homenet-media enable || exit 1
-/etc/init.d/homenet-media restart || exit 1
+# opkg prerm already stopped the service. Only restart a registered instance.
+media_action=restart
+/etc/init.d/homenet-media status >/dev/null || {
+	[ "$$?" = 3 ] || exit 1
+	media_action=start
+}
+/etc/init.d/homenet-media "$$media_action" || exit 1
 [ -e /etc/homenet/data-refresh-off ] || /usr/bin/homenet cron install >/dev/null 2>&1
 exit 0
 endef

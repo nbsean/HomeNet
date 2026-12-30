@@ -81,6 +81,11 @@ def payload(spec, binary):
     return result
 
 
+def directory_mode(name):
+    # Both package managers can replace existing directory permissions on upgrade.
+    return 0o700 if name in ("etc/homenet", "etc/homenet/keys.d") else 0o755
+
+
 def stage(folder, files, epoch):
     folder.mkdir()
     for name, (kind, mode, data) in sorted(files.items()):
@@ -93,7 +98,7 @@ def stage(folder, files, epoch):
             path.chmod(mode)
     for path in [folder, *folder.rglob("*")]:
         if not path.is_symlink() and path.is_dir():
-            path.chmod(0o755)
+            path.chmod(directory_mode(path.relative_to(folder).as_posix()))
         os.utime(path, (epoch, epoch), follow_symlinks=False)
 
 

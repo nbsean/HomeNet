@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import tarfile
 
-from packaging.common.files import hooks, stage
+from packaging.common.files import directory_mode, hooks, stage
 from scripts.packages.catalog import minimum
 
 OUTER = ("debian-binary", "control.tar.gz", "data.tar.gz")
@@ -71,7 +71,9 @@ def unpack(raw, links=False):
                 raise ValueError("Invalid archive path, owner or size")
             seen.add(path)
             times[path] = entry.mtime
-            if entry.isdir() and entry.mode == 0o755 and links:
+            if entry.isdir() and links:
+                if entry.mode != directory_mode(path):
+                    raise ValueError("Unexpected directory mode: " + path)
                 continue
             if entry.isfile() and not entry.mode & 0o7000:
                 result[path] = ("file", entry.mode, archive.extractfile(entry).read())

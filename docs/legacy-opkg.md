@@ -22,6 +22,15 @@ IPK 支持 `x86_64`、`aarch64_cortex-a53`、`aarch64_generic` 和部分旧固�
 - 已确认的冲突包应先按[冲突处理](./legacy-migration.md)停服、备份，并从依赖方开始逐个卸载。仅对确认归属的包使用 `opkg remove <包名>`，不要强制卸载、删除共享网络依赖或清空配置。
 - 安装器会复核包内容、安装脚本、链接及版本。即使 opkg 提示版本最新，仍须确认实际文件和服务状态。遇到断电、卡锁或空间不足，先留存恢复集，按[受保护升级](./getting-started.md#受保护升级)步骤处理。
 
+## 判读升级提示
+
+旧版主包的 `prerm` 停止 `homenet-media` 后，`postinst` 再执行 `restart`，会再次请求 procd 删除服务。QWRT 21.02 在服务已注销时会打印 `Command failed: Not found`。新钩子在服务处于 inactive 状态时直接启动。其他步骤出现同样的提示时，仍需核对具体命令。
+
+`Collected errors:` 是 opkg 的汇总标题。请保留紧随其后的 `* 函数名` 明细和安装器退出码。
+
+- 若 `resolve_conffiles` 明确提示新配置写入 `/etc/config/homenet_web-opkg`，opkg 保留了现有 Web 配置。即使退出码为 0，也应在本机比较两个文件，按需合并并确认控制台状态。
+- 若 `pkg_run_script` 或 `opkg_configure` 报告钩子失败，或安装器非零退出，请保留恢复集并排查失败步骤。不要过滤错误输出或强制覆盖。
+
 ## 单包开发构建
 
 需要仓库完整源码、Python 3.9+、GNU tar、gzip、POSIX sh 和 Go 工具链。归档按固定顺序、属主和时间戳生成，使用 `gzip -n -9`。现有四个 `build-ipk.sh` 入口均转发到 `packaging/opkg/build.sh`。

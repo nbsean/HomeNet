@@ -75,10 +75,16 @@ async function main() {
   const n = snapshot(now,nowHash), previous = snapshot(old,oldHash);
   assert.throws(()=>snapshot(now,oldHash),/wrong combination/);
   assert.throws(()=>snapshot(old,nowHash),/wrong combination/);
-  for(const file of ['acl-groups.json','rpc-methods.json']) {
-    const key = 'contracts/'+file;
-    assert.equal(n.lock.files[key],previous.lock.files[key],file);
+  function acl({root,lock}) {
+    const key = 'contracts/acl-groups.json';
+    assert.ok(lock.files[key],key);
+    const groups = JSON.parse(fs.readFileSync(path.join(root,key),'utf8'));
+    delete groups.$comment;
+    return groups;
   }
+  assert.deepEqual(acl(n),acl(previous),'acl-groups.json');
+  const rpc = 'contracts/rpc-methods.json';
+  assert.equal(n.lock.files[rpc],previous.lock.files[rpc],'rpc-methods.json');
   const baseline = contracts(previous.root+'/contracts');
   const samples = contracts(n.root+'/contracts').set['rpc-samples.json'];
   let shared = 0;

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-from packaging.common.files import hooks, ROOT
+from packaging.common.files import directory_mode, hooks, ROOT
 from scripts.packages.catalog import minimum
 
 
@@ -150,8 +150,8 @@ def inspect(asset, path):
         for group in data["paths"]:
             name = group.get("name", "")
             if (name in dirs or name.startswith("/") or ".." in name or
-                    group["acl"] != dict(mode=0o755, user="root", group="root")):
-                raise ValueError("Unexpected directory or owner")
+                    group["acl"] != dict(mode=directory_mode(name), user="root", group="root")):
+                raise ValueError("Unexpected directory or owner: " + name)
             dirs.add(name)
             for entry in group.get("files", []):
                 fn = entry["name"]

@@ -11,7 +11,7 @@ from unittest.mock import patch
 from scripts.packages import catalog
 from scripts.packages.apk import release
 from scripts.packages.build import inspect
-from packaging.common.files import build
+from packaging.common.files import build, stage
 
 
 class NativeRelease(unittest.TestCase):
@@ -55,6 +55,22 @@ class NativeRelease(unittest.TestCase):
             self.assertEqual(len(proof.read_text().splitlines()), 2)
             self.assertEqual(len(set(proof.read_text().splitlines())), 1)
             files, scripts, size, _, _ = inspect(a, path)
+            modes = {d.get("name", ""): d["acl"]["mode"] for d in release.dump(path)["paths"]}
+            private = {"etc/homenet", "etc/homenet/keys.d"}
+            self.assertEqual({d for d in modes if modes[d] != 0o755}, private)
+            for name in private:
+                self.assertEqual(modes[name], 0o700)
+            # Sign the malformed payload too, so signature verification is not the reason for rejection.
+            for name, wrong in (("etc/homenet", 0o755), ("etc/homenet/keys.d", 0o750), ("etc", 0o700)):
+                with self.subTest(name=name):
+                    job = base / name.replace("/", "-")
+                    job.mkdir()
+                    stage(job / "data", files, 1700000000)
+                    (job / "data" / name).chmod(wrong)
+                    bad = job / a.filename
+                    release.build(a, job, bad)
+                    with self.assertRaisesRegex(ValueError, "Unexpected directory or owner"):
+                        inspect(a, bad)
             self.assertEqual(scripts, release.lifecycle(a.package))
             self.assertGreater(size, len(binary.read_bytes()))
             self.assertEqual(files["usr/libexec/rpcd/homenet"], ("link", 0o777, b"/usr/bin/homenet"))
