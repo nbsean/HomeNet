@@ -48,6 +48,14 @@ class TestRPCCodegen(unittest.TestCase):
         self.assertEqual(self.run_cli("--write").stdout, "")
         self.assertEqual(before, {name: (self.root / name).stat().st_mtime_ns for name in self.outputs})
 
+    def test_isolated_targets(self):
+        for target, output in zip(("core", "serve", "luci-app-homenet", "homenet-web"), self.outputs):
+            folder = self.root / target
+            subprocess.run([sys.executable, "-B", self.root / SCRIPT, "--write", "--contracts", self.contracts,
+                            "--output-root", folder, "--target", target], check=True)
+            self.assertEqual([p for p in folder.rglob("*") if p.is_file()], [folder / output])
+            self.assertEqual((folder / output).read_bytes(), (ROOT / output).read_bytes())
+
     def test_check_reports_all_drift_without_repairing(self):
         self.run_cli("--write")
         for name in self.outputs:

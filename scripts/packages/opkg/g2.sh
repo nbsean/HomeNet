@@ -21,5 +21,5 @@ build_ipk() {
 build_ipk aarch64_cortex-a53 "$ROOT/homenet-arm64"
 build_ipk x86_64 "$ROOT/homenet-amd64"
 mkdir -p "$TMP/luci-dist"
-sh luci-app-homenet/build-ipk.sh "$TMP/luci-dist"
+HN_IPK_DRIVER="$PWD/packaging/opkg/build.sh" sh luci-app-homenet/build-ipk.sh "$TMP/luci-dist"
 ls -l "$TMP/luci-dist" "$WORK"/*.ipk

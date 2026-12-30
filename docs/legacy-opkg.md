@@ -29,6 +29,7 @@ IPK 支持 `x86_64`、`aarch64_cortex-a53`、`aarch64_generic` 和部分旧固�
 ```sh
 sh scripts/release/build-core.sh arm64 ./homenet-arm64
 sh packaging/homenet/build-ipk.sh aarch64_cortex-a53 ./homenet-arm64 ./ipk
+export HN_IPK_DRIVER="$PWD/packaging/opkg/build.sh"
 sh luci-app-homenet/build-ipk.sh ./ipk
 sh homenet-web/build-ipk.sh ./ipk
 sh packaging/homenet-access/build-ipk.sh aarch64_cortex-a53 ./ipk

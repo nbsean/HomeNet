@@ -3,7 +3,8 @@
 // no npm dependency; the backend repository runs a Go twin, see
 // contracts/README.md).
 // Keywords: type / const / enum / required / properties /
-// additionalProperties / items / $ref (local or sibling file), plus the
+// additionalProperties / items / anyOf / minimum / maxLength / maxItems /
+// $ref (local or sibling file), plus the
 // annotations listed in KEYS. Any other keyword is an error, so a schema can
 // never claim more than this validator checks.
 'use strict';
@@ -12,7 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const KEYS = new Set(['$schema', '$id', '$comment', '$defs', 'title', 'description', 'x-contract-version',
-  'type', 'const', 'enum', 'required', 'properties', 'additionalProperties', 'items', '$ref']);
+  'type', 'const', 'enum', 'required', 'properties', 'additionalProperties', 'items', '$ref', 'anyOf', 'maxItems', 'minimum', 'maxLength']);
 
 function jsonType(v) {
   if (v === null) return 'null';
@@ -50,6 +51,10 @@ function validate(set, file, sch, v, at) {
     const m = validate(set, f, target, v, at);
     if (m) return m;
   }
+  if (sch.anyOf && !sch.anyOf.some(x => !validate(set, file, x, v, at))) return at + ': no matching variant';
+  if (typeof v === 'number' && v < sch.minimum) return at + ': below minimum';
+  if (typeof v === 'string' && [...v].length > sch.maxLength) return at + ': too long';
+  if (Array.isArray(v) && v.length > sch.maxItems) return at + ': too many items';
   if (sch.type !== undefined) {
     const want = [].concat(sch.type), got = jsonType(v);
     if (!want.some((t) => t === got || (t === 'number' && got === 'integer'))) return at + ': type ' + got + ', want ' + want.join('|');

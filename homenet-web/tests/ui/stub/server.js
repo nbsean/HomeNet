@@ -650,7 +650,7 @@ function rpcCall(sid, obj, method, params) {
   if (obj !== 'homenet') return { result: [4] };
   if (expireAgain && method === expireAgain) { expireAgain = ''; sessions.delete(sid); return DENIED; }
   const r = homenet(method, params || {});
-  if (r) withEnvelope(r);
+  if (r) { r.method = method; withEnvelope(r); }
   return r ? { result: [0, r] } : { result: [3] };
 }
 

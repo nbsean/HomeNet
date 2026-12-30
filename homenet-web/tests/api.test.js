@@ -44,7 +44,7 @@ const OK = (data) => ({ result: [0, data] });
 const H = (data) => {
   const e = { v: 1, ok: data.ok !== false, code: data.ok === false ? data.code : 'ok' };
   if (data.ok === false && data.detail_code) e.detail_code = data.detail_code;
-  return OK(Object.assign({}, data, { envelope: e }));
+  return OK(Object.assign({ok:true}, data, { envelope: e }));
 };
 const DENIED = { error: { code: -32002, message: 'Access denied' } };
 

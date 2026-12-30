@@ -5,6 +5,9 @@ This directory defines the data shared by the clients (`luci-app-homenet`, `home
 
 | File | What it pins |
 |---|---|
+| `rpc-success.schema.json` | Select `#/$defs/<method>` for each of the 40 successful replies. Five named models and thirteen task receipts are reused alongside 22 method-specific bodies. |
+| `rpc-samples.json` | Synthetic successes and missing-key mutations per method, shared application failure and ubus denial, and VPS terminal variants. No live credentials or captures. |
+| `compatibility.json` | Inclusive read and write intervals, intent schema and envelope version. |
 | `status.schema.json` | `status` reply: envelope, runtime / memory / oom / tx blocks (every `state` an ASCII code), `contract` 4, `contract_max` 4, `capabilities` |
 | `intent_get.schema.json` | `intent_get` reply: envelope, `secrets_meta`, the static `capabilities` tables plus the feature keys. The intent document itself is validated by the backend and is only typed here. |
 | `audit_v4.schema.json` | `audit_v4` reply (`mode`: `v4` / `unmanaged` / `invalid`) and the shared finding shape `{code, severity, path}` |
@@ -61,7 +64,7 @@ and `cmd/homenet-serve/acl-groups.json`. The package ACLs contain only grants be
 every top-level key as a group. The embedded copy must be byte-identical to the source. CI checks
 all four files without writing them. Separate regression tests pin the reviewed permission split,
 the list response and the ordered capability bytes. Review compatibility before updating those checks.
-No contract documents are added to the Web payload.
+No contract documents are added to the Web payload. Select `--target core`, `serve`, `homenet-web` or `luci-app-homenet` for a single output. `--contracts DIR` and `--output-root DIR` select the input and destination explicitly. See [standalone builds and local interop](../frontend/README.md) for the pinned export.
 
 ## Layered routing
 
@@ -171,7 +174,7 @@ The schemas are JSON Schema draft 2020-12, written in a small subset that the te
 - `const` and `enum`;
 - `required` and `properties`;
 - `additionalProperties`: `true`, or a schema;
-- `items`;
+- `items`, `maxItems`, `minimum`, `maxLength` and `anyOf` for alternatives;
 - `$ref`, either local (`#/$defs/...`) or to a sibling file (`other.schema.json` or `other.schema.json#/$defs/...`).
 
 Any other keyword in a schema fails the tests, so a schema can never claim more than the tests actually check.
@@ -180,7 +183,8 @@ The reply schemas are **permissive for additive fields**: their objects keep `ad
 
 ## Versioning (contract 4)
 
-- Every file carries `"x-contract-version": 4`, equal to the backend's `contract` and `contract_max` (`internal/surface/rpcd_ro_contract.go`).
+- The active generation is `contract`. The advertised ceiling `contract_max` must cover it and provides no lower bound. Both read and write intervals currently span [4, 4]. A higher ceiling with active generation 4 is valid. The configuration schema remains 5 and the envelope version remains 1.
+- Web verifies `status` and `intent_get` before allowing subsequent operations. A missing or unknown active generation blocks writes. LuCI 1 checks status and capability under session ACL before offering or submitting changes. A missing capability hides its control.
 - Contract 4 removes the one-click cleanup method and requires explicit generation IDs for apply.
 - Contract 4 requires a structured response. Bodies carry no free-text `error` / `detail` / `reason`, state values are ASCII codes, and the envelope is mandatory.
 - An additive change (a new optional key, capability, error code, detail code or method) updates the schema in the same PR that changes the backend output.
@@ -199,7 +203,7 @@ Rules:
 
 - **Envelope:** mandatory. `code` is `"ok"` or the reply's `E_*` code; `detail_code` (failures only) is the ASCII reason or the first field-error code; `path` is the first field-error path.
 - **Features:** a control is shown only when its capability key says so. A missing key means the control is hidden and the page still works.
-- **Forbidden comparisons:** `contract ==` / `contract ===` (and the reversed form) are forbidden in shipped JavaScript; use `>=`. A static guard over `homenet-web/www/*.js` and `luci-app-homenet/htdocs/**/*.js` fails on them.
+- **Forbidden comparisons:** `contract ==` / `contract ===` (and the reversed form) are forbidden in shipped JavaScript; check both inclusive bounds. A static guard over `homenet-web/www/*.js` and `luci-app-homenet/htdocs/**/*.js` fails on them.
 - **Unknown values:**
   - Unknown keys and values are ignored.
   - An unknown finding severity counts as a failure (fail closed).

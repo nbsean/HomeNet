@@ -169,7 +169,7 @@
         data = await res.json();
       } catch (e) { throw new ApiError('E_TRANSPORT', 'network error'); }
       if (res.status === 401) { if (!silent && token === t) token = null; throw new ApiError('E_AUTH', 'token rejected'); }
-      if (!data || typeof data !== 'object') throw new ApiError('E_MALFORMED', 'malformed reply');
+      if (!data || typeof data !== 'object') throw new ApiError('E_MALFORMED');
       return checkReply(data);
     }
 
@@ -258,14 +258,14 @@
   function envelopeOf(r) {
     const e = r && r.envelope;
     if (!e || typeof e !== 'object' || e.v !== 1 || typeof e.ok !== 'boolean' || typeof e.code !== 'string') return null;
-    return e.ok === (r.ok !== false) ? e : null;
+    return e.ok === r.ok && (e.ok ? e.code === 'ok' && (r.code === undefined || r.code === e.code) : e.code === r.code && /^E_[A-Z_]+$/.test(e.code)) ? e : null;
   }
   /* one reply -> data, or an ApiError from code / detail_code / errors */
   function checkReply(data) {
     const env = envelopeOf(data);
-    if (!env) throw new ApiError('E_MALFORMED', 'reply without a contract 3 envelope');
+    if (!env) throw new ApiError('E_MALFORMED');
     if (data.ok !== false) return data;
-    const code = typeof data.code === 'string' && data.code ? data.code : env.code;
+    const code = env.code;
     const errs = Array.isArray(data.errors) ? data.errors.filter(e => e && typeof e.path === 'string') : [];
     throw new ApiError(code, typeof env.detail_code === 'string' ? env.detail_code : code, {
       detail_code: typeof env.detail_code === 'string' ? env.detail_code : undefined,
@@ -561,7 +561,7 @@
       // or remove existing nodes, never invent a reference or rename an ID.
       const ids = new Set(view.self_nodes.map(n => n.id));
       if (ids.size !== view.self_nodes.length || view.self_nodes.some(n => !nodes.has(n.id)))
-        throw new ApiError('E_INVALID_PARAM', 'invalid node selection');
+        throw new ApiError('E_INVALID_PARAM');
       if (ids.size < nodes.size) d.self_nodes = d.self_nodes.filter(n => ids.has(n.id));
     }
     changedPools(view, origView).forEach(p => {
@@ -733,7 +733,7 @@
     return out;
   }
 
-  const TASK_STATE = { queued: 'running', running: 'running', succeeded: 'ok' };
+  const TASK_STATE = { __proto__:null, queued: 'running', running: 'running', succeeded: 'ok' };
   const STATE_ZH = { queued: '排队中', running: '执行中', succeeded: '完成', failed: '失败', recovered: '失败 · 已退回上次配置',
     recovery_failed: '失败 · 自动恢复未成功', timed_out: '超时' };
 
@@ -745,7 +745,7 @@
     const s = {
       task_id: t.task_id, action: t.action, accepted_at: t.accepted_at, wire_state: t.state,
       state: TASK_STATE[t.state] || 'failed',
-      phase: running ? (logs.length ? String(logs[logs.length - 1]).replace(/^\[[^\]]*\]\s*/, '') : STATE_ZH[t.state]) : STATE_ZH[t.state] || t.state,
+      phase: running ? (logs.length ? String(logs[logs.length - 1]).replace(/^\[[^\]]*\]\s*/, '') : STATE_ZH[t.state]) : Object.hasOwn(STATE_ZH,t.state) ? STATE_ZH[t.state] : STATE_ZH.failed,
       list_stage_ms: t.list_stage_ms || [], elapsed_s: elapsed, timeout_s: deadline, log_tail: logs,
       result_code: t.result_code || null, reason: t.reason || null, generation_id: t.generation_id || null,
       wire_result: t.result || null
@@ -911,7 +911,7 @@
         !b.issues.every(i => record(i) && text(i.code) && typeof i.target === 'string' &&
           ['block','review'].includes(i.severity) && ['probe','by'].every(k => i[k] === undefined || text(i[k])) &&
           (i.severity !== 'block' || b.blocked) && (i.code !== 'PERMISSION_EXPANDED' || b.requires_permission)))
-      throw new ApiError('E_MALFORMED', 'invalid business review');
+      throw new ApiError('E_MALFORMED');
     if (r.saved_revision !== base) throw new ApiError('E_CONFLICT', 'review base changed');
   }
 
@@ -932,8 +932,29 @@
     return { items: [{ ref: sub.ref, type: 'url', value: sub.url }], initial };
   }
 
+  function compatible(r) {
+    return Number.isInteger(r.contract) && r.contract >= 4 && r.contract <= 4 &&
+      Number.isInteger(r.contract_max) && r.contract_max >= r.contract;
+  }
+
   function createApiClient(transport, hooks) {
     hooks = hooks || {};
+    // Both independent reads must agree before any other method can run.
+    const verified = new Set();
+    let incompatible = false;
+    async function dispatch(method, ...args) {
+      const handshake = method === 'status' || method === 'intent_get';
+      if (incompatible || (!handshake && hooks.verifyContract && verified.size < 2)) throw new ApiError('E_CONTRACT');
+      const reply = await transport.invoke(method, ...args);
+      if (handshake && hooks.verifyContract) {
+        if (!compatible(reply)) {
+          incompatible = true;
+          throw new ApiError('E_CONTRACT');
+        }
+        verified.add(method);
+      }
+      return reply;
+    }
     let reloginInFlight = null;
     let rawDoc = null, revision = 0, origView = null, secretsCache = [];
     let lastDraftCounts = null;
@@ -953,7 +974,7 @@
         return fn();                   // one read or an explicitly gated probe
       }
     }
-    const invoke = (m, p) => withAuth(() => transport.invoke(m, p || {}),
+    const invoke = (m, p) => withAuth(() => dispatch(m, p || {}),
       !/^(task_start_|intent_set$|secret_(set|batch|delete)$|inbound_rotate$|nezha_import$|web_config_set$)/.test(m));
 
     const account = () => transport[sessionVersion]?.();
@@ -998,7 +1019,7 @@
       try {
         const ig = await invoke('intent_get');
         if (user !== account()) throw new ApiError('E_CONFLICT', 'account changed');
-        if (!validRead(ig)) throw new ApiError('E_SCHEMA_UNSUPPORTED','Unsupported or invalid configuration');
+        if (!validRead(ig)) throw new ApiError('E_SCHEMA_UNSUPPORTED');
         const secrets = Array.isArray(ig.secrets_meta) ? ig.secrets_meta : (await invoke('secret_list')).secrets || [];
         if (user !== account()) throw new ApiError('E_CONFLICT', 'account changed');
         const view = viewIntent(ig.intent || {}, secrets);
@@ -1032,7 +1053,7 @@
       if (outage) {
         const {failures,domain} = outage;
         if (!target || !Array.isArray(failures) || failures.length>16 || !failures.every(text) ||
-            new Set(failures).size!==failures.length) throw new ApiError('E_INVALID_PARAM','invalid outage');
+            new Set(failures).size!==failures.length) throw new ApiError('E_INVALID_PARAM');
         params.business_review.path_failures = failures.slice();
         if (domain) params.business_review.path_domain = domain;
       }
@@ -1048,20 +1069,20 @@
         v.paths.every(p=>text(p?.landing) && (p.front===undefined || text(p.front))) :
         ['unknown','direct','reject'].includes(v.state) && v.count===0 && v.paths===null);
       if(!x || x.target!==target || x.previous!==(previous||target) || typeof x.expanded!=='boolean' ||
-        !valid(x.saved) || !valid(x.draft)) throw new ApiError('E_MALFORMED','invalid path projection');
+        !valid(x.saved) || !valid(x.draft)) throw new ApiError('E_MALFORMED');
       if (outage) {
         const sim=x.simulation, req=params.business_review;
         if (!validSimulation(sim,req,params.intent.business) ||
             !Array.isArray(x.faults) || x.faults.length>64 || !x.faults.every(text) ||
             new Set(x.faults).size!==x.faults.length || !req.path_failures.every(k=>x.faults.includes(k)))
-          throw new ApiError('E_MALFORMED','invalid outage projection');
+          throw new ApiError('E_MALFORMED');
       }
       return {paths:x,defaults:r.defaults_assigned,blocked:r.business_review.blocked,permission:r.business_review.requires_permission};
     }
 
     async function preview(input, initial, offset) {
       requireBase(initial);
-      if (!count(offset) || offset % 16) throw new ApiError('E_INVALID_PARAM', 'invalid review offset');
+      if (!count(offset) || offset % 16) throw new ApiError('E_INVALID_PARAM');
       if (initial && secretsCache.some(s => s.ref === input.ref)) throw new ApiError('E_CONFLICT');
       const params = initial ? initialRequest(input) : editRequest(input);
       const key = reviewKey(params), prior = reviews.get(key);
@@ -1103,7 +1124,7 @@
         if (!record(approval) || approval.mode !== 'confirm' || !fingerprint(approval.fingerprint) ||
             approval.changes !== true || typeof approval.permission !== 'boolean' ||
             Object.keys(approval).some(k => !['mode','fingerprint','changes','permission'].includes(k)))
-          throw new ApiError('E_INVALID_PARAM', 'invalid review confirmation');
+          throw new ApiError('E_INVALID_PARAM');
         const reviewed = reviews.get(reviewKey(params));
         if (!reviewed || reviewed.initial !== !!params.initial || reviewed.fingerprint !== approval.fingerprint)
           throw new ApiError('E_CONFLICT', 'new preview required');
@@ -1187,7 +1208,7 @@
       const entry = {user, readers:0, ctl:typeof AbortController==='function'?new AbortController():null};
       taskReads.set(id, entry);
       const request = withAuth(async()=>{
-        try { return await transport.invoke('task_status',{task_id:id},{signal:entry.ctl?.signal}); }
+        try { return await dispatch('task_status',{task_id:id},{signal:entry.ctl?.signal}); }
         catch (e) {
           if (taskReads.get(id)!==entry || e.code==='E_AUTH' && transport.isAuthed?.() && user!==account())
             throw new ApiError('E_CONFLICT');
@@ -1209,10 +1230,16 @@
       }
       return statusRead;
     };
+    function resetSession() {
+      verified.clear();
+      incompatible = false;
+      invalidateBase(++readSeq);
+      statusRead = null;
+    }
     return {
       transportKind: transport.kind,
-      login: (username, password) => {invalidateBase(++readSeq);statusRead=null;return transport.login(username || 'root', password);},
-      logout: () => {invalidateBase(++readSeq); statusRead=null;return transport.logout();},
+      login: (username, password) => { resetSession(); return transport.login(username || 'root', password); },
+      logout: () => { resetSession(); return transport.logout(); },
       isAuthed: () => transport.isAuthed(),
       getStatus,
       getIntent: getIntent,
@@ -1241,7 +1268,7 @@
           throw new ApiError('E_INVALID_PARAM');
         const guard=()=>{if(session!==account()||!transport.isAuthed())throw new ApiError('E_AUTH');};
         guard();
-        const r=await limited(signal=>transport.invoke(method,start?{request:value}:{task_id:value},{signal}));
+        const r=await limited(signal=>dispatch(method,start?{request:value}:{task_id:value},{signal}));
         guard();
         if(r?.ok!==true||r.method!==method||!valid(r.task_id)||(!start&&r.task_id!==value)||
            (method!=='public_result'&&r.action!=='public')) throw new ApiError('E_MALFORMED');
@@ -1277,7 +1304,7 @@
         const seq = readSeq;
         if (draft) requireBase(false);
         const args=draft?{query,draft:wireIntent(draft,rawDoc,origView)}:{query};
-        const r=await withAuth(()=>limited(signal=>transport.invoke('network_review',args,{signal})),!query);
+        const r=await withAuth(()=>limited(signal=>dispatch('network_review',args,{signal})),!query);
         if (seq !== readSeq || draft && account() !== baseAccount) throw new ApiError('E_CONFLICT', 'stale network review');
         if (query==='recovery:' ? !r?.health : query && !query.startsWith('snapshot:') && !r?.preview) throw new Error('Invalid review');
         return r;
@@ -1321,7 +1348,7 @@
         try {
           r = await invoke('secret_batch', params);
           if (seq !== readSeq || account() !== baseAccount) throw new ApiError('E_CONFLICT','stale initialization');
-          if (r?.revision !== 1 || r.business_review !== undefined) throw new ApiError('E_MALFORMED','invalid initialization');
+          if (r?.revision !== 1 || r.business_review !== undefined) throw new ApiError('E_MALFORMED');
         } catch (err) {
           // A retry must still be a create-only transaction. Confirm that
           // the target is empty after an interrupted or rejected attempt.
@@ -1339,7 +1366,7 @@
       },
       setIntent: async (view, checkOnly = false, approval, project = false) => {
         requireBase(false);
-        if (checkOnly && approval !== undefined) throw new ApiError('E_INVALID_PARAM', 'unexpected approval');
+        if (checkOnly && approval !== undefined) throw new ApiError('E_INVALID_PARAM');
         const params = checkOnly ? null : editRequest(view);
         const doc = checkOnly ? rawDoc : params.intent;
         lastDraftCounts = {
@@ -1373,7 +1400,7 @@
           if (!count(r?.revision) || r.revision < params.base_revision || r.revision > params.base_revision + 1 ||
               r.business_review !== undefined || (r.sha256_prefix != null || approval !== undefined) &&
               (typeof r.sha256_prefix !== 'string' || !/^[a-f0-9]{12}$/.test(r.sha256_prefix)))
-            throw new ApiError('E_MALFORMED','invalid save result');
+            throw new ApiError('E_MALFORMED');
         }
         catch(err) {
           if (['E_CONFLICT','E_SCHEMA_UNSUPPORTED','E_MALFORMED','E_AUTH'].includes(err.code)) invalidateBase(seq);
@@ -1392,15 +1419,15 @@
         let wire;
         try { wire = wireTask(method, params); } catch (e) { return Promise.reject(e); }
         if (method === 'task_start_probe' && typeof retryProbe === 'function')
-          return withAuth(() => limited(signal=>transport.invoke(method,wire,{signal})), retryProbe).then(probeReceipt);
+          return withAuth(() => limited(signal=>dispatch(method,wire,{signal})), retryProbe).then(probeReceipt);
         return invoke(method, wire);
       },
       /* read-only methods: audit_v4, snapshots, secret_list, render_report, nezha_status, sub_status */
       query: (method, params, opts) => {
         const ticket=method==='secret_list' && ++listSeq, seq=readSeq, user=account();
         return (method==='network_review'&&opts?.silent?
-          limited(signal=>transport.invoke(method,params||{},{...opts,signal})):
-          opts && opts.silent ? transport.invoke(method, params || {}, opts) : invoke(method, params)).then(r=>{
+          limited(signal=>dispatch(method,params||{},{...opts,signal})):
+          opts && opts.silent ? dispatch(method, params || {}, opts) : invoke(method, params)).then(r=>{
             // A superseded read must not replace the current credential metadata.
             if(ticket && (seq!==readSeq || ticket!==listSeq || user!==account()))throw new ApiError('E_CONFLICT');
             return READ[method]?READ[method](r):r;
@@ -1467,7 +1494,7 @@
         function receive(s, e) {
           if (stopped) return;
           if (user!==account() && e?.code!=='E_AUTH') e=new ApiError('E_CONFLICT');
-          if (!e && s.task_id !== taskId) e = new ApiError('E_MALFORMED','wrong task');
+          if (!e && s.task_id !== taskId) e = new ApiError('E_MALFORMED');
           if (e) {
             if (e.code !== 'E_TRANSPORT') stop();
             else if (++failures >= 12) {
@@ -1512,5 +1539,6 @@
   }
 
   g.HomeNetApi = { accessSnapshot, overviewData, intentIDs, freeID, autoIDs, ApiError, createApiClient, createRpcTransport, createRestTransport, detectRoute, listenerView,
+    compatible,
     _adapter: { changedPools, viewCaps, viewStatus, viewIntent, wireIntent, viaRisks, viewAudit, viewTask, viewNezha, envelopeOf, checkReply } };
 })(typeof window !== 'undefined' ? window : globalThis);

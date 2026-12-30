@@ -28,6 +28,7 @@ var schemaKeys = map[string]bool{
 	"$schema": true, "$id": true, "$comment": true, "$defs": true, "title": true, "description": true,
 	"x-contract-version": true, "type": true, "const": true, "enum": true, "required": true,
 	"properties": true, "additionalProperties": true, "items": true, "$ref": true,
+	"anyOf": true, "minimum": true, "maxLength": true, "maxItems": true,
 }
 
 func contractsDir() string { return filepath.Join("..", "..", "contracts") }
@@ -135,6 +136,28 @@ func (s schemaSet) validate(file string, sch map[string]any, v any, path string)
 			return msg
 		}
 	}
+	if variants := asList(sch["anyOf"]); variants != nil {
+		match := false
+		for _, variant := range variants {
+			if s.validate(file, variant.(map[string]any), v, path) == "" {
+				match = true
+				break
+			}
+		}
+		if !match {
+			return path + ": no matching variant"
+		}
+	}
+	if x, ok := v.(float64); ok {
+		if limit, ok := sch["minimum"].(float64); ok && x < limit {
+			return path + ": below minimum"
+		}
+	}
+	if x, ok := v.(string); ok {
+		if limit, ok := sch["maxLength"].(float64); ok && len([]rune(x)) > int(limit) {
+			return path + ": too long"
+		}
+	}
 	if want, ok := sch["type"]; ok && !typeOK(want, v) {
 		return fmt.Sprintf("%s: type %s, want %v", path, jsonType(v), want)
 	}
@@ -182,6 +205,9 @@ func (s schemaSet) validate(file string, sch map[string]any, v any, path string)
 		}
 	}
 	if arr, ok := v.([]any); ok {
+		if limit, ok := sch["maxItems"].(float64); ok && len(arr) > int(limit) {
+			return path + ": too many items"
+		}
 		if is, ok := sch["items"].(map[string]any); ok {
 			for i, x := range arr {
 				if msg := s.validate(file, is, x, fmt.Sprintf("%s[%d]", path, i)); msg != "" {
@@ -199,27 +225,17 @@ func (s schemaSet) check(file string, v any) string {
 	return s.validate(file, s[file], v, "$")
 }
 
-// bodySchema picks the schema for one reply body; "" = no contract schema
-// for that method (snapshots, audit, secret_list, nezha_status: not part of
-// the Stage 1 contract set).
-func bodySchema(method string, body map[string]any) string {
+func (s schemaSet) checkReply(method string, body map[string]any) string {
 	if body["ok"] == false {
-		return "error.schema.json"
+		return s.check("error.schema.json", body)
 	}
-	switch method {
-	case "status", "intent_get", "audit_v4", "render_report", "task_status":
-		return method + ".schema.json"
-	}
-	if strings.HasPrefix(method, "task_start_") {
-		return "task_accepted.schema.json"
-	}
-	return ""
+	return s.validate("rpc-success.schema.json", map[string]any{"$ref": "#/$defs/" + method}, body, "$")
 }
 
 func TestContractsVersionAndDialect(t *testing.T) {
 	set := loadContracts(t)
-	want := []string{"acl-groups.json", "audit_v4.schema.json", "capabilities.schema.json", "envelope.schema.json", "error.schema.json",
-		"intent_get.schema.json", "render_report.schema.json", "rpc-methods.json", "status.schema.json", "task_accepted.schema.json",
+	want := []string{"acl-groups.json", "audit_v4.schema.json", "capabilities.schema.json", "compatibility.json", "envelope.schema.json", "error.schema.json",
+		"intent_get.schema.json", "render_report.schema.json", "rpc-methods.json", "rpc-samples.json", "rpc-success.schema.json", "status.schema.json", "task_accepted.schema.json",
 		"task_status.schema.json", "uci-homenet_web.json"}
 	var got []string
 	for f := range set {
@@ -256,7 +272,7 @@ func TestContractsVersionAndDialect(t *testing.T) {
 			t.Fatalf("bad case %d (%s) passed", i, c.file)
 		}
 	}
-	if msg := set.validate("x", map[string]any{"minimum": 1.0}, 2.0, "$"); !strings.Contains(msg, "unsupported schema keyword") {
+	if msg := set.validate("x", map[string]any{"multipleOf": 1.0}, 2.0, "$"); !strings.Contains(msg, "unsupported schema keyword") {
 		t.Fatalf("unsupported keyword accepted: %q", msg)
 	}
 }
@@ -276,17 +292,16 @@ func TestContractsMatchLiveRPCD(t *testing.T) {
 	check := func(method, in string) map[string]any {
 		t.Helper()
 		m, _, _ := b.call(method, in)
-		sch := bodySchema(method, m)
-		if sch == "" {
-			return m
-		}
-		if msg := set.check(sch, any(m)); msg != "" {
-			t.Fatalf("%s vs %s: %s", method, sch, msg)
+		if msg := set.checkReply(method, m); msg != "" {
+			t.Fatalf("%s: %s", method, msg)
 		}
 		return m
 	}
 	for _, c := range callSet() {
 		check(c[0], c[1])
+	}
+	for _, name := range []string{"access_status", "sub_status", "service_rules", "web_config", "inbound_network", "nezha_status", "secret_list"} {
+		check(name, "{}")
 	}
 	st := check("status", "")
 	ig := check("intent_get", "")
@@ -359,5 +374,54 @@ func TestContractsACLGroupsMatchRegisteredMethods(t *testing.T) {
 		if _, ok := seen[m]; !ok {
 			t.Fatalf("registered method %s has no ACL group", m)
 		}
+	}
+}
+
+func TestContractsAllReplies(t *testing.T) {
+	set := loadContracts(t)
+	doc := set["rpc-samples.json"]
+	methods := set["rpc-methods.json"]["methods"].(map[string]any)
+	success := doc["success"].(map[string]any)
+	missing := doc["missing"].(map[string]any)
+	if len(methods) != 40 || len(success) != 40 || len(set["rpc-success.schema.json"]["$defs"].(map[string]any)) != 40 {
+		t.Fatal("incomplete RPC inventory")
+	}
+	for name := range methods {
+		t.Run(name, func(t *testing.T) {
+			body := success[name].(map[string]any)
+			if msg := set.checkReply(name, body); msg != "" {
+				t.Fatal(msg)
+			}
+			for _, k := range []string{missing[name].(string), "envelope"} {
+				old := body[k]
+				delete(body, k)
+				if set.checkReply(name, body) == "" {
+					t.Errorf("accepted missing %s", k)
+				}
+				body[k] = old
+			}
+			failure := doc["failure"].(map[string]any)
+			failure["method"] = name
+			if msg := set.checkReply(name, failure); msg != "" {
+				t.Fatal(msg)
+			}
+			if set.checkReply(name, doc["denied"].(map[string]any)) == "" {
+				t.Fatal("accepted transport refusal")
+			}
+		})
+	}
+	task := success["task_status"].(map[string]any)
+	for _, variant := range asList(doc["terminal"]) {
+		delete(task, "result")
+		for key, value := range variant.(map[string]any) {
+			task[key] = value
+		}
+		if msg := set.checkReply("task_status", task); msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	task["state"] = "future"
+	if set.checkReply("task_status", task) == "" {
+		t.Fatal("accepted unknown terminal state")
 	}
 }

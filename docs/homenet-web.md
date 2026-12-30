@@ -691,9 +691,11 @@ node scripts/release/service-families.cjs old.dat --domain-diff internal/intent/
 
 ## 离线网页资源
 
+[独立构建与跨版本联调](../frontend/README.md)介绍了如何用固定提交的契约归档和服务快照，在看不到主仓的环境里构建、安装和测试两个前端。主仓仍负责组装 IPK 和 APK。
+
 线路页的开发源码放在 `homenet-web/assets/routes/`，由 `page-routes.js` 依次引入。新增功能分段后，在入口文件中登记一次。在仓库根目录设置 `export HN_GENERATED_ROOT="$(mktemp -d)"`，按 `homenet-web/assets/README.md` 预备锁定依赖后运行 `python3 -B scripts/release/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"`。构建和本地测试共用相同的拼接顺序。路由器仍只加载原有线路页脚本。
 
-在 `homenet-web/assets/` 修改样式、英文词典、服务分类与图标，然后在新的空目录重新生成。准备脚本先离线构建 JavaScript 和中间文件，再调用 `release-version.py --write-web` 生成样式、词典、静态数据、入口页和版本标识。生成的 `www/` 上限为 480 KiB。安装后的 `www/`（含 `static.bin`）单独计量，上限为 472 KiB，余量不足 32 KiB 时会预警。静态数据只从同源加载一次，长度或校验不符时可重试，加载完成前不启动登录和业务操作。英文词典随页面一起下载，首次使用英文时在本地解压，切换语言无需额外请求。图标和解压器的授权见 `THIRD_PARTY_NOTICES.md`。
+在 `homenet-web/assets/` 修改样式、英文词典、服务分类与图标，然后在新的空目录重新生成。准备脚本先离线构建 JavaScript 和中间文件，再调用共享的 `frontend/web.py` 生成样式、词典、静态数据、入口页和版本标识。生成的 `www/` 上限为 480 KiB。安装后的 `www/`（含 `static.bin`）单独计量，上限为 472 KiB，余量不足 32 KiB 时会预警。静态数据只从同源加载一次，长度或校验不符时可重试，加载完成前不启动登录和业务操作。英文词典随页面一起下载，首次使用英文时在本地解压，切换语言无需额外请求。图标和解压器的授权见 `THIRD_PARTY_NOTICES.md`。
 
 ## 界面语言（中文 / English）
 

@@ -66,11 +66,21 @@ function action_web()
 		local acl = util.ubus("session", "access", {
 			ubus_rpc_session = sid, scope = "ubus", object = "homenet", ["function"] = "web_config_set"
 		})
-		sid = nil
 		if type(acl) ~= "table" or acl.access ~= true then
 			result = "denied"
 			return
 		end
+		local read = util.ubus("session", "access", {
+			ubus_rpc_session = sid, scope = "ubus", object = "homenet", ["function"] = "status"
+		})
+		sid = nil
+		if type(read) ~= "table" or read.access ~= true then result = "denied"; return end
+		local s = util.ubus("homenet", "status", {})
+		if not (type(s) == "table" and s.ok == true and type(s.envelope) == "table"
+			and s.envelope.v == 1 and s.envelope.ok == true and s.envelope.code == "ok"
+			and type(s.contract) == "number" and s.contract >= 4 and s.contract <= 4
+			and type(s.contract_max) == "number" and s.contract_max >= s.contract
+			and type(s.capabilities) == "table" and s.capabilities.web_config == true) then return end
 		local port = tonumber(http.formvalue("port") or "")
 		if not port or port ~= math.floor(port) then
 			result = "invalid"

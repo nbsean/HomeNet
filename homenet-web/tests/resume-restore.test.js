@@ -39,7 +39,7 @@ async function screen(tx=markers(),admin=true,en=false){
     const [,object,method,params]=JSON.parse(request.body).params;
     if(object==='session')return {json:async()=>({result:[0,{access:board.admin}]})};
     events.push(method);
-    let result={method,ok:true,envelope:{v:1,ok:true,code:'ok'}};
+    let result={method,contract:4,contract_max:4,ok:true,envelope:{v:1,ok:true,code:'ok'}};
     if(method==='status'){
       result.tx={...board.tx};
       await settle(); // Allow a concurrent change before delivering this reply.

@@ -1,0 +1,863 @@
+{
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later",
+  "x-contract-version": 4,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rpc-success.schema.json",
+  "$defs": {
+    "snapshots": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "dir", "total", "truncated", "latest_epoch", "latest_mtime", "snapshots"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "snapshots" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "dir": { "type": "string" },
+        "total": { "type": "integer" },
+        "truncated": { "type": "boolean" },
+        "latest_epoch": { "type": "integer" },
+        "latest_mtime": { "type": ["string", "null"] },
+        "snapshots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "size", "mtime"],
+            "properties": {
+              "name": { "type": "string" },
+              "size": { "type": "integer" },
+              "mtime": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "access_status": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "source", "observed_at", "state"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "access_status" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "source": { "const": "tailscale_local" },
+        "observed_at": { "type": "string" },
+        "state": { "enum": ["running", "offline", "login", "stopped", "missing", "unknown"] },
+        "advertised": { "type": "boolean" },
+        "approved": { "type": "boolean" }
+      }
+    },
+    "access_manage": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "state"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "access_manage" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "state": { "enum": ["running", "offline", "login", "stopped", "waiting", "missing", "installing", "unknown"] },
+        "revision": { "type": "string" },
+        "advertised": { "type": "boolean" },
+        "approved": { "type": "boolean" },
+        "forward": { "type": "boolean" },
+        "online": { "type": "integer" },
+        "direct": { "type": "integer" },
+        "relay": { "type": "integer" },
+        "install_arch": { "type": "string" },
+        "install_version": { "type": "string" },
+        "install_error": { "type": "string" },
+        "stage": { "type": "string" },
+        "result": { "type": "string" }
+      }
+    },
+    "adopt_preview": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "report"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "adopt_preview" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "report": {
+          "type": "object",
+          "required": ["ok", "blockers", "confirm", "counts", "rebuild"],
+          "properties": {
+            "ok": { "type": "boolean" },
+            "blockers": { "type": "integer" },
+            "confirm": { "type": "string" },
+            "counts": { "type": "object" },
+            "rebuild": { "type": "object" }
+          }
+        }
+      }
+    },
+    "secret_list": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "secrets"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "secret_list" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["ref", "type", "configured", "host_masked", "fingerprint", "updated_at", "in_use_by"],
+            "properties": {
+              "ref": { "type": "string" },
+              "type": { "type": "string" },
+              "configured": { "type": "boolean" },
+              "host_masked": { "type": ["string", "null"] },
+              "fingerprint": { "type": "string" },
+              "updated_at": { "type": "string" },
+              "in_use_by": {
+                "type": ["array", "null"],
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "secret_set": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "secret"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "secret_set" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "secret": {
+          "type": "object",
+          "required": ["ref", "type", "configured", "host_masked", "fingerprint", "updated_at", "in_use_by"],
+          "properties": {
+            "ref": { "type": "string" },
+            "type": { "type": "string" },
+            "configured": { "type": "boolean" },
+            "host_masked": { "type": ["string", "null"] },
+            "fingerprint": { "type": "string" },
+            "updated_at": { "type": "string" },
+            "in_use_by": {
+              "type": ["array", "null"],
+              "items": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "secret_delete": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "deleted"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "secret_delete" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "deleted": { "type": "string" }
+      }
+    },
+    "secret_batch": {
+      "type": "object",
+      "required": ["ok", "method", "envelope"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "secret_batch" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "revision": { "const": 1 },
+        "business_review": { "type": "object" },
+        "saved_revision": { "type": "integer" },
+        "change_count": { "type": "integer" },
+        "issue_count": { "type": "integer" }
+      }
+    },
+    "intent_set": {
+      "type": "object",
+      "required": ["ok", "method", "envelope"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "intent_set" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "revision": { "type": "integer" },
+        "sha256_prefix": { "type": "string" },
+        "business_review": { "type": "object" },
+        "saved_revision": { "type": "integer" },
+        "change_count": { "type": "integer" },
+        "issue_count": { "type": "integer" }
+      },
+      "anyOf": [
+        {
+          "required": ["revision", "sha256_prefix"]
+        },
+        {
+          "required": ["business_review", "saved_revision", "change_count", "issue_count"]
+        }
+      ]
+    },
+    "web_config": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "present", "enabled", "port", "running", "reserved_ports"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "web_config" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "present": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer" },
+        "running": { "type": "boolean" },
+        "reserved_ports": {
+          "type": "array",
+          "items": { "type": "integer" }
+        }
+      }
+    },
+    "web_config_set": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "enabled", "port", "restart"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "web_config_set" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer" },
+        "restart": { "const": "scheduled" }
+      }
+    },
+    "inbound_rotate": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "one_time_client", "export_path"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "inbound_rotate" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "one_time_client": {
+          "type": "object",
+          "required": ["ref", "notice"],
+          "properties": {
+            "ref": { "type": "string" },
+            "notice": { "type": "string" }
+          }
+        },
+        "export_path": { "type": "string" }
+      }
+    },
+    "inbound_export": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "export_bundle"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "inbound_export" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "export_bundle": {
+          "type": "object",
+          "required": ["listener_id", "mode", "probe_url", "uri", "clash_node_yaml", "clash_portable_yaml", "client_json", "notice"],
+          "properties": {
+            "listener_id": { "type": "string" },
+            "mode": { "type": "string" },
+            "probe_url": { "type": "string" },
+            "uri": { "type": "string" },
+            "clash_node_yaml": { "type": "string" },
+            "clash_portable_yaml": { "type": "string" },
+            "client_json": { "type": "object" },
+            "notice": { "type": "string" }
+          }
+        }
+      }
+    },
+    "inbound_network": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "available"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "inbound_network" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "available": { "type": "boolean" },
+        "addresses": {
+          "type": ["array", "null"],
+          "items": { "type": "string" }
+        },
+        "vpn": {
+          "type": ["array", "null"],
+          "items": { "type": "string" }
+        },
+        "registered": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" }
+        },
+        "ddns": {"type":"object","additionalProperties":{"type":"boolean"}},
+        "ports": {
+          "type": ["array", "null"],
+          "items": { "type": "integer" }
+        },
+        "observed": { "type": "boolean" }
+      },
+      "anyOf": [
+        {
+          "required": ["observed"]
+        },
+        {
+          "required": ["addresses", "vpn", "registered", "ddns", "ports"]
+        }
+      ]
+    },
+    "nezha_status": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "enabled", "configured", "export_path", "cache_readable", "pulled_at", "result_code", "reason", "warnings", "vps"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "nezha_status" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "enabled": { "type": "boolean" },
+        "configured": { "type": "boolean" },
+        "export_path": { "type": "string" },
+        "cache_readable": { "type": "boolean" },
+        "pulled_at": { "type": ["string", "null"] },
+        "result_code": { "type": ["string", "null"] },
+        "reason": { "type": ["string", "null"] },
+        "warnings": { "type": ["array", "null"] },
+        "vps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["vps_id", "status", "reason", "last_pull_at", "last_ok_at", "export_fresh", "export_available", "export_reject", "export", "discovered", "nodes"],
+            "properties": {
+              "vps_id": { "type": "integer" },
+              "status": { "type": "string" },
+              "reason": { "type": ["string", "null"] },
+              "last_pull_at": { "type": ["string", "null"] },
+              "last_ok_at": { "type": ["string", "null"] },
+              "export_fresh": { "type": "boolean" },
+              "export_available": { "type": "boolean" },
+              "export_reject": { "type": ["string", "null"] },
+              "export": { "type": ["object", "null"] },
+              "discovered": { "type": ["object", "null"] },
+              "nodes": { "type": ["object", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "nezha_import": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "revision", "vps_id", "imported"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "nezha_import" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "revision": { "type": "integer" },
+        "vps_id": { "type": "integer" },
+        "imported": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "source": { "const": "discovered" }
+      }
+    },
+    "public_result": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "task_id", "outcome"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "public_result" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "task_id": { "type": "string" },
+        "outcome": {
+          "type": "object",
+          "required": ["ok", "envelope"],
+          "properties": {
+            "ok": { "type": "boolean" },
+            "envelope": { "$ref": "envelope.schema.json" },
+            "code": { "type": "string" },
+            "saved_revision": { "type": "integer" },
+            "saved_prefix": { "type": "string" }
+          }
+        }
+      }
+    },
+    "dns_reconnect": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "closed", "complete"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "dns_reconnect" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "closed": { "type": "integer" },
+        "complete": { "type": "boolean" }
+      }
+    },
+    "media_unpin": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "complete"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "media_unpin" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "complete": { "const": true }
+      }
+    },
+    "sub_status": {
+      "type": "object",
+      "required": ["ok", "method", "envelope", "available", "at", "subs"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "sub_status" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "available": { "type": "boolean" },
+        "at": { "type": "string" },
+        "subs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "nodes", "alive", "updated_at", "upload", "download", "total", "expire"],
+            "properties": {
+              "id": { "type": "string" },
+              "nodes": { "type": "integer" },
+              "alive": { "type": "integer" },
+              "updated_at": { "type": "string" },
+              "upload": { "type": "integer" },
+              "download": { "type": "integer" },
+              "total": { "type": "integer" },
+              "expire": { "type": "integer" }
+            }
+          }
+        },
+        "incomplete": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "reason": { "enum": ["controller_unreachable", "invalid_provider"] }
+      }
+    },
+    "service_rules": {
+      "type": "object",
+      "required": ["ok", "method", "envelope"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "service_rules" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "available": { "type": "boolean" },
+        "providers": { "type": "object" },
+        "covered": { "type": "object" },
+        "conflicts": { "type": "object" },
+        "take": { "type": "object" },
+        "remaining": { "type": "integer" },
+        "inspection": { "type": ["array", "null"] },
+        "partial": { "type": "boolean" }
+      },
+      "anyOf": [
+        {
+          "required": ["available", "providers", "covered"]
+        },
+        {
+          "required": ["conflicts", "take"]
+        },
+        {
+          "required": ["remaining"]
+        },
+        {
+          "required": ["inspection"]
+        }
+      ]
+    },
+    "network_review": {
+      "type": "object",
+      "required": ["ok", "method", "envelope"],
+      "properties": {
+        "ok": { "const": true },
+        "method": { "const": "network_review" },
+        "envelope": {
+          "$ref": "envelope.schema.json",
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        },
+        "health": { "type": "object" },
+        "comparison": { "type": "object" },
+        "http": { "type": "integer" },
+        "phase": { "type": "string" },
+        "preview": { "type": "object" },
+        "stage": { "type": "string" },
+        "state": { "type": "string" },
+        "dns": { "type": "object" },
+        "saved_revision": { "type": "integer" },
+        "saved_prefix": { "type": "string" }
+      },
+      "anyOf": [
+        {
+          "required": ["health"]
+        },
+        {
+          "required": ["comparison"]
+        },
+        {
+          "required": ["http", "phase"]
+        },
+        {
+          "required": ["preview", "stage", "state"]
+        },
+        {
+          "required": ["dns"]
+        },
+        {
+          "required": ["state", "runtime"]
+        },
+        {
+          "required": ["paths"]
+        }
+      ]
+    },
+    "intent_get": {
+      "$ref": "intent_get.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "intent_get" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "audit_v4": {
+      "$ref": "audit_v4.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "audit_v4" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "render_report": {
+      "$ref": "render_report.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "render_report" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_probe": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_probe" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_sync": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_sync" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_apply": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_apply" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_rollback": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_rollback" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_nezha_pull": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_nezha_pull" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_adopt": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_adopt" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_adopt_restore": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_adopt_restore" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_data_refresh": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_data_refresh" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_sub_update": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_sub_update" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_vps_discover": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_vps_discover" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_vps_nodes": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_vps_nodes" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_acme_renew": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_acme_renew" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "status": {
+      "$ref": "status.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "status" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_status": {
+      "$ref": "task_status.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_status" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    },
+    "task_start_public": {
+      "$ref": "task_accepted.schema.json",
+      "required": ["method", "envelope"],
+      "properties": {
+        "method": { "const": "task_start_public" },
+        "envelope": {
+          "properties": {
+            "ok": { "const": true },
+            "code": { "const": "ok" }
+          }
+        }
+      }
+    }
+  }
+}

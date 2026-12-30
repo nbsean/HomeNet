@@ -23,6 +23,7 @@ on:
       - 'internal/compiler/business.go'
       - 'internal/compiler/service_revision.txt'
       - 'scripts/release/prepare.py'
+      - 'frontend/web.py'
       - '.github/actions/prepare/**'
       - 'homenet-web/assets/**'
       - 'homenet-web/tests/paths.js'

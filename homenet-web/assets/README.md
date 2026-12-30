@@ -75,6 +75,8 @@ in tests.
 
 ```sh
 npm ci --prefix homenet-web/assets --ignore-scripts --no-audit --no-fund
+export HN_CONTRACTS="$PWD/contracts" HN_VERSION_FILE="$PWD/VERSION"
+export HN_FRONTEND_STATIC="$PWD/frontend/static.json" HN_STRIP_CHECKER="$PWD/scripts/ci/check-luci-strip.js"
 export HN_GENERATED_ROOT="$(mktemp -d)"
 python3 -B scripts/release/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
 python3 -B scripts/release/release-version.py --check

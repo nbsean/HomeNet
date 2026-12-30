@@ -37,6 +37,12 @@ BUILD_SCRIPT = os.path.join(APP_DIR, "build-ipk.sh")
 
 
 class FrontendPackages(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        driver = patch.dict(os.environ, HN_IPK_DRIVER=str(BASE / "packaging/opkg/build.sh"))
+        driver.start()
+        self.addCleanup(driver.stop)
+
     def _require_sh(self):
         if not SH or os.name == "nt":
             self.skipTest("POSIX sh required")

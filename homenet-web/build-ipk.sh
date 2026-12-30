@@ -1,4 +1,4 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -eu
-exec sh "$(dirname "$0")/../packaging/opkg/build.sh" homenet-web "$@"
+exec sh "${HN_IPK_DRIVER:?provide the assembly build driver}" homenet-web "$@"

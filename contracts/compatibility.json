@@ -1,0 +1,14 @@
+{
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later",
+  "x-contract-version": 4,
+  "read": [
+    4,
+    4
+  ],
+  "write": [
+    4,
+    4
+  ],
+  "configuration": 5,
+  "envelope": 1
+}

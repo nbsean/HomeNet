@@ -29,27 +29,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))  # homenet-web/tests
 PKG = os.path.dirname(HERE)  # the homenet-web package root
 
 
-def _contracts_dir() -> str:
-    """The repository's contracts/ directory: the only path outside the
-    package these tests read (found by walking up, no ../ chains)."""
-    d = PKG
-    while True:
-        if os.path.isfile(os.path.join(d, "contracts", "README.md")):
-            return os.path.join(d, "contracts")
-        up = os.path.dirname(d)
-        if up == d:
-            raise RuntimeError("contracts/ not found above " + PKG)
-        d = up
-
-
-CONTRACTS = _contracts_dir()
+CONTRACTS = os.environ["HN_CONTRACTS"]
 GENERATED = os.path.join(os.environ["HN_GENERATED_ROOT"], "homenet-web")
 WWW = os.path.join(GENERATED, "www")
 ROOT = os.path.join(PKG, "root")
-import sys
-sys.path.insert(0, os.path.dirname(PKG))
-from packaging.common import files
-BUILD = files.__file__
+BUILD = os.environ["HN_FRONTEND_STATIC"]
 MAKEFILE = os.path.join(PKG, "Makefile")
 INIT = os.path.join(ROOT, "etc", "init.d", "homenet-web")
 HOTPLUG = os.path.join(ROOT, "etc", "hotplug.d", "iface", "90-homenet-web")
@@ -125,9 +109,8 @@ def _gnu_tar() -> bool:
 
 def _manifest() -> dict[str, tuple[str, str]]:
     out = {}
-    for line in files.catalog.spec("homenet-web")["files"]:
-        mode, dst, src = line.split()
-        out[dst] = mode, src.removeprefix("homenet-web/")
+    for row in json.loads(_read(BUILD))["files"]:
+        out[row["path"]] = row["mode"], row["source"].removeprefix("homenet-web/")
     return out
 
 
@@ -157,17 +140,10 @@ class TestHomenetWebPackage(unittest.TestCase):
             src = "$(PKG_BUILD_DIR)/www/" if f.endswith((".js", ".css")) else "$(PKG_BUILD_DIR)/generated/"
             self.assertIn(src + f + " $(1)/usr/share/homenet/www/" + f, mk)
 
-    def test_maintainer_scripts_identical(self) -> None:
-        mk = _read(MAKEFILE)
-        scripts = files.hooks("homenet-web")
-        for name in ("postinst", "prerm"):
-            m = re.search(r"define Package/homenet-web/%s\n(.*?)\nendef" % name, mk, re.S)
-            self.assertIsNotNone(m)
-            self.assertEqual(m.group(1).replace("$$", "$") + "\n", scripts[name].decode())
-        self.assertIn(b"/etc/init.d/rpcd reload", scripts["postinst"])
-
     def test_package_hooks_follow_service_state(self) -> None:
-        build = files.hooks("homenet-web")
+        build = {name: (body.replace("$$", "$") + "\n").encode()
+                 for name, body in re.findall(r"define Package/homenet-web/(postinst|prerm)\n(.*?)\nendef",
+                                              _read(MAKEFILE), re.S)}
         for hook, present, failed, expected, code in (
             ("postinst", False, "", "reload enable status start", 0),
             ("postinst", True, "", "reload enable status restart", 0),
@@ -372,8 +348,11 @@ class TestHomenetWebPackage(unittest.TestCase):
         # the console is app.js plus the page-*.js files; the checks cover all of them
         app = "\n".join(_read(os.path.join(WWW, f)) for f in SPA_FILES if f.endswith(".js") and f not in ("api.js", "qr.js", "lang.js", "lang-en.js"))
         source = _read(os.path.join(PKG, "assets", "app.js"))
-        self.assertIn("S.status.contract >= 4", source)
-        self.assertRegex(app, r"\.status\.contract\s*>=\s*4\b")  # also check the shipped build
+        self.assertIn("Api.compatible(S.status)", source)
+        self.assertIn("compatible", _read(os.path.join(GENERATED, "assets", "markup.json")))
+        adapter = _read(os.path.join(WWW, "api.js"))
+        for op in (">=", "<="):
+            self.assertRegex(adapter, rf"\.contract\s*{op}\s*4\b")
         # Check only literals actually referenced by each shipped bundle.
         # lang.test.js verifies the decoded fragment lists byte for byte.
         fragments = json.loads(_read(os.path.join(GENERATED, "assets", "markup.json")))

@@ -13,7 +13,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=homenet-web
-HN_VERSION:=$(shell python3 ../scripts/packages/catalog.py sdk $(if $(CONFIG_USE_APK),modern,legacy))
+# The assembly supplies HN_VERSION (version, release, minimum core).
 ifeq ($(words $(HN_VERSION)),3)
   PKG_VERSION:=$(word 1,$(HN_VERSION))
   PKG_RELEASE:=$(word 2,$(HN_VERSION))
@@ -52,7 +52,8 @@ endef
 define Build/Prepare
 	$(call Build/Prepare/Default)
 	mkdir -p $(PKG_BUILD_DIR)
-	cd .. && python3 -B -c 'from packaging.common.files import ROOT, web_root; import shutil, sys; shutil.copytree(web_root(ROOT) / "homenet-web/www", sys.argv[1])' "$(PKG_BUILD_DIR)/generated"
+	test -n "$(HN_GENERATED_ROOT)"
+	cp -R "$(HN_GENERATED_ROOT)/homenet-web/www" "$(PKG_BUILD_DIR)/generated"
 endef
 
 define Build/Compile

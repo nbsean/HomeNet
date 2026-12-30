@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -112,22 +111,8 @@ def web_root(source):
 
 
 def build_web(source, dest):
-    # Copy only sources. npm verifies every tarball against the lock, even offline.
-    with tempfile.TemporaryDirectory() as work:
-        assets = Path(work) / WEB / "assets"
-        shutil.copytree(source / WEB / "assets", assets,
-                        ignore=shutil.ignore_patterns("node_modules", *INTERMEDIATE))
-        www = assets.parent / "www"
-        www.mkdir()
-        subprocess.run(["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"],
-                       cwd=assets, check=True)
-        subprocess.run(["node", "build-offline.cjs"], cwd=assets, check=True)
-        (dest / WEB / "assets").mkdir(parents=True)
-        shutil.copytree(www, dest / WEB / "www")
-        for name in INTERMEDIATE:
-            shutil.copyfile(assets / name, dest / WEB / "assets" / name)
-    subprocess.run([sys.executable, "-B", "scripts/release/release-version.py", "--write-web"],
-                   cwd=source, env=dict(os.environ, HN_GENERATED_ROOT=str(dest)), check=True)
+    from frontend import web
+    web.build_web(source, dest, (source / WEB / "assets/services.json").read_bytes())
 
 
 def prepare(source, output, only=None):

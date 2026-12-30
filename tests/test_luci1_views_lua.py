@@ -118,12 +118,14 @@ end
 -- contract 3: every homenet reply carries the envelope
 local ENV_OK = { v = 1, ok = true, code = "ok" }
 local DATA = {
-	status = { ok = true, envelope = ENV_OK, contract = 3, config = { state = "configured", loaded_state = "loaded" },
+	status = { ok = true, envelope = ENV_OK, contract = 4, contract_max = 4, capabilities = { web_config = true }, config = { state = "configured", loaded_state = "loaded" },
 		runtime = { state = "running", pid = 4242 }, memory = {}, oom = { count = 0 },
 		uci = {}, tx = { state = "unknown", generation_id = "TXGEN_MARK" }, homenet_version = "9.8.7-6" },
 	audit_v4 = { ok = true, envelope = ENV_OK, mode = "v4", generation_id = "GEN_MARK",
 		summary = { fail = 2, warn = 3, info = 0 }, findings = {} },
 }
+if case == "web_future" then DATA.status.contract = 5; DATA.status.contract_max = 5 end
+if case == "web_nocap" then DATA.status.capabilities = {} end
 if case == "contract2" then
 	DATA.status.envelope = nil
 	DATA.status.contract = 2
@@ -390,7 +392,7 @@ class TestLuci1ViewsLua(unittest.TestCase):
                     access = [c for c in res["calls"] if c[:2] == ("session", "access")]
                     self.assertEqual(len(access), len(res["calls"]))
                     if reaches_access:
-                        self.assertEqual(access, self._expected_access(view))
+                        self.assertEqual(access, self._expected_access(view)[:2])
                     else:
                         self.assertEqual(res["calls"], [])
 
@@ -408,7 +410,7 @@ class TestLuci1ViewsLua(unittest.TestCase):
             for case in ("backend_error", "backend_nontable"):
                 with self.subTest(view=os.path.basename(view), case=case):
                     res = self._render(view, case)
-                    self.assertEqual(self._homenet_calls(res), self._expected_methods(view))
+                    self.assertEqual(self._homenet_calls(res), ["status", "audit_v4"])
                     self.assertIn("ubus:homenet", res["page"])
                     self.assertNotIn(DENIED_TEXT, res["page"])
 
@@ -425,7 +427,7 @@ class TestLuci1ViewsLua(unittest.TestCase):
                 self.assertNotIn("v4（意图编排）", page)
         res = self._render(OVERVIEW_HTM, "audit_v4_status_fail")
         page = res["page"]
-        self.assertEqual(self._homenet_calls(res), ["status", "audit_v4", "web_config"])
+        self.assertEqual(self._homenet_calls(res), ["status", "audit_v4"])
         self.assertIn("ubus:homenet", page)
         self.assertNotIn("运行中", page)
         self.assertIn("安全审计", page)
@@ -519,16 +521,23 @@ class TestLuci1ViewsLua(unittest.TestCase):
         proc = self._run(lua_path, "denied")
         out = proc.stdout.decode("utf-8")
         self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8"))
-        self.assertIn("POPENS\t3", out)  # status + audit_v4 + web_config
+        self.assertIn("POPENS\t2", out)  # no optional web_config without status capabilities
         self.assertNotIn("CALL\tsession\taccess", out)
         self.assertNotIn(DENIED_TEXT, out)
 
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_unknown_generation_and_missing_capability(self):
+        for case in ("web_future", "web_nocap"):
+            res = self._render(OVERVIEW_HTM, case)
+            self.assertNotIn("web_config", self._homenet_calls(res))
+            self.assertNotIn('id="hn-web-form"', res["page"])
 
     def test_contract2_backend_is_refused(self) -> None:
         # contract 3: a status reply without the envelope is an incompatible backend, never read as data
         res = self._render(OVERVIEW_HTM, "contract2")
         self.assertIn("版本与本页面不匹配", res["page"])
         self.assertNotIn("运行中", res["page"])
+
+
+if __name__ == "__main__":
+    unittest.main()

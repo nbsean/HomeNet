@@ -161,10 +161,10 @@
   })();
   if (HOST) document.body.setAttribute('data-embed', 'luci');
   let transport = HOST ? Api.createRpcTransport({ endpoint: HOST.endpoint, session: HOST.session }) : Api.createRpcTransport({ endpoint: '/ubus' });
-  let api = Api.createApiClient(transport, { onAuthRequired: () => openLogin(true) });
+  let api = Api.createApiClient(transport, { verifyContract:true, onAuthRequired: () => openLogin(true) });
   function useRouteB() {
     transport = Api.createRestTransport({ base: 'api/v1/' });
-    api = Api.createApiClient(transport, { onAuthRequired: () => openLogin(true) });
+    api = Api.createApiClient(transport, { verifyContract:true, onAuthRequired: () => openLogin(true) });
   }
   const routeB = () => transport.kind === 'rest';
 
@@ -207,7 +207,7 @@
 
   /* capability helpers: the backend speaks contract 4 and lists each
      optional feature in capabilities. */
-  function supportsCurrentContract() { return !!(S.status && typeof S.status.contract === 'number' && S.status.contract >= 4); }
+  function supportsCurrentContract() { return !!(S.status && Api.compatible(S.status)); }
   function caps() { return (supportsCurrentContract() && S.status.capabilities) || null; }
   function hasCap(k) { const c = caps(); return !!(c && c[k]); }
   function capList(k) { const c = caps(); return (c && Array.isArray(c[k])) ? c[k] : []; }
@@ -504,7 +504,7 @@
       ['代理内核', st.core || (st.device ? st.device.replace(/^内核 /, '') : '未知')],
       ['Naive', st.capabilities?.naive_outbound ? ['https','quic','uot'].map(k=>k.toUpperCase()+' '+({yes:'支持',no:'不支持'}[st.naive?.[k]]||'未检查')).join(' · ') : '需要升级后端'],
       ['控制台连接', routeB() ? '经独立服务' : '经路由器管理接口' + (HOST ? '（同一登录会话）' : '')],
-      ['接口版本', st.contract >= 4 ? '与后端匹配' : '需要升级后端'],
+      ['接口版本', Api.compatible(st) ? '与后端匹配' : '需要升级后端'],
       ['当前生效版本', appliedLabel()],
       ['地理数据上次更新', l ? fmtAt(l.at) + (l.reason ? ' · 未完成' : ' · 成功') : '尚未运行']
     ];
@@ -636,7 +636,9 @@
       if(checkingUndo && !st.pending_tx)undoSession=null;
     } catch (e) {
       if (seq === refreshSeq) {
-        if(e.code==='E_DENIED'){forgetDraft();S.readError='无权限';render();return;}
+        if(e.code==='E_DENIED'||e.code==='E_CONTRACT'){
+          forgetDraft();S.readError=e.code==='E_DENIED'?'无权限':'需要升级后端';render();return;
+        }
         if(checkingUndo)api.forgetView();
         S.readError = e.code === 'E_AUTH' ? '请重新登录' : checkingUndo ? '待核验' : '读取失败';
         if(checkingUndo && e.code==='E_CONFLICT')toast('撤销接管 · 结果待核对');

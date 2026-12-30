@@ -1,0 +1,752 @@
+{
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later",
+  "x-contract-version": 4,
+  "success": {
+    "snapshots": {
+      "ok": true,
+      "method": "snapshots",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "dir": "/tmp/fixture",
+      "total": 0,
+      "truncated": false,
+      "latest_epoch": 0,
+      "latest_mtime": null,
+      "snapshots": []
+    },
+    "access_status": {
+      "ok": true,
+      "method": "access_status",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "source": "tailscale_local",
+      "observed_at": "2026-01-01T00:00:00Z",
+      "state": "running",
+      "advertised": true,
+      "approved": false
+    },
+    "access_manage": {
+      "ok": true,
+      "method": "access_manage",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "state": "missing",
+      "revision": "fixture",
+      "install_arch": "amd64",
+      "install_version": "fixture"
+    },
+    "adopt_preview": {
+      "ok": true,
+      "method": "adopt_preview",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "report": {
+        "ok": true,
+        "blockers": 0,
+        "confirm": "fixture",
+        "counts": {},
+        "rebuild": {}
+      }
+    },
+    "secret_list": {
+      "ok": true,
+      "method": "secret_list",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "secrets": []
+    },
+    "secret_set": {
+      "ok": true,
+      "method": "secret_set",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "secret": {
+        "ref": "demo",
+        "type": "token",
+        "configured": true,
+        "host_masked": null,
+        "fingerprint": "masked",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "in_use_by": []
+      }
+    },
+    "secret_delete": {
+      "ok": true,
+      "method": "secret_delete",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "deleted": "demo"
+    },
+    "secret_batch": {
+      "ok": true,
+      "method": "secret_batch",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "revision": 1
+    },
+    "intent_set": {
+      "ok": true,
+      "method": "intent_set",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "revision": 2,
+      "sha256_prefix": "abc000000000"
+    },
+    "web_config": {
+      "ok": true,
+      "method": "web_config",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "present": true,
+      "enabled": true,
+      "port": 8090,
+      "running": true,
+      "reserved_ports": [
+        80,
+        443,
+        9090
+      ]
+    },
+    "web_config_set": {
+      "ok": true,
+      "method": "web_config_set",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "enabled": true,
+      "port": 8090,
+      "restart": "scheduled"
+    },
+    "inbound_rotate": {
+      "ok": true,
+      "method": "inbound_rotate",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "one_time_client": {
+        "ref": "demo",
+        "notice": "fixture"
+      },
+      "export_path": "/tmp/fixture"
+    },
+    "inbound_export": {
+      "ok": true,
+      "method": "inbound_export",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "export_bundle": {
+        "listener_id": "demo",
+        "mode": "fixture",
+        "probe_url": "",
+        "uri": "",
+        "clash_node_yaml": "",
+        "clash_portable_yaml": "",
+        "client_json": {},
+        "notice": "fixture"
+      }
+    },
+    "inbound_network": {
+      "ok": true,
+      "method": "inbound_network",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "available": true,
+      "addresses": [],
+      "vpn": [],
+      "registered": {},
+      "ddns": {},
+      "ports": [
+        24443
+      ]
+    },
+    "nezha_status": {
+      "ok": true,
+      "method": "nezha_status",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "enabled": true,
+      "configured": true,
+      "export_path": "/tmp/fixture",
+      "cache_readable": true,
+      "pulled_at": null,
+      "result_code": null,
+      "reason": null,
+      "warnings": [],
+      "vps": [
+        {
+          "vps_id": 1,
+          "status": "unknown",
+          "reason": "never_pulled",
+          "last_pull_at": null,
+          "last_ok_at": null,
+          "export_fresh": false,
+          "export_available": false,
+          "export_reject": null,
+          "export": null,
+          "discovered": null,
+          "nodes": null
+        }
+      ]
+    },
+    "nezha_import": {
+      "ok": true,
+      "method": "nezha_import",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "revision": 2,
+      "vps_id": 1,
+      "imported": [
+        "demo"
+      ]
+    },
+    "public_result": {
+      "ok": true,
+      "method": "public_result",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "outcome": {
+        "ok": true,
+        "envelope": {
+          "v": 1,
+          "ok": true,
+          "code": "ok"
+        },
+        "saved_revision": 2,
+        "saved_prefix": "abc000000000"
+      }
+    },
+    "dns_reconnect": {
+      "ok": true,
+      "method": "dns_reconnect",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "closed": 0,
+      "complete": true
+    },
+    "media_unpin": {
+      "ok": true,
+      "method": "media_unpin",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "complete": true
+    },
+    "sub_status": {
+      "ok": true,
+      "method": "sub_status",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "available": true,
+      "at": "2026-01-01T00:00:00Z",
+      "subs": []
+    },
+    "service_rules": {
+      "ok": true,
+      "method": "service_rules",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "available": true,
+      "providers": {},
+      "covered": {}
+    },
+    "network_review": {
+      "ok": true,
+      "method": "network_review",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "health": {
+        "recovery_state": "unknown"
+      }
+    },
+    "intent_get": {
+      "ok": true,
+      "method": "intent_get",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "present": false,
+      "valid": true,
+      "revision": 0,
+      "intent": null,
+      "errors": [],
+      "enums": {},
+      "secrets_meta": [],
+      "capabilities": {
+        "features": {},
+        "limits": {},
+        "protocols": [],
+        "acme": false,
+        "ca_fingerprint": false,
+        "ca_fingerprint_protocols": [],
+        "network_preset": false,
+        "probe_scope": false,
+        "vps_protocols": []
+      },
+      "contract": 4,
+      "contract_max": 4
+    },
+    "audit_v4": {
+      "ok": true,
+      "method": "audit_v4",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "mode": "v4",
+      "pass": true,
+      "intent_drift": false,
+      "generation_id": null,
+      "findings": [],
+      "summary": {
+        "fail": 0,
+        "warn": 0,
+        "info": 0
+      }
+    },
+    "render_report": {
+      "ok": true,
+      "method": "render_report",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "mode": "v4",
+      "generation_id": "fixture",
+      "can_apply": true,
+      "findings": [],
+      "diff": {}
+    },
+    "task_start_probe": {
+      "ok": true,
+      "method": "task_start_probe",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "probe"
+    },
+    "task_start_sync": {
+      "ok": true,
+      "method": "task_start_sync",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "sync"
+    },
+    "task_start_apply": {
+      "ok": true,
+      "method": "task_start_apply",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "apply"
+    },
+    "task_start_rollback": {
+      "ok": true,
+      "method": "task_start_rollback",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "rollback"
+    },
+    "task_start_nezha_pull": {
+      "ok": true,
+      "method": "task_start_nezha_pull",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "nezha_pull"
+    },
+    "task_start_adopt": {
+      "ok": true,
+      "method": "task_start_adopt",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "adopt"
+    },
+    "task_start_adopt_restore": {
+      "ok": true,
+      "method": "task_start_adopt_restore",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "adopt_restore"
+    },
+    "task_start_data_refresh": {
+      "ok": true,
+      "method": "task_start_data_refresh",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "data_refresh"
+    },
+    "task_start_sub_update": {
+      "ok": true,
+      "method": "task_start_sub_update",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "sub_update"
+    },
+    "task_start_vps_discover": {
+      "ok": true,
+      "method": "task_start_vps_discover",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "vps_discover"
+    },
+    "task_start_vps_nodes": {
+      "ok": true,
+      "method": "task_start_vps_nodes",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "vps_nodes"
+    },
+    "task_start_acme_renew": {
+      "ok": true,
+      "method": "task_start_acme_renew",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "vps_renew"
+    },
+    "status": {
+      "ok": true,
+      "method": "status",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "schema_version": 1,
+      "config": {
+        "present": false,
+        "state": "unknown"
+      },
+      "runtime": {
+        "state": "unknown"
+      },
+      "memory": {
+        "state": "unknown"
+      },
+      "oom": {
+        "state": "unknown"
+      },
+      "tx": {
+        "pending_present": false,
+        "state_present": false
+      },
+      "uci": {},
+      "warnings": [],
+      "contract": 4,
+      "contract_max": 4,
+      "capabilities": {
+        "acme": false,
+        "ca_fingerprint": false,
+        "ca_fingerprint_protocols": [],
+        "network_preset": false,
+        "probe_scope": false,
+        "vps_protocols": []
+      }
+    },
+    "task_status": {
+      "ok": true,
+      "method": "task_status",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "action": "vps_nodes",
+      "state": "succeeded",
+      "log_tail": [],
+      "list_stage_ms": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "result_code": "VPS_NODES_OK",
+      "exit_code": 0,
+      "finished_at": "2026-01-01T00:00:00Z"
+    },
+    "task_start_public": {
+      "ok": true,
+      "method": "task_start_public",
+      "envelope": {
+        "v": 1,
+        "ok": true,
+        "code": "ok"
+      },
+      "task_id": "t-20260101T000000Z-00000001",
+      "state": "queued",
+      "accepted_at": "2026-01-01T00:00:00Z",
+      "action": "public"
+    }
+  },
+  "failure": {
+    "ok": false,
+    "code": "E_BUSY",
+    "envelope": {
+      "v": 1,
+      "ok": false,
+      "code": "E_BUSY"
+    }
+  },
+  "denied": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": [
+      6
+    ]
+  },
+  "missing": {
+    "snapshots": "dir",
+    "access_status": "source",
+    "access_manage": "state",
+    "adopt_preview": "report",
+    "secret_list": "secrets",
+    "secret_set": "secret",
+    "secret_delete": "deleted",
+    "secret_batch": "method",
+    "intent_set": "revision",
+    "web_config": "present",
+    "web_config_set": "enabled",
+    "inbound_rotate": "one_time_client",
+    "inbound_export": "export_bundle",
+    "inbound_network": "available",
+    "nezha_status": "enabled",
+    "nezha_import": "revision",
+    "public_result": "task_id",
+    "dns_reconnect": "closed",
+    "media_unpin": "complete",
+    "sub_status": "available",
+    "service_rules": "available",
+    "network_review": "health",
+    "intent_get": "present",
+    "audit_v4": "mode",
+    "render_report": "mode",
+    "task_start_probe": "task_id",
+    "task_start_sync": "task_id",
+    "task_start_apply": "task_id",
+    "task_start_rollback": "task_id",
+    "task_start_nezha_pull": "task_id",
+    "task_start_adopt": "task_id",
+    "task_start_adopt_restore": "task_id",
+    "task_start_data_refresh": "task_id",
+    "task_start_sub_update": "task_id",
+    "task_start_vps_discover": "task_id",
+    "task_start_vps_nodes": "task_id",
+    "task_start_acme_renew": "task_id",
+    "status": "schema_version",
+    "task_status": "task_id",
+    "task_start_public": "task_id"
+  },
+  "terminal": [
+    {
+      "action": "vps_renew",
+      "state": "succeeded",
+      "exit_code": 0,
+      "result_code": "VPS_RENEW_OK",
+      "result": {
+        "renewed": false,
+        "not_after": null,
+        "fingerprint_match": null,
+        "fingerprint": null,
+        "last_result": "fixture"
+      }
+    },
+    {
+      "action": "vps_renew",
+      "state": "failed",
+      "exit_code": 1,
+      "result_code": "E_TIMEOUT"
+    },
+    {
+      "action": "vps_renew",
+      "state": "timed_out",
+      "exit_code": 1,
+      "result_code": "E_TIMEOUT"
+    },
+    {
+      "action": "vps_discover",
+      "state": "succeeded",
+      "exit_code": 0,
+      "result_code": "VPS_DISCOVER_OK",
+      "result": {
+        "exported": 1,
+        "skipped": 0,
+        "skip_reasons": []
+      }
+    },
+    {
+      "action": "vps_discover",
+      "state": "failed",
+      "exit_code": 1,
+      "result_code": "E_TIMEOUT"
+    },
+    {
+      "action": "vps_discover",
+      "state": "timed_out",
+      "exit_code": 1,
+      "result_code": "E_TIMEOUT"
+    },
+    {
+      "action": "vps_nodes",
+      "state": "succeeded",
+      "exit_code": 0,
+      "result_code": "VPS_NODES_OK",
+      "result": {
+        "action": "list",
+        "events": [],
+        "exported": 1,
+        "cloud_firewall_hint": [],
+        "notices": [],
+        "router_synced": true
+      }
+    },
+    {
+      "action": "vps_nodes",
+      "state": "failed",
+      "exit_code": 1,
+      "result_code": "E_TIMEOUT"
+    },
+    {
+      "action": "vps_nodes",
+      "state": "timed_out",
+      "exit_code": 1,
+      "result_code": "E_TIMEOUT"
+    }
+  ]
+}

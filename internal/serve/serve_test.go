@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -220,12 +219,8 @@ func TestStaticAllowlistAndHeaders(t *testing.T) {
 func TestConsoleRoute(t *testing.T) {
 	const marker = `data-homenet-route="b"`
 	root := os.Getenv("HN_GENERATED_ROOT")
-	if root == "" {
-		root = t.TempDir()
-		cmd := exec.Command("python3", "../../scripts/release/prepare.py", "--only", "web", "--source-root", "../..", "--output-root", root)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("prepare Web: %v\n%s", err, out)
-		}
+	if !filepath.IsAbs(root) {
+		t.Fatal("expected absolute HN_GENERATED_ROOT")
 	}
 	www := filepath.Join(root, "homenet-web", "www")
 	index, err := os.ReadFile(filepath.Join(www, "index.html"))

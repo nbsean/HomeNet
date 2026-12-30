@@ -66,7 +66,7 @@ local function c3(x)
 end
 
 local s, s_err = homenet_call("status")
-if s and not (c3(s) and type(s.contract) == "number" and s.contract >= 3) then s, s_err = nil, "contract" end
+if s and not (c3(s) and type(s.contract) == "number" and s.contract >= 4 and s.contract <= 4 and type(s.contract_max) == "number" and s.contract_max >= s.contract) then s, s_err = nil, "contract" end
 local a = homenet_call("audit_v4")
 local a_ok = c3(a) and a.ok == true and type(a.summary) == "table"
 	and count(a.summary.fail) ~= nil and count(a.summary.warn) ~= nil
@@ -84,7 +84,10 @@ if not generation and s and type(s.tx) == "table" and type(s.tx.generation_id) =
 end
 
 -- Console entry: web_config (read group). absent / denied / ready.
-local web, w_err = homenet_call("web_config")
+local web, w_err
+if s and s.ok == true and type(s.capabilities) == "table" and s.capabilities.web_config == true then
+	web, w_err = homenet_call("web_config")
+end
 local w_state = "absent"
 local port, enabled, running = 8090, false, false
 if w_err == "denied" then

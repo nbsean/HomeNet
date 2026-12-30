@@ -5,6 +5,10 @@ on:
     branches: [dev, main]
     paths:
       - 'homenet-web/**'
+      - 'frontend/**'
+      - 'tests/js/**'
+      - 'tests/test_luci1_*_lua.py'
+      - 'scripts/tools/export-contracts.py'
       - 'scripts/release/prepare.py'
       - 'scripts/release/release-version.py'
       - '.github/actions/prepare/**'
@@ -29,6 +33,10 @@ on:
   pull_request:
     paths:
       - 'homenet-web/**'
+      - 'frontend/**'
+      - 'tests/js/**'
+      - 'tests/test_luci1_*_lua.py'
+      - 'scripts/tools/export-contracts.py'
       - 'scripts/release/prepare.py'
       - 'scripts/release/release-version.py'
       - '.github/actions/prepare/**'
@@ -78,6 +86,23 @@ jobs:
         run: python3 scripts/release/release-version.py --check-browser
 
       - uses: ./.github/actions/prepare
+      - name: Build both clients without the checkout
+        run: |
+          set -euo pipefail
+          isolated=$(mktemp -d)
+          git archive HEAD frontend homenet-web luci-app-homenet tests/js tests/test_luci1_views_lua.py tests/test_luci1_controller_lua.py scripts/ci/check-luci-strip.js > "$isolated/ui.tar"
+          pin=$(python3 -B scripts/tools/export-contracts.py --commit "$(git rev-parse HEAD)" "$isolated/input.zip")
+          sdk=$(python3 scripts/packages/catalog.py sdk legacy)
+          docker build -t hn-frontend-ci - <<'EOF'
+          FROM node:22.12.0-bookworm
+          RUN apt-get update && apt-get install -y --no-install-recommends lua5.1
+          EOF
+          docker run --rm --network none -v "$isolated:/inputs:ro" -w /ui \
+            -v "$(npm config get cache)/_cacache:/root/.npm/_cacache:ro" \
+            -e PIN="$pin" -e SDK="$sdk" hn-frontend-ci sh -ec '
+              tar xf /inputs/ui.tar
+              python3 -B frontend/build.py --source /ui --output /out --archive /inputs/input.zip --sha256 "$PIN" --sdk-version "$SDK"'
+
       - name: Check generated browser code against readable sources
         run: |
           python3 -B scripts/release/release-version.py --check
@@ -134,6 +159,7 @@ jobs:
           mkdir -p homenet-web/tests/ui/test-results
           docker run --rm --network none --shm-size=1g --user "$(id -u):$(id -g)" \
             -v "$HN_GENERATED_ROOT:/generated:ro" -e HN_GENERATED_ROOT=/generated \
+            -e HN_CONTRACTS=/repo/contracts -e HN_VERSION_FILE=/repo/VERSION \
             -e HOME=/tmp -e CI=1 -e SHARD -v "$PWD:/repo:ro" \
             -v "$PWD/homenet-web/tests/ui/test-results:/repo/homenet-web/tests/ui/test-results" \
             -w /repo/homenet-web/tests/ui homenet-ui-ci sh -ec '
@@ -255,13 +281,7 @@ jobs:
         if: steps.previous.outputs.hit != 'true'
         run: |
           set -eu
-          res=luci-app-homenet/htdocs/luci-static/resources
-          cp -a "$RUNNER_TEMP/payload/data/www/luci-static/resources/." "$res/"
-          for f in $(cd "$RUNNER_TEMP/payload/data/www/luci-static/resources" && find . -type f | sed 's#^\./##' | LC_ALL=C sort); do
-            cmp "$RUNNER_TEMP/payload/data/www/luci-static/resources/$f" "$res/$f"
-          done
-          git diff --stat -- "$res"
-          echo "PLAYWRIGHT_ON_STRIPPED: $(git diff --name-only -- "$res" | wc -l) htdocs files replaced by the release payload"
+          echo "HN_LUCI_RESOURCES=$RUNNER_TEMP/payload/data/www/luci-static/resources" >> "$GITHUB_ENV"
 
       - name: Run Playwright UI audit (stripped release payload)
         if: steps.previous.outputs.hit != 'true'

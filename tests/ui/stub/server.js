@@ -19,8 +19,8 @@ const path = require('node:path');
 
 const PORT = Number(process.env.QA_PORT || 18790);
 const HOST = '127.0.0.1';
-const REPO = path.resolve(__dirname, '..', '..', '..');
-const RES_DIR = path.join(REPO, 'luci-app-homenet', 'htdocs', 'luci-static', 'resources');
+const RES_DIR = process.env.HN_LUCI_RESOURCES;
+if (!path.isAbsolute(RES_DIR)) throw Error('Expected absolute HN_LUCI_RESOURCES');
 const WEB_DIR = path.join(process.env.HN_GENERATED_ROOT, 'homenet-web', 'www');
 const STUB_DIR = __dirname;
 const SID = '0a1b2c3d4e5f60718293a4b5c6d7e8f9';
@@ -52,7 +52,7 @@ function homenet(method) {
 			config: { state: 'configured', loaded_state: 'loaded' }, runtime: { state: 'running', pid: 4242 }, memory: { state: 'loaded' },
 			oom: { state: 'loaded', count: '0' }, tx: { state: 'loaded', phase: 'committed', pending_present: false, state_present: false, generation_id: 'g4-20260101T000000Z-0000000a' }, warnings: [] });
 	case 'intent_get':
-		return ENV('intent_get', { present: true, valid: true, revision: 3, capabilities: CAPS, enums: {}, secrets_meta: [], errors: [],
+		return ENV('intent_get', { contract:4, contract_max:4, present: true, valid: true, revision: 3, capabilities: CAPS, enums: {}, secrets_meta: [], errors: [],
 			intent: { schema_version: 5, revision: 3, airports: [{ id: 's1', role: 'standard', priority: 1, subscription_ref: 'sub_a' }],
 				self_nodes: [], self_pools: [], custom_rules: [], tunnels: [], personal_ref: null,
 				general: { ipv6: true, geodata_loader: 'memconservative', find_process_mode: 'off', health_interval_s: 300, rule_profile: 'standard' },

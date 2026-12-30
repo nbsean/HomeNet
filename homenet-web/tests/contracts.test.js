@@ -42,9 +42,7 @@ function loadApi() {
 
 function schemaFor(method, body) {
   if (body && body.ok === false) return 'error.schema.json';
-  if (['status', 'intent_get', 'audit_v4', 'render_report', 'task_status'].includes(method)) return method + '.schema.json';
-  if (/^task_start_/.test(method)) return 'task_accepted.schema.json';
-  return '';
+  return 'rpc-success.schema.json';
 }
 
 test('contracts: the Web ACL covers the closed RPC inputs exactly once', () => {
@@ -116,10 +114,8 @@ async function checked(method, params = {}) {
     }
   }
   const sch = schemaFor(method, body);
-  if (sch) {
-    assert.strictEqual(C.check(sch, body), '', method + ' vs ' + sch);
-    seen.add(sch);
-  }
+  assert.strictEqual(checkBody(method, body), '', method + ' vs ' + sch);
+  seen.add(C.set[sch].$defs[method]?.$ref || sch);
   checkEnvelope(method, body);
   return body;
 }
@@ -358,4 +354,114 @@ test('api.js: schema-valid stub replies map to the expected view', async () => {
   const acc = await checked('task_start_sync', {});
   const t = A.viewTask(await checked('task_status', { task_id: acc.task_id }), Date.now());
   assert.strictEqual(t.state, 'running');
+});
+
+function checkBody(method, body) {
+  const file = schemaFor(method, body);
+  return body.ok === false ? C.check(file, body) : C.checkNode(file, { $ref: '#/$defs/' + method }, body);
+}
+
+test('all 40 replies, missing fields, failure and transport denial', async () => {
+  const fixtures = C.set['rpc-samples.json'];
+  const methods = Object.keys(METHODS).sort();
+  assert.equal(methods.length, 40);
+  assert.deepEqual(Object.keys(C.set['rpc-success.schema.json'].$defs).sort(), methods);
+  assert.deepEqual(Object.keys(fixtures.success).sort(), methods);
+  const api = loadApi(), A = api._adapter;
+  for (const method of methods) {
+    const body = fixtures.success[method];
+    assert.equal(checkBody(method, body), '', method + ': ' + checkBody(method, body));
+    assert.equal(A.checkReply(body), body);
+    const bad = { ...body };
+    delete bad[fixtures.missing[method]];
+    assert.ok(checkBody(method, bad), method);
+    const failure = { method, ...fixtures.failure };
+    assert.equal(checkBody(method, failure), '');
+    assert.throws(() => A.checkReply(failure), e => e.code === failure.code);
+    assert.throws(() => A.checkReply({ ...failure, code:'E_TIMEOUT' }), e => e.code === 'E_MALFORMED');
+    assert.throws(() => A.checkReply({ ...body, code:'E_BUSY' }), e => e.code === 'E_MALFORMED');
+    const rpc = api.createRpcTransport({session:()=> 'fixture', fetch: async () => ({
+      ok:true, status:200, json:async () => fixtures.denied, text:async () => JSON.stringify(fixtures.denied)
+    })});
+    await assert.rejects(rpc.invoke(method, {}), e => e.code === 'E_DENIED');
+  }
+  for (const result of fixtures.terminal) {
+    const t = { ...fixtures.success.task_status, ...result };
+    assert.equal(checkBody('task_status', t), '');
+    assert.equal(A.viewTask(t, Date.now()).state, t.state === 'succeeded' ? 'ok' : 'failed');
+    for (const change of [{state:'new'}, {result:{router_synced:'yes'}}, {result:{exported:-1}}, {list_stage_ms:[-1]}, {list_stage_ms:[1,2,3,4,5]}])
+      assert.ok(checkBody('task_status', {...t, ...change}));
+  }
+  for (const state of ['future','constructor','__proto__']) assert.equal(A.viewTask({state},0).state,'failed');
+  assert.equal(A.viewAudit({pass:true, findings:[{severity:'future'}]}).pass,false);
+});
+
+test('verified ranges use the active generation, never the advertised maximum as a floor', async () => {
+  const api = loadApi(), policy = C.set['compatibility.json'];
+  assert.deepEqual(policy.write,[4,4]);
+  for (const contract_max of [undefined,3,'4',4.5]) {
+    assert.equal(api.compatible({contract:4,contract_max}),false);
+  }
+  for (const contract of [undefined, 3, 4, 4.5, 5, '4']) {
+    const reply = {contract,contract_max:9};
+    const calls = [];
+    const client = api.createApiClient({invoke: async m => { calls.push(m); return reply; }}, {verifyContract:true});
+    const valid = Number.isInteger(contract) && policy.read[0] <= contract && contract <= policy.read[1];
+    assert.equal(api.compatible(reply),valid);
+    if (!valid) {
+      await assert.rejects(client.getStatus(), e => e.code === 'E_CONTRACT');
+      await assert.rejects(client.query('web_config'), e => e.code === 'E_CONTRACT');
+      await assert.rejects(client.startTask('task_start_sync', {}), e => e.code === 'E_CONTRACT');
+      assert.deepEqual(calls,['status']);
+    }
+  }
+});
+
+test('relogin rechecks a latched contract failure and only unblocks a compatible backend', async () => {
+  const replies = C.set['rpc-samples.json'].success;
+  const blocked = e => e.code === 'E_CONTRACT';
+  for (const contract of [4, 5]) {
+    const calls = [];
+    let current = 5;
+    const client = loadApi().createApiClient({
+      logout() {},
+      login() { current = contract; },
+      async invoke(method) {
+        calls.push(method);
+        return method === 'status' ? { ...replies.status, contract:current, contract_max:5 } : replies[method];
+      }
+    }, {verifyContract:true});
+    await client.getIntent();
+    await assert.rejects(client.getStatus(), blocked);
+    await assert.rejects(client.getIntent(), blocked);
+    assert.deepEqual(calls, ['intent_get', 'status']);
+
+    await client.logout();
+    await client.login();
+    if (contract === 4) {
+      await client.getStatus();
+      await assert.rejects(client.query('web_config'), blocked);
+      await client.getIntent();
+      await client.query('web_config');
+      assert.deepEqual(calls.slice(2), ['status', 'intent_get', 'web_config']);
+    } else {
+      await assert.rejects(client.getStatus(), blocked);
+      await assert.rejects(client.getIntent(), blocked);
+      await assert.rejects(client.startTask('task_start_sync', {}), blocked);
+      assert.deepEqual(calls.slice(2), ['status']);
+    }
+  }
+});
+
+test('writes stay blocked if intent_get disagrees with a verified status', async () => {
+  const calls = [], api = loadApi();
+  const client = api.createApiClient({invoke: async method => {
+    calls.push(method);
+    return { ...C.set['rpc-samples.json'].success[method], contract:method === 'status' ? 4 : 5, contract_max:6 };
+  }}, {verifyContract:true});
+  await client.getStatus();
+  await assert.rejects(client.startTask('task_start_sync', {}), e => e.code === 'E_CONTRACT');
+  await assert.rejects(client.getIntent(), e => e.code === 'E_CONTRACT');
+  await assert.rejects(client.startTask('task_start_sync', {}), e => e.code === 'E_CONTRACT');
+  assert.deepEqual(calls,['status','intent_get']);
 });

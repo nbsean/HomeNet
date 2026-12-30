@@ -33,7 +33,6 @@ APP_DIR = os.path.join(REPO_ROOT, "luci-app-homenet")
 MAKEFILE = os.path.join(APP_DIR, "Makefile")
 import sys
 sys.path.insert(0, REPO_ROOT)
-from packaging.common.files import hooks
 CONTROLLER_LUA = os.path.join(APP_DIR, "root", "usr", "lib", "lua", "luci", "controller", "homenet.lua")
 
 SH = shutil.which("sh")
@@ -254,6 +253,7 @@ def _makefile_define(name: str) -> str:
 
 
 def _staged_hook(name: str) -> str:
+    from packaging.common.files import hooks
     return hooks("luci-app-homenet")[name].decode()
 
 

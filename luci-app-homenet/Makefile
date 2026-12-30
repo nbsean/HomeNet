@@ -11,7 +11,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-homenet
-HN_VERSION:=$(shell python3 ../scripts/packages/catalog.py sdk $(if $(CONFIG_USE_APK),modern,legacy))
+# The assembly supplies HN_VERSION (version, release, minimum core).
 ifeq ($(words $(HN_VERSION)),3)
   PKG_VERSION:=$(word 1,$(HN_VERSION))
   PKG_RELEASE:=$(word 2,$(HN_VERSION))
