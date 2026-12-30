@@ -36,9 +36,6 @@ cache.db
 *.gz
 !internal/intent/service_catalog.gz
 *.bin
-/homenet-web/www/
-/homenet-web/assets/loader.min.js
-/homenet-web/assets/markup.json
 /vps/node-manager.sh
 /scripts/install-openwrt.sh
 /scripts/bootstrap-openclash.sh
@@ -73,17 +70,3 @@ __pycache__/
 # 模板白名单（仅允许脱敏示例文件入库）
 !.env.example
 !*.example.*
-
-# Playwright UI QA (tests/ui)
-tests/ui/node_modules/
-tests/ui/test-results/
-homenet-web/tests/ui/node_modules
-homenet-web/assets/node_modules/
-homenet-web/tests/ui/test-results/
-homenet-web/dist/
-tests/ui/playwright-report/
-
-# VitePress docs build artifacts
-docs/node_modules/
-docs/.vitepress/cache/
-docs/.vitepress/dist/

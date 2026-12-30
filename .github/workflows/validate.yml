@@ -41,7 +41,7 @@ jobs:
           busybox ash tests/test-access-boot.sh
           busybox ash tests/test-console-upgrade.sh
 
-      - name: Verify package versions, install examples, ACLs and feature versions
+      - name: Verify package versions, install examples, ACLs and frontend inputs
         run: python3 scripts/release/release-version.py
 
       - name: Bash & Python syntax check
@@ -67,13 +67,7 @@ jobs:
       - name: ShellCheck static analysis
         run: |
           shellcheck --version
-          shellcheck -S error $(find . "$HN_GENERATED_ROOT" -type f -name '*.sh' -not -path './.git/*')
-
-      - name: Install Lua 5.1 (LuCI 1 controller harness)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends lua5.1
-          lua5.1 -v
+          find . "$HN_GENERATED_ROOT" -type f -name '*.sh' -not -path './.git/*' -print0 | xargs -0 shellcheck -S error
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -84,18 +78,14 @@ jobs:
           sh scripts/release/build-core.sh amd64 "$RUNNER_TEMP/homenet-go"
           echo "HOMENET_GO_BINARY=$RUNNER_TEMP/homenet-go" >> "$GITHUB_ENV"
 
-      - name: Setup Node (pinned; console UI unit tests, node --test only, no npm install)
+      - name: Set up Node for service catalog tests
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.12.0"
 
       - name: Run Python & Bash unit tests
         env:
-          # tests/test_luci1_controller_lua.py fails (never skips) without these.
-          REQUIRE_LUA: "1"
           REQUIRE_SHELLCHECK: "1"
-          # tests/test_ui_static_guard.py runs tests/js/*.test.js; fail, never skip.
-          REQUIRE_NODE: "1"
           # rpcd backend suites run against the Go binary (default go since
           # PR-G4; the sh handler is removed).
           HOMENET_RPCD_IMPL: go
@@ -209,3 +199,35 @@ jobs:
           PY
           "$WORK/bin/sing-box" check -c "$WORK/sb-test.json"
           rm -rf "$WORK"
+
+  services:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.12.0'
+      - uses: ./.github/actions/prepare
+      - name: Verify service relationships and public provider formats
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          base=$(mktemp -d)
+          mkdir -p "$base/scripts/release" "$base/internal/intent"
+          lock=scripts/release/service-families.lock.json
+          # The PR base may predate the script move.
+          prior=$lock
+          git cat-file -e "$BASE_SHA:$lock" || prior=scripts/${lock##*/}
+          git show "$BASE_SHA:$prior" > "$base/$lock"
+          git show "$BASE_SHA:internal/intent/service_names.txt" > "$base/internal/intent/service_names.txt"
+          python3 scripts/release/release-version.py --check-services --service-base "$base" --service-summary "$base/changes.md"
+          if test -s "$base/changes.md"; then
+            cat "$base/changes.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Check catalog refresh and change detection
+        run: python3 -m unittest discover -s tests -p 'test_service_families.py'

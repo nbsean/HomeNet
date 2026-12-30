@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""scripts/ci/size-limits.conf is the one place for size limits; the copies that
-cannot read it (homenet-web may not reference scripts/) must match it, and no
-gate script or workflow may hard-code a limit again."""
+"""Enforce the shared size budgets and growth warnings."""
 
 from __future__ import annotations
 
@@ -37,12 +35,6 @@ class TestSizeLimits(unittest.TestCase):
         baseline, = re.findall(r"(?m)^# (?:v[0-9.]+ shipped|Initial baseline) ([0-9,]+) B\.", read("scripts/ci/size-limits.conf"))
         self.assertEqual(caps["GO_BIN_WARN_ARM64"], int(baseline.replace(",", "")) + caps["WARN_FREE_BYTES"])
         self.assertLess(caps["GO_BIN_WARN_ARM64"], caps["GO_BIN_HARD"])
-        test = read("homenet-web/tests/test_homenet_web_pkg.py")
-        self.assertRegex(test, rf"(?m)^SIZE_CAP = {caps['WWW_SOURCE_CAP']//1024} [*] 1024$")
-        workflow = read(".github/workflows/validate-ui.yml")
-        self.assertIn('test "$www" -le "$WWW_SOURCE_CAP"', workflow)
-        self.assertIn('test "$shipped" -le "$WWW_SHIPPED_CAP"', workflow)
-        self.assertIn('python3 -B scripts/ci/size_limits.py', workflow)
         self.assertEqual(cap, 472 * 1024)
         self.assertIn('limits()["WWW_SHIPPED_CAP"]', read("packaging/common/files.py"))
 
@@ -70,24 +62,17 @@ class TestSizeLimits(unittest.TestCase):
                                                str(caps["GO_BIN_HARD"]-free)], cwd=REPO, text=True)
                 self.assertEqual("size headroom" in out, free < 32768)
 
-    @unittest.skipUnless(os.name == "posix", "shell gate")
     def test_generated_web_boundaries(self):
-        wf = read(".github/workflows/validate-ui.yml")
-        caps = limits()
-        for name, key in (("www", "WWW_SOURCE_CAP"), ("shipped", "WWW_SHIPPED_CAP")):
-            line, = [s.strip() for s in wf.splitlines() if f'test "${name}"' in s]
-            cap = caps[key]
-            for n in (0, cap, cap + 1):
-                command = f". scripts/ci/size-limits.conf; {name}=$1; {line}"
-                proc = subprocess.run(["sh", "-ec", command, "test", str(n)], cwd=REPO)
-                self.assertEqual(proc.returncode == 0, n == cap, (name, n))
-
-        start = wf.index("free=$((WWW_SHIPPED_CAP - shipped))")
-        warning = "\n".join(wf[start:].splitlines()[:2])
-        for free in (32769, 32768, 32767):
-            out = subprocess.check_output(["sh", "-ec", ". scripts/ci/size-limits.conf; shipped=$1; " + warning,
-                                           "test", str(caps["WWW_SHIPPED_CAP"] - free)], cwd=REPO, text=True)
-            self.assertEqual("::warning::" in out, free < caps["WARN_FREE_BYTES"])
+        from scripts.release.frontend import check_sizes, WWW, SHIPPED
+        for prefix, key in ((WWW, "WWW_SOURCE_CAP"), (SHIPPED, "WWW_SHIPPED_CAP")):
+            cap = limits()[key]
+            data = {WWW: b"x", SHIPPED: b"x"}
+            data[prefix] = bytes(cap)
+            check_sizes(data)
+            for n in (0, cap + 1):
+                data[prefix] = bytes(n)
+                with self.assertRaisesRegex(ValueError, key):
+                    check_sizes(data)
 
     @unittest.skipUnless(os.name == "posix", "shell gate")
     def test_keeper_warning_is_separate(self):

@@ -25,7 +25,7 @@ class TestTrackedFilenames(unittest.TestCase):
         step = workflow.split("name: Check sensitive filenames\n")[1].split("\n      - name:")[0]
         # Supply git ls-files output on stdin, including case variants on any filesystem.
         guard = 'git() { test "$*" = ls-files && cat; }\n' + step.split("run: |\n")[1]
-        allowed = [".env.example", "docs/config.example.yaml"]
+        allowed = [".env.example", "examples/config.example.yaml"]
         blocked = ["homenet-web/www/static.bin", "www/static.bin", "other/homenet-web/www/static.bin",
                    "HomeNet-web/www/static.bin", "homenet-web/www/Static.bin",
                    "homenet-web/www/static.BIN", "homenet-web/www/another.bin",
@@ -61,19 +61,23 @@ class TestReleaseWorkflow(unittest.TestCase):
                      "scripts/installer/common.sh", "scripts/installer/bootstrap.sh", ".github/actions/prepare/action.yml",
                      "tests/test_vps_bundle.py", "tests/test_vps_caddy.py", "tests/test_vps_host_binary.py",
                      "tests/test_service_families.py",
-                     "tests/keeper_replay.py", "tests/public_fixture.py", "tests/helpers/vps_assets.py", "scripts/docs/doc-features.json",
-                     "README.md", "README.en.md", "CHANGELOG.md", "docs/getting-started.md",
+                     "tests/keeper_replay.py", "tests/public_fixture.py", "tests/helpers/vps_assets.py", "scripts/release/frontend.py",
+                     "README.md", "README.en.md", "CHANGELOG.md", "frontend.lock.json",
                      ".github/ISSUE_TEMPLATE/bug_report.yml",
                      "internal/compiler/public_sweep.go", "internal/business/business.go",
                      "cmd/homenet/main.go", "cmd/homenet-access/main.go", "cmd/homenet-keeper/main.go",
                      "packaging/common/files.py", "packaging/homenet-access/Makefile",
                      "scripts/ci/check-core-size.sh", "scripts/ci/size_limits.py", "scripts/ci/size-limits.conf",
                      "scripts/release/build-rule-keeper.sh", "scripts/ci/check-keeper.sh", "scripts/release/audit-release.py",
-                     "homenet-web/assets/app.js", "go.mod", "go.sum"):
+                     "tests/test_frontend_boundary.py", "go.mod", "go.sum"):
             self.assertTrue(any(fnmatchcase(path, pattern) for pattern in paths), path)
         self.assertIn('ACCESS_PACKAGE_PINS="$access_pins" sh scripts/release/build-core.sh', self.sh)
         self.assertLess(self.sh.index("scripts/release/prepare.py"), self.sh.index("scripts/packages/build.py remaining"))
-        self.assertEqual(self.wf.count("twice: 'true'"), 2)
+        action = (Path(ROOT) / ".github/actions/prepare/action.yml").read_text()
+        self.assertIn("for n in A B", action)
+        self.assertIn("diff -qr", action)
+        self.assertLess(action.index("frontend.py --fetch"), action.index("prepare.py"))
+        self.assertNotIn("setup-node", action)
         for script in (self.wf, (Path(ROOT) / "scripts/packages/apk/stage.sh").read_text()):
             self.assertIn('-v "$t/generated-$n:/generated:ro" -e HN_GENERATED_ROOT=/generated', script)
         self.assertIn('test_vps_bundle.py', self.wf.split("name: Build A and B offline")[1])
@@ -150,7 +154,7 @@ class TestReleaseWorkflow(unittest.TestCase):
         for arch in suffixes:
             self.assertIn(arch, text)
         self.assertNotIn("](docs/", text)
-        self.assertIn(f"/example/project/blob/v{v}/docs/getting-started.md", text)
+        self.assertIn("/nbsean/HomeNet-docs/blob/main/docs/getting-started.md", text)
         self.assertIn("GPL-3.0-or-later", text)
         for missing in files:
             with self.assertRaises(ValueError):

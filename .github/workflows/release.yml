@@ -20,13 +20,14 @@ on:
       - '.github/ISSUE_TEMPLATE/bug_report.yml'
       - 'README*.md'
       - 'CHANGELOG.md'
-      - 'docs/*.md'
       - 'vps/**'
       - 'openclash/**'
       - 'contracts/**'
       - 'scripts/installer/**'
       - 'scripts/release/prepare.py'
-      - 'scripts/docs/doc-features.json'
+      - 'frontend.lock.json'
+      - 'scripts/release/frontend.py'
+      - 'tests/test_frontend_boundary.py'
       - 'scripts/tools/generate-rpc.py'
       - 'scripts/release/service-families.cjs'
       - 'scripts/release/service-families.lock.json'
@@ -47,8 +48,6 @@ on:
       - 'internal/**'
       - 'cmd/**'
       - 'packaging/**'
-      - 'homenet-web/**'
-      - 'luci-app-homenet/**'
       - 'scripts/ci/check-core-size.sh'
       - 'scripts/release/build-rule-keeper.sh'
       - 'scripts/ci/check-keeper.sh'
@@ -118,7 +117,7 @@ jobs:
           git archive --format=tar -o "$RUNNER_TEMP/src.tar" HEAD
       - uses: ./.github/actions/prepare
         with:
-          twice: 'true'
+          containers: 'true'
       - run: python3 -B scripts/release/release-version.py --check
       - name: Prepare pinned host tools and Go modules
         run: |
@@ -195,7 +194,7 @@ jobs:
           echo "RELEASE_TOOLS=$tools" >> "$GITHUB_ENV"
       - uses: ./.github/actions/prepare
         with:
-          twice: 'true'
+          containers: 'true'
       - name: Match the single release version
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag')
         env:
@@ -335,9 +334,11 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          diff -u <(cd A/out && ls -1 | sort) <(cd B/out && ls -1 | sort)
+          diff -u <(find A/out -mindepth 1 -maxdepth 1 -printf '%f\n' | sort) <(find B/out -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
           n=0
-          for f in $(cd A/out && ls); do
+          shopt -s dotglob nullglob
+          for file in A/out/*; do
+            f=${file##*/}
             cmp "A/out/$f" "B/out/$f" || { echo "FAIL: $f differs between builds" >&2; exit 1; }
             n=$((n + 1))
           done
@@ -433,9 +434,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pub"
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/pub"
           cd "$RUNNER_TEMP"
-          diff -u <((awk '{print $2}' A/out/sha256sums; echo sha256sums) | sort) <(cd pub && ls -1 | sort)
+          diff -u <((awk '{print $2}' A/out/sha256sums; echo sha256sums) | sort) <(find pub -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
           n=0
-          for f in $(cd pub && ls); do
+          shopt -s dotglob nullglob
+          for file in pub/*; do
+            f=${file##*/}
             cmp "pub/$f" "A/out/$f" || { echo "FAIL: published $f differs from the rebuild" >&2; exit 1; }
             n=$((n + 1))
           done

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -27,7 +28,8 @@ class TestRPCCodegen(unittest.TestCase):
         (self.root / SCRIPT).parent.mkdir(parents=True)
         shutil.copyfile(ROOT / SCRIPT, self.root / SCRIPT)
         acl = json.loads((self.contracts / "acl-groups.json").read_bytes())
-        self.outputs = [GO, SERVE, *(p["acl_file"] for p in acl["packages"].values())]
+        self.outputs = [GO, SERVE]
+        self.clients = [p["acl_file"] for p in acl["packages"].values()]
 
     def run_cli(self, mode, *, success=True):
         proc = subprocess.run([sys.executable, "-B", str(self.root / SCRIPT), mode], cwd=self.contracts,
@@ -49,12 +51,16 @@ class TestRPCCodegen(unittest.TestCase):
         self.assertEqual(before, {name: (self.root / name).stat().st_mtime_ns for name in self.outputs})
 
     def test_isolated_targets(self):
-        for target, output in zip(("core", "serve", "luci-app-homenet", "homenet-web"), self.outputs):
+        for target, output in zip(("core", "serve", "luci-app-homenet", "homenet-web"), self.outputs + self.clients):
             folder = self.root / target
             subprocess.run([sys.executable, "-B", self.root / SCRIPT, "--write", "--contracts", self.contracts,
                             "--output-root", folder, "--target", target], check=True)
             self.assertEqual([p for p in folder.rglob("*") if p.is_file()], [folder / output])
-            self.assertEqual((folder / output).read_bytes(), (ROOT / output).read_bytes())
+            if output in self.clients:
+                installed = Path(os.environ["HN_GENERATED_ROOT"]) / output.replace("/root/", "/installed/")
+                self.assertEqual(json.loads((folder / output).read_bytes()), json.loads(installed.read_bytes()))
+            else:
+                self.assertEqual((folder / output).read_bytes(), (ROOT / output).read_bytes())
 
     def test_check_reports_all_drift_without_repairing(self):
         self.run_cli("--write")

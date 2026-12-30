@@ -13,16 +13,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.packages import catalog
-from scripts.release.prepare import MANAGER, manager_path, web_root
+from scripts.release.prepare import MANAGER, manager_path, stage as generated_root
+from scripts.release.frontend import CLIENTS, verify_stage
 from scripts.ci.size_limits import limits, package_limits
+
+
+def frontend_files(package):
+    if package in CLIENTS:
+        return verify_stage(ROOT, generated_root(ROOT, "web"))
+    return None
 
 
 def hooks(package):
     spec = catalog.spec(package)
+    generated = frontend_files(package)
     base = ROOT / spec["source"]
     result = {}
     for name in spec["hooks"]:
-        if (base / "Makefile").is_file():
+        if generated is not None:
+            result[name] = generated[f"{package}/hooks/{name}"]
+        elif (base / "Makefile").is_file():
             block = rf"^define Package/{package}/{name}\n(.*?)^endef$"
             text, = re.findall(block, (base / "Makefile").read_text(), re.M | re.S)
             result[name] = text.replace("$$", "$").encode()
@@ -43,22 +53,16 @@ def source_bytes(src):
         return boot.replace(marker, marker + (base / "paths.sh").read_bytes()).replace(b"# shellcheck shell=sh\n", b"")
     if src == MANAGER:
         path = manager_path(ROOT)
-    elif src.startswith("homenet-web/www/"):
-        path = web_root(ROOT) / src
     else:
         path = ROOT / src
     if not path.is_file() or path.is_symlink() or not path.stat().st_size:
         raise ValueError("Missing or empty payload: " + src)
-    if path.suffix in (".css", ".js"):
-        package, _, rel = src.partition("/")
-        script = "strip-www.awk" if package == "homenet-web" else "strip.awk"
-        return subprocess.check_output(["awk", "-v", "mode=" + path.suffix[1:], "-v",
-            "rel=" + rel.replace("htdocs/", "www/"), "-f", ROOT / package / script, path])
     return path.read_bytes()
 
 
 def payload(spec, binary):
     result = {}
+    generated = frontend_files(spec["name"])
     for row in spec["files"]:
         mode, dest, src = row.split()
         if dest in result or not re.fullmatch(r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*", dest) or ".." in dest:
@@ -66,7 +70,10 @@ def payload(spec, binary):
         if mode == "symlink":
             result[dest] = ("link", 0o777, src.encode())
         else:
-            data = binary if src == "@BINARY@" else source_bytes(src)
+            if generated is not None:
+                data = generated[src]
+            else:
+                data = binary if src == "@BINARY@" else source_bytes(src)
             if not data:
                 raise ValueError("Missing file: " + dest)
             result[dest] = ("file", int(mode, 8), data)
@@ -103,10 +110,6 @@ def stage(folder, files, epoch):
 
 
 def build(asset, out, binary=None):
-    if asset.package == "homenet-web":
-        source = sum(p.stat().st_size for p in (web_root(ROOT) / "homenet-web/www").iterdir() if p.is_file())
-        if not 0 < source <= limits()["WWW_SOURCE_CAP"]:
-            raise ValueError("Generated www/ exceeds the source budget")
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "1767225600"))
     if not 0 <= epoch <= 2**32-1:
         raise ValueError("Invalid SOURCE_DATE_EPOCH")

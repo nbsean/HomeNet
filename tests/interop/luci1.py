@@ -4,12 +4,15 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# Use the harness from the separately reviewed HomeNet-web checkout.
+web = Path(os.environ["HN_WEB_SOURCE"]).resolve(strict=True)
+sys.path.insert(0, str(web / "tests"))
 from test_luci1_views_lua import compile_template, HARNESS, LUA, SID
 
 

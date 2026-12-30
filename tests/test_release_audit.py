@@ -68,7 +68,10 @@ class ReleaseAudit(unittest.TestCase):
             (root / "scripts").mkdir()
             for name, data in scripts.items():
                 (root / "scripts" / name).write_bytes(data)
-            shutil.copytree(prepare.web_root(catalog.ROOT) / "homenet-web", root / "homenet-web")
+            stage = prepare.web_root(catalog.ROOT)
+            for name in ("frontend", "homenet-web", "luci-app-homenet"):
+                shutil.copytree(stage / name, root / name)
+            shutil.copyfile(stage / "manifest.json", root / "manifest.json")
             with patch.dict(os.environ, HN_GENERATED_ROOT=str(root)):
                 for read, name in [(prepare.installers, "scripts/" + n) for n in scripts] + [
                         (prepare.web_root, "homenet-web/www/app.js"),

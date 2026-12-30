@@ -6,8 +6,10 @@ const {spawn} = require('node:child_process');
 const {randomBytes,createHash} = require('node:crypto');
 const {once} = require('node:events');
 const {chromium} = require('playwright');
-const {contracts} = require('../../homenet-web/tests/schema-lite.js');
 const path = require('node:path');
+// Use the same reviewed HomeNet-web checkout as the LuCI harness.
+assert.ok(path.isAbsolute(process.env.HN_WEB_SOURCE || ''), 'set HN_WEB_SOURCE');
+const {contracts} = require(path.join(process.env.HN_WEB_SOURCE, 'homenet-web', 'tests', 'schema-lite.js'));
 const origin = 'http://127.0.0.1:18821';
 const hash = data => createHash('sha256').update(data).digest('hex');
 

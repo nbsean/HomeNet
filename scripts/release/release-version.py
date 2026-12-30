@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Refresh package versions, release documentation, service relationships (Node) and screenshots (Docker)."""
+"""Refresh package versions, release documentation, service relationships (Node)."""
 from __future__ import annotations
 
 import argparse
@@ -25,10 +25,6 @@ sys.path.insert(0, str(ROOT))
 from scripts.ci.size_limits import parse_limits
 from scripts.release import prepare
 from scripts.release.release_docs import PACKAGES, documentation
-
-
-def generated():
-    return prepare.stage(ROOT, "web")
 
 
 NUMBER = r"\d+\.\d+\.\d+"
@@ -82,11 +78,7 @@ def digest(data):
 
 NAMES = "internal/intent/service_names.txt"
 REVISION = "internal/compiler/service_revision.txt"
-ROUTES = "homenet-web/assets/services.json"
-BUNDLE = "homenet-web/www/lang-en.js"
-STATIC = "homenet-web/www/static.bin"
-INDEX = "homenet-web/www/index.html"
-ASSET_ID = "homenet-web/www/asset.txt"
+ROUTES = "internal/intent/services.json"
 API = f"https://api.github.com/repos/{UPSTREAM}"
 
 
@@ -140,9 +132,6 @@ def web_catalog(names):
     return (json.dumps(groups, ensure_ascii=False, indent=2) + "\n").encode()
 
 
-CSS = "homenet-web/www/app.css"
-
-
 def pack_catalog(names, families):
     """Bounded, deterministic gzip resource for the router. Text remains authoritative."""
     raw = names + b"\0" + families
@@ -152,11 +141,6 @@ def pack_catalog(names, families):
     data = encoder.compress(raw) + encoder.flush()
     # Normalize the OS byte so the artifact is portable across build hosts.
     return data[:9] + b"\xff" + data[10:]
-
-
-def pack_web(groups):
-    from frontend import web
-    return web.pack_web(ROOT, generated(), groups)
 
 
 def verify_business_sources():
@@ -325,11 +309,7 @@ RELEASE = r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}(?:-rc[.][1-9][0-9]*)?"
 
 def targets(version):
     # Keep the offline rescue instructions aligned with the checked-out tag.
-    for script in ("scripts/installer/common.sh",
-                   "luci-app-homenet/htdocs/luci-static/resources/view/homenet/console.js",
-                   "luci-app-homenet/root/usr/lib/lua/luci/view/homenet/overview.htm"):
-        prefix = r"(?<=v)" if script.startswith("scripts/") else r"(?<=--version v)"
-        yield script, prefix + RELEASE, version
+    yield "scripts/installer/common.sh", r"(?<=v)" + RELEASE, version
     # Native package metadata is rendered on demand from VERSION.
     yield ".github/ISSUE_TEMPLATE/bug_report.yml", rf"(?<=homenet ){RELEASE}|(?<=homenet-web ){RELEASE}", version
 
@@ -378,27 +358,13 @@ def arm64_limits(text, tag, previous=None):
     return re.sub(r"^GO_BIN_WARN_ARM64=\d+$", f"GO_BIN_WARN_ARM64={warn}", updated, flags=re.M)
 
 
-def verify_browser(root):
-    image = (root / "scripts/docs/doc-screenshots.Dockerfile").read_text(encoding="utf-8")
-    versions = re.findall(r"^FROM mcr\.microsoft\.com/playwright:v([0-9.]+)-noble@sha256:[0-9a-f]{64}$", image, re.M)
-    for directory in ("homenet-web/tests/ui", "tests/ui"):
-        ui = root / directory
-        version = json.loads((ui / "package.json").read_bytes())["devDependencies"]["@playwright/test"]
-        packages = json.loads((ui / "package-lock.json").read_bytes())["packages"]
-        if (not re.fullmatch(NUMBER, version) or versions != [version] or
-                packages[""]["devDependencies"]["@playwright/test"] != version or
-                any(packages.get("node_modules/" + p, {}).get("version") != version
-                    for p in ("@playwright/test", "playwright", "playwright-core"))):
-            raise SystemExit(f"Playwright version mismatch in {directory}. Update both UI manifests, locks and the pinned screenshot image together.")
-
-
 def verify_release_python(root):
     """Catch unsupported syntax and eagerly evaluated annotations before release preparation."""
     if sys.version_info < (3, 9):
         raise SystemExit("Release preparation requires Python 3.9 or newer")
     for relative in ("release/release-version.py", "release/release_docs.py", "release/release_notes.py",
                      "ci/size_limits.py", "release/audit-release.py", "release/release-metrics.py",
-                     "release/prepare.py"):
+                     "release/prepare.py", "release/frontend.py"):
         src = root / "scripts" / relative
         script = src.name
         try:
@@ -408,34 +374,6 @@ def verify_release_python(root):
         if not any(isinstance(n, ast.ImportFrom) and n.module == "__future__"
                    and any(a.name == "annotations" for a in n.names) for n in tree.body):
             raise SystemExit(f"Missing Python 3.9 annotations import in {script}")
-
-
-def screenshots(web):
-    """Return a complete set before modifying the checkout. Pin fonts, browser and architecture."""
-    image = subprocess.check_output([
-        "docker", "build", "--platform", "linux/amd64", "--quiet", "-f",
-        str(ROOT / "scripts/docs/doc-screenshots.Dockerfile"), str(ROOT / "homenet-web/tests/ui"),
-    ], text=True).strip()
-    with tempfile.TemporaryDirectory() as out:
-        command = ["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64", "-e", "HN_GENERATED_ROOT=/repo",
-                   "-e", "HN_CONTRACTS=/repo/contracts", "-e", "HN_VERSION_FILE=/repo/VERSION"]
-        for item in ("VERSION", "contracts/README.md", "homenet-web/www", "homenet-web/tests/paths.js",
-                     "homenet-web/tests/ui/stub", "homenet-web/tests/ui/package-lock.json",
-                     "scripts/docs/capture-doc-screenshots.js"):
-            root = generated() if item == "homenet-web/www" else ROOT
-            command.extend(["--mount", f"type=bind,source={root / item},target=/repo/{item},readonly"])
-        for name, content in web.items():
-            if content is not None and content != (generated() / name).read_bytes():
-                proposed = Path(out) / Path(name).name
-                proposed.write_bytes(content)
-                command.extend(["--mount", f"type=bind,source={proposed},target=/repo/{name},readonly"])
-        subprocess.run(command + [
-            "--mount", f"type=bind,source={out},target=/output", image,
-            "node", "/repo/scripts/docs/capture-doc-screenshots.js",
-        ], check=True)
-        names = ("overview", "overview-dark", "biz", "routes", "inbound", "maintenance")
-        return {f"docs/assets/console-{name}.png": (Path(out) / f"console-{name}.png").read_bytes()
-                for name in names}
 
 
 def rule_impact(names, families):
@@ -499,17 +437,13 @@ def main():
     parser.add_argument("--check", action="store_true", help="verify without modifying sources (default)")
     parser.add_argument("--write", action="store_true", help="refresh all release inputs")
     parser.add_argument("--previous-build", type=Path, help="use the previous audited release directory for --write")
-    parser.add_argument("--check-screenshots", action="store_true", help="also reproduce and verify screenshots")
     parser.add_argument("--check-services", action="store_true", help="reproduce pinned service relationships")
     parser.add_argument("--service-base", type=Path, help="compare with a base snapshot tree during --check-services")
     parser.add_argument("--service-summary", type=Path, help="save changed public service counts as Markdown")
     parser.add_argument("--service-preview", type=Path, help="compare the pinned and upstream public GeoSite snapshots locally")
     parser.add_argument("--services", nargs="+", help="choose up to 32 public catalog IDs for --service-preview")
     parser.add_argument("--write-docs", action="store_true", help="update only release documentation offline")
-    parser.add_argument("--write-web", action="store_true", help="rebuild only offline Web assets")
-    parser.add_argument("--screenshot-diff-dir", type=Path, help="Save changed mock screenshots when verification fails")
     parser.add_argument("--rule-impact", type=Path, help="write a service delta before changing files, or use with --write")
-    parser.add_argument("--check-browser", action="store_true", help="check release Python compatibility, Playwright lock and image")
     args = parser.parse_args()
     if args.check and len(sys.argv) != 2:
         parser.error("--check must be used alone")
@@ -528,37 +462,16 @@ def main():
         parser.error("--service-summary requires --write or --service-base")
     if args.service_summary and args.rule_impact and args.service_summary.resolve() == args.rule_impact.resolve():
         parser.error("use different files for --service-summary and --rule-impact")
-    if args.check_browser:
-        if len(sys.argv) != 2:
-            parser.error("--check-browser must be used alone")
-        verify_release_python(ROOT)
-        verify_browser(ROOT)
-        return
-    if args.rule_impact and (args.write_web or args.write_docs or args.check_services or args.check_screenshots):
+    if args.rule_impact and (args.write_docs or args.check_services):
         parser.error("use --rule-impact alone or with --write")
     if args.rule_impact and not args.write:
         write_impact(args.rule_impact, service_files(True, preview=True)[0])
         return
-    if args.write_docs and (args.write_web or args.write or args.check_services or args.check_screenshots):
+    if args.write_docs and (args.write or args.check_services):
         parser.error("--write-docs must be used alone")
-    if args.write_web:
-        if args.write or args.check_services or args.check_screenshots:
-            parser.error("--write-web must be used alone")
-        root = prepare.selected_root(ROOT)
-        outputs = pack_web(web_catalog((ROOT / NAMES).read_bytes()))
-        for name, data in outputs.items():
-            target = root / name
-            if target.resolve() != target or target.is_symlink() or (target.exists() and target.stat().st_nlink != 1):
-                raise ValueError("Unsafe generated Web target")
-            if not target.exists() or target.read_bytes() != data:
-                target.write_bytes(data)
-                print(f"Updated {name}")
-        return
-    if args.write and (args.check_screenshots or args.check_services):
+    if args.write and args.check_services:
         parser.error("--write cannot be combined with read-only checks")
-    if args.write or args.check_screenshots:
-        verify_release_python(ROOT)
-        verify_browser(ROOT)
+    verify_release_python(ROOT)
     version = (ROOT / "VERSION").read_text().strip()
     if not re.fullmatch(RELEASE, version):
         parser.error("expected X.Y.Z or X.Y.Z-rc.N in VERSION")
@@ -604,23 +517,14 @@ def main():
         assets[FAMILIES] if FAMILIES in assets else (ROOT / FAMILIES).read_bytes())
     prepare.manager_path(ROOT)
     prepare.installers(ROOT)
-    web = pack_web(assets.get(ROUTES) or (ROOT / ROUTES).read_bytes())
-    for name, data in web.items():
-        if not args.write and (generated() / name).read_bytes() != data:
-            raise SystemExit("Stale generated " + name)
-    assets[prepare.PIN] = prepare.web_digest(ROOT, generated(), web)
-    if args.write or args.check_screenshots:
-        assets.update(screenshots(web))
+    # A new service snapshot must be exportable before the next frontend release.
+    if not args.write:
+        prepare.web_root(ROOT)
     for name, data in assets.items():
         target = ROOT / name
         if not target.exists() or target.read_bytes() != data:
             changes[name] = data
     if changes and not args.write:
-        if args.check_screenshots and args.screenshot_diff_dir:
-            for name, data in changes.items():
-                if name.startswith("docs/assets/console-") and name.endswith(".png"):
-                    args.screenshot_diff_dir.mkdir(parents=True, exist_ok=True)
-                    (args.screenshot_diff_dir / Path(name).name).write_bytes(data)
         raise SystemExit("run python3 scripts/release/release-version.py --write for " + ", ".join(changes))
     if args.rule_impact:
         write_impact(args.rule_impact, assets)
@@ -635,10 +539,6 @@ def main():
                 path.write_bytes(summary.encode())
         print(summary)
     write_changes(changes)
-    if args.write:
-        for name, data in web.items():
-            if (generated() / name).read_bytes() != data:
-                (generated() / name).write_bytes(data)
 
 
 def write_changes(changes):

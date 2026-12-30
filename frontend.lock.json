@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "repository": "nbsean/HomeNet-web",
+  "version": "1.0.0-rc.6",
+  "commit": "8a2d8652598348101af1b039139b74115e434b24",
+  "workflow": ".github/workflows/release-frontend.yml",
+  "archive_sha256": "c4f4d0ea618218b07c0350b3881ce3b044e10170b462b9ea0326a141686914d7",
+  "manifest_sha256": "65a75728c730458d3adf53c09a815c26d69167316b3c254bee9d50559d9ecd07",
+  "inventory_sha256": "9d4f420aca2ed7f5e3da0a7d697bc1d3b2af4d2c615f99a956fb652c82d16523",
+  "web_sha256": "9335caebccdf498719c518d0099a272333f2f85a36a43291e499bcb88edad759",
+  "contracts_commit": "7e4f25b25fce93823f60877714d6742547d9ef86",
+  "contracts_sha256": "f8c6e6eccc16ea87011b281a816b32eac6f543dfab7abe0079a94b67913fc349",
+  "services_sha256": "82ccb34a39619a6cb8f4a39fe1c155693724fe144f5578fcd7b2f8bd178d59f5",
+  "static_sha256": "6005346643e391041d96ef0d5a6a43904eb01ec0edd848c1169081d93b3fc966"
+}

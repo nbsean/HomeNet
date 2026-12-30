@@ -20,7 +20,7 @@ from pathlib import Path
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
 ACL = json.loads((CONTRACTS / "acl-groups.json").read_bytes())
 PACKAGE = ACL["packages"]["luci-app-homenet"]
-ACL_JSON = CONTRACTS.parent / PACKAGE["acl_file"]
+ACL_JSON = Path(os.environ["HN_GENERATED_ROOT"]) / PACKAGE["acl_file"].replace("/root/", "/installed/")
 READ_GROUP = PACKAGE["group_names"]["read"]
 EXPECTED = {
     PACKAGE["group_names"][name]: (group["acl_mode"], set(group["methods"]))

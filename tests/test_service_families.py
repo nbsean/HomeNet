@@ -46,37 +46,12 @@ def snapshot(*extra):
 def copy_preflight(root):
     for script in ("release/release-version.py", "release/release_docs.py", "release/release_notes.py",
                    "ci/size_limits.py", "release/audit-release.py", "release/release-metrics.py",
-                   "release/prepare.py", "docs/doc-screenshots.Dockerfile", "docs/capture-doc-screenshots.js"):
+                   "release/prepare.py", "release/frontend.py"):
         (root / "scripts" / script).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "scripts" / script, root / "scripts" / script)
-    for ui in (Path("homenet-web/tests/ui"), Path("tests/ui")):
-        (root / ui).mkdir(parents=True, exist_ok=True)
-        for name in ("package.json", "package-lock.json"):
-            shutil.copyfile(ROOT / ui / name, root / ui / name)
 
 
 class Preflight(unittest.TestCase):
-    def test_browser_pin_mismatch(self):
-        release.verify_browser(ROOT)
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            copy_preflight(root)
-            path = root / "scripts/docs/doc-screenshots.Dockerfile"
-            path.write_text("FROM mcr.microsoft.com/playwright:v1.0.0-noble@sha256:" + "0" * 64)
-            with self.assertRaisesRegex(SystemExit, "Playwright version mismatch"):
-                release.verify_browser(root)
-
-    def test_second_ui_lock_drift(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            copy_preflight(root)
-            path = root / "tests/ui/package-lock.json"
-            data = json.loads(path.read_bytes())
-            data["packages"]["node_modules/playwright-core"]["version"] = "0.0.1"
-            path.write_text(json.dumps(data))
-            with self.assertRaisesRegex(SystemExit, "version mismatch in tests/ui"):
-                release.verify_browser(root)
-
     def test_release_python_minimum(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -89,42 +64,6 @@ class Preflight(unittest.TestCase):
             path.write_text("from __future__ import annotations\nmatch x:\n    case _: pass\n")
             with self.assertRaisesRegex(SystemExit, "3.9 syntax"):
                 release.verify_release_python(root)
-
-    def test_installed_runtime_must_match_before_capture(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            copy_preflight(root)
-            ui = root / "homenet-web/tests/ui"
-            pin = json.loads((ui / "package.json").read_bytes())["devDependencies"]["@playwright/test"]
-            modules = ui / "node_modules"
-            for name in ("@playwright/test", "playwright", "playwright-core"):
-                directory = modules / name
-                directory.mkdir(parents=True)
-                pkg = directory / "package.json"
-                pkg.write_text(json.dumps({"version": pin}))
-            index = modules / "@playwright/test/index.js"
-            index.write_text("exports.chromium={launch:async()=>({version:()=> '123',close:async()=>{}})}")
-            def runtime(version):
-                (modules / "playwright-core/browsers.json").write_text(json.dumps(
-                    {"browsers": [{"name": "chromium-headless-shell", "browserVersion": version}]}))
-                return subprocess.run(["node", "scripts/docs/capture-doc-screenshots.js", "--check-runtime"],
-                                      cwd=root, capture_output=True, text=True)
-            result = runtime("123")
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("Chromium runtime", runtime("124").stderr)
-            pkg.write_text('{"version":"1.0.0"}')
-            self.assertIn("playwright-core runtime", runtime("123").stderr)
-
-    def test_screenshot_trigger_covers_inputs(self):
-        workflow = (ROOT / ".github/workflows/doc-screenshots.yml").read_text(encoding="utf-8")
-        for source in ("contracts/README.md", "homenet-web/tests/paths.js", "homenet-web/assets/**",
-                       "homenet-web/tests/ui/stub/**", "scripts/release/release_notes.py"):
-            self.assertIn(f"      - '{source}'", workflow)
-        services = workflow.split("\n  services:\n", 1)[1]
-        for field in ("github.event.pull_request.base.sha", "fetch-depth: 2", "--service-base",
-                      "--service-summary", "GITHUB_STEP_SUMMARY"):
-            self.assertIn(field, services)
-        self.assertNotIn("upload-artifact", services)
 
     def test_only_transient_fetches_retry(self):
         def failure(code, headers):
@@ -204,7 +143,7 @@ class AssetNotices(unittest.TestCase):
         notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_bytes()
         heading = b"## Service selector assets"
         self.assertEqual(notices.count(heading), 1)
-        self.assertEqual((ROOT / "homenet-web/assets/NOTICE.md").read_bytes(),
+        self.assertEqual((release.prepare.web_root(ROOT) / "homenet-web/installed/usr/share/doc/homenet-web/NOTICE.md").read_bytes(),
                          notices[notices.index(heading):])
 
 
@@ -231,16 +170,14 @@ class ServiceRelease(unittest.TestCase):
         shutil.copyfile(ROOT / "vps/caddy.lock.json", self.root / "vps/caddy.lock.json")
         shutil.copyfile(ROOT / "vps/acme-renew.sh", self.root / "vps/acme-renew.sh")
         web = self.root / release.ROUTES
-        shutil.copytree(ROOT / "homenet-web/assets", web.parent, ignore=shutil.ignore_patterns("node_modules"))
         self.stage = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        shutil.copytree(release.prepare.web_root(ROOT) / "homenet-web", self.stage / "homenet-web")
-        shutil.copytree(ROOT / "packaging/spec", self.root / "packaging/spec")
         self.enterContext(patch.dict(os.environ, HN_GENERATED_ROOT=str(self.stage)))
         self.enterContext(patch.object(release.prepare, "installers", return_value={}))
         (self.stage / "vps").mkdir()
         (self.stage / release.prepare.MANAGER).write_bytes(release.prepare.render_manager(self.root))
         web.write_text('[["test", "google google-gemini"]]')
-        self.screens = self.enterContext(patch.object(release, "screenshots", return_value={}))
+        self.enterContext(patch.object(release.prepare, "web_root", return_value=self.stage))
+        self.validation = self.enterContext(patch.object(release, "verify_business_sources", wraps=release.verify_business_sources))
         self.enterContext(patch.object(release, "ROOT", self.root))
         self.enterContext(patch.object(release, "targets", return_value=[]))
         self.enterContext(patch.object(release, "documentation", return_value={}))
@@ -316,7 +253,7 @@ class ServiceRelease(unittest.TestCase):
 
     def test_public_preview_is_local_and_keeps_previous_report_on_error(self):
         self.invoke("--write")
-        targets = [self.lock, self.table, self.root / release.NAMES, self.stage / release.BUNDLE, self.stage / release.STATIC]
+        targets = [self.lock, self.table, self.root / release.NAMES, self.root / release.ROUTES]
         prior = [p.read_bytes() for p in targets]
         path = self.root / "preview.json"
         self.invoke("--service-preview", path)
@@ -336,7 +273,7 @@ class ServiceRelease(unittest.TestCase):
         self.invoke("--service-preview", path, "--services", "google-gemini")
         self.assertEqual(path.stat().st_mtime, 1700000000)
         for flags in [("--services", "missing"), ("--services", "google", "google"),
-                      ("--write",), ("--write-web",), ("--check-services",)]:
+                      ("--write",), ("--check-services",)]:
             with self.assertRaises(SystemExit):
                 self.invoke("--service-preview", path, *flags)
         self.snapshots["1" * 40] = b"damaged"
@@ -404,8 +341,8 @@ class ServiceRelease(unittest.TestCase):
             self.invoke("--write", "--service-summary", report)
         self.assertEqual(report.read_text(), "existing file")
         self.assertEqual(saved, (self.table.read_bytes(), self.lock.read_bytes()))
-        self.screens.side_effect = RuntimeError("capture failed")
-        with self.assertRaisesRegex(RuntimeError, "capture failed"):
+        self.validation.side_effect = RuntimeError("validation failed")
+        with self.assertRaisesRegex(RuntimeError, "validation failed"):
             self.invoke("--write", "--service-summary", report)
         self.assertEqual(report.read_text(), "existing file")
 
@@ -462,7 +399,7 @@ class ServiceRelease(unittest.TestCase):
     def test_preview_removed_service_without_mutating_inputs(self):
         self.invoke("--write")
         inputs = [self.lock, self.table, *(self.root / name for name in (
-            release.NAMES, release.REVISION, release.ROUTES, release.CATALOG)), self.stage / release.BUNDLE, self.stage / release.STATIC]
+            release.NAMES, release.REVISION, release.ROUTES, release.CATALOG))]
         before = [f.read_bytes() for f in inputs]
         self.commit = "2" * 40
         self.names = ["google", "replacement"]
@@ -487,71 +424,6 @@ class ServiceRelease(unittest.TestCase):
             preview()
         self.assertEqual([f.read_bytes() for f in inputs], before)
         self.assertEqual(report.stat().st_mtime_ns, stamp)
-
-    def test_web_only_is_offline_and_idempotent(self):
-        self.invoke("--write")
-        with patch.object(release, "fetch", side_effect=AssertionError("unexpected network")):
-            outputs = [self.stage / name for name in (release.BUNDLE, release.STATIC, release.CSS,
-                                                     release.INDEX, release.ASSET_ID)]
-            before = [p.read_bytes() for p in outputs]
-            for output in outputs:
-                output.write_bytes(b"stale")
-            self.invoke("--write-web")
-            self.assertEqual([p.read_bytes() for p in outputs], before)
-            stamps = [p.stat().st_mtime_ns for p in outputs]
-            self.invoke("--write-web")
-            self.assertEqual([p.stat().st_mtime_ns for p in outputs], stamps)
-            outputs[1].write_bytes(b"truncated")
-            with self.assertRaisesRegex(SystemExit, r"static\.bin"):
-                self.invoke()
-            self.assertEqual(outputs[1].read_bytes(), b"truncated")
-
-    def test_all_assets_invalidate_index_and_loader_even_for_same_length_changes(self):
-        self.invoke("--write-web")
-        www = (self.stage / release.INDEX).parent
-        original = (www / "asset.txt").read_bytes()
-        for script in sorted(www.glob("*.js")):
-            if script.name == "lang-en.js":
-                continue
-            data = script.read_bytes()
-            script.write_bytes(b"!" + data[1:])
-            self.invoke("--write-web")
-            key = (www / "asset.txt").read_bytes()
-            self.assertNotEqual(original, key, script.name)
-            self.assertIn(key, (www / "lang-en.js").read_bytes())
-            self.assertEqual((www / "index.html").read_bytes().count(b"?v=" + key), 6)
-            script.write_bytes(data)
-        self.invoke("--write-web")
-        self.assertEqual((www / "asset.txt").read_bytes(), original)
-
-    def test_offline_labels_round_trip_in_the_shipped_decoder(self):
-        # Both index widths, surrogate pairs, reserved markers, overlapping
-        # phrases and integer keys (JS enumerates those in numeric order).
-        label = 'DATA_EN / " ' + chr(96) + ' 🎧 ' + ''.join(chr(0x4E00 + i) for i in range(960))
-        # Split this surrogate pair exactly at the loader's 8 KiB boundary.
-        pad = 'x' * (4095 - len('[{"pad":"')) + '🎧'
-        messages = {"pad": pad, "titles": {"wide": label, "ascii": "DATA_B91",
-                                           "9": '打开页面 / 打开', "1": '关闭页面 / 打开'}}
-        markup = {"a": ['<b title="打开">关闭</b>', '\0\1\2\ue000\ue001\uf8ff', '\\ue000']}
-        en = {"打开": "open", "打开页面": "open page", "关闭页面": "close page",
-              "关闭": "close", "未引用": "unused"}
-        source = self.root / "homenet-web/assets/messages.json"
-        source.write_bytes(json.dumps(messages).encode())
-        (self.stage / "homenet-web/assets/markup.json").write_bytes(json.dumps(markup).encode())
-        source.with_name("en.json").write_bytes(json.dumps(en).encode())
-        self.invoke("--write-web")
-        bundle = self.stage / release.BUNDLE
-        out = subprocess.check_output([
-            "node", "-e",
-            "const fs = require('node:fs'), vm = require('node:vm');"
-            "let dict; const ctx = vm.createContext({TextDecoder,HomeNetI18n:{setDict(d){dict=d}}});"
-            "vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);"
-            "const Bytes = vm.runInContext('Uint8Array',ctx);"
-            "ctx.HomeNetLoad(new Bytes(fs.readFileSync(process.argv[2])));"
-            "process.stdout.write(JSON.stringify([ctx.HomeNetMessages,ctx.HomeNetFragments,dict]));",
-            str(bundle), str(self.stage / release.STATIC),
-        ])
-        self.assertEqual(json.loads(out), [messages, markup, en])
 
     def test_selected_domain_deltas_are_local_and_bounded(self):
         old, new = self.root / "base.dat", self.root / "candidate.dat"
@@ -594,7 +466,7 @@ class ServiceRelease(unittest.TestCase):
         self.commit = "2" * 40
         self.names.append("example")
         self.data = snapshot("outside.example") + site("example","example.org")
-        files = [self.table,self.lock,self.root / release.NAMES,self.stage / release.BUNDLE,self.stage / release.STATIC]
+        files = [self.table,self.lock,self.root / release.NAMES, self.root / release.ROUTES]
         before = [p.read_bytes() for p in files]
         out = self.root / "rules.json"
         with patch.object(sys, "argv", ["release-version.py", "--rule-impact", str(out)]):
@@ -647,9 +519,9 @@ class ServiceRelease(unittest.TestCase):
             self.invoke("--check-services")
         self.assertEqual(self.table.read_bytes(), b"stale\n")
 
-    def test_invalid_input_and_screenshot_failure_leave_files_untouched(self):
+    def test_invalid_input_and_validation_failure_leave_files_untouched(self):
         self.invoke("--write")
-        files = [self.table, self.lock, self.stage / release.BUNDLE, self.stage / release.STATIC]
+        files = [self.table, self.lock, self.root / release.ROUTES]
         before = [p.read_bytes() for p in files]
         self.data = b"bad"
         with self.assertRaisesRegex(SystemExit, "SHA-256"):
@@ -659,7 +531,7 @@ class ServiceRelease(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.invoke("--write")
         self.data = snapshot("outside.example")
-        self.screens.side_effect = RuntimeError("capture failed")
-        with self.assertRaisesRegex(RuntimeError, "capture failed"):
+        self.validation.side_effect = RuntimeError("validation failed")
+        with self.assertRaisesRegex(RuntimeError, "validation failed"):
             self.invoke("--write")
         self.assertEqual(before, [p.read_bytes() for p in files])

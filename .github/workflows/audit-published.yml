@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/prepare
-        if: hashFiles('homenet-web/assets/web.sha256') != ''
+        if: hashFiles('.github/actions/prepare/action.yml') != ''
       - name: Check the repository public key and prepare pinned tools
         run: |
           set -eu

@@ -7,22 +7,18 @@ stdin-based rpc invocation, unified redaction + JSON encoding on normal and
 error paths, whitelisted UCI field output, exact sensitive-group isolation,
 snapshot enumeration without reading archive bodies, loaded-state gating on
 runtime evidence, OOM exit-status handling, pure-LF sources, ShellCheck, the
-standalone package payload/mode parity and the SDK Build/Prepare + Build/Compile
-presence.
+installed payload and manifest.
 """
 
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import unittest
 
@@ -30,28 +26,24 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _impl
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-APP_DIR = os.path.join(REPO_ROOT, "luci-app-homenet")
-MAKEFILE = os.path.join(APP_DIR, "Makefile")
+APP_DIR = os.path.join(os.environ["HN_GENERATED_ROOT"], "luci-app-homenet", "installed")
 sys.path.insert(0, REPO_ROOT)
 from packaging.common import files
 BUILD_SCRIPT = files.__file__
-HANDLER = os.path.join(APP_DIR, "root", "usr", "libexec", "rpcd", "homenet")
-ACL_JSON = os.path.join(APP_DIR, "root", "usr", "share", "rpcd", "acl.d", "luci-app-homenet.json")
-MENU_JSON = os.path.join(APP_DIR, "root", "usr", "share", "luci", "menu.d", "luci-app-homenet.json")
-CONSOLE_JS = os.path.join(APP_DIR, "htdocs", "luci-static", "resources", "view", "homenet", "console.js")
-CONTROLLER_LUA = os.path.join(APP_DIR, "root", "usr", "lib", "lua", "luci", "controller", "homenet.lua")
-OVERVIEW_HTM = os.path.join(APP_DIR, "root", "usr", "lib", "lua", "luci", "view", "homenet", "overview.htm")
-README = os.path.join(APP_DIR, "README.md")
+HANDLER = os.path.join(APP_DIR, "usr", "libexec", "rpcd", "homenet")
+ACL_JSON = os.path.join(APP_DIR, "usr", "share", "rpcd", "acl.d", "luci-app-homenet.json")
+MENU_JSON = os.path.join(APP_DIR, "usr", "share", "luci", "menu.d", "luci-app-homenet.json")
+CONSOLE_JS = os.path.join(APP_DIR, "www", "luci-static", "resources", "view", "homenet", "console.js")
+CONTROLLER_LUA = os.path.join(APP_DIR, "usr", "lib", "lua", "luci", "controller", "homenet.lua")
+OVERVIEW_HTM = os.path.join(APP_DIR, "usr", "lib", "lua", "luci", "view", "homenet", "overview.htm")
 
 ALL_SOURCES = [
-    MAKEFILE,
     BUILD_SCRIPT,
     ACL_JSON,
     MENU_JSON,
     CONSOLE_JS,
     CONTROLLER_LUA,
     OVERVIEW_HTM,
-    README,
     os.path.abspath(__file__),
 ]
 
@@ -778,35 +770,17 @@ class TestLuciAppHomenet(unittest.TestCase):
             if SHELLCHECK:
                 subprocess.run([SHELLCHECK, "-s", "sh", "-S", "error", path], check=True)
 
-    def test_makefile_and_manifest_contract(self) -> None:
-        makefile = _read(MAKEFILE)
-        self.assertIn("EXTRA_DEPENDS:=homenet (>= $(HN_CORE_MIN))", makefile)
-        self.assertIn("PKGARCH:=all", makefile)
-        # The handler ships via the `homenet` package; jshn is no
-        # longer a runtime dependency.
-        for dependency in ("luci-base", "rpcd", "homenet"):
-            self.assertIn(dependency, makefile)
-        self.assertNotIn("+jshn", makefile)
-        # Explicit Build/Prepare + empty Build/Compile must be present.
-        self.assertIn("define Build/Prepare", makefile)
-        self.assertIn("define Build/Compile", makefile)
-        self.assertIn("$(PKG_BUILD_DIR)", makefile)
+    def test_manifest_contract(self) -> None:
+        spec = files.catalog.spec("luci-app-homenet")
+        self.assertEqual(spec["depends"], ["luci-base", "rpcd", "homenet"])
         # Both frontends share the core executable plugin. Removing LuCI must leave it intact.
         core = os.path.join(REPO_ROOT, "packaging", "homenet")
         link = "$(LN) " + RPCD_ENTRY_TARGET + " $(1)/" + RPCD_ENTRY
         self.assertEqual(_read(os.path.join(core, "Makefile")).count(link), 1)
         row = "symlink " + RPCD_ENTRY + " " + RPCD_ENTRY_TARGET
         self.assertEqual(files.catalog.spec("homenet")["files"].count(row), 1)
-        self.assertNotIn(RPCD_ENTRY, makefile)
-        self.assertIn("rpcd reload", makefile)
-
-        install_lines = re.findall(r"\$\(INSTALL_(BIN|DATA)\)\s+(\S+)\s+\$\(1\)/(\S+)", makefile)
-        makefile_pairs = sorted(
-            (dest, "0755" if kind == "BIN" else "0644") for kind, _src, dest in install_lines
-        )
-        self.assertEqual(makefile_pairs, sorted(EXPECTED_INSTALL))
-
-        manifest = files.catalog.spec("luci-app-homenet")["files"]
+        self.assertIn(b"rpcd reload", files.hooks("luci-app-homenet")["postinst"])
+        manifest = spec["files"]
         manifest_pairs = []
         for line in manifest:
             if not line.strip():
@@ -821,77 +795,7 @@ class TestLuciAppHomenet(unittest.TestCase):
         self.assertEqual(sorted(manifest_pairs), sorted(EXPECTED_INSTALL))
         links = dict((p.split()[1], p.split()[2]) for p in manifest if p.startswith("symlink "))
         self.assertEqual(links, EXPECTED_LINKS)
-        self.assertIn("$(LN) /usr/share/homenet/www $(1)/www/luci-static/resources/homenet-web", makefile)
 
-    def test_sdk_makefile_strips_through_shared_helper(self) -> None:
-        """the common staging helper and the SDK/feed Makefile run the one
-        build-time helper strip.awk (no copy of the awk program anywhere); the
-        helper lives in the package directory and is never installed. The
-        Makefile install recipe is expanded by sh (HomeNetStrip + INSTALL_DATA,
-        the SDK path cannot run in CI) and its www/ payload must be
-        byte-identical to the one the common staging helper stages."""
-        self._require_sh()
-        helper = os.path.join(APP_DIR, "strip.awk")
-        self.assertTrue(os.path.isfile(helper))
-        makefile, build = _read(MAKEFILE), _read(BUILD_SCRIPT)
-        self.assertIn('"strip.awk"', build)
-        self.assertIn("-f ./strip.awk ./htdocs/$(2)", makefile)
-        for text in (makefile, build):
-            self.assertNotIn("STRIP_AWK", text)
-            self.assertNotIn("function opener", text)
-        self.assertNotIn("strip.awk", json.dumps(EXPECTED_INSTALL))
-        define = re.search(r"define HomeNetStrip\n(.*?)\nendef", makefile, re.S)
-        self.assertIsNotNone(define)
-        recipe = re.search(r"define Package/luci-app-homenet/install\n(.*?)\nendef", makefile, re.S).group(1)
-        calls = re.findall(r"\$\(call HomeNetStrip,(js|css),(\S+?)\)", recipe)
-        www = sorted(rel for rel, _mode in EXPECTED_INSTALL if rel.startswith("www/") and rel.endswith((".js", ".css")))
-        self.assertEqual(sorted("www/" + rel for _m, rel in calls), www)
-        for mode, rel in calls:
-            self.assertEqual(mode, "css" if rel.endswith(".css") else "js")
-            self.assertIn("$(INSTALL_DATA) $(PKG_BUILD_DIR)/www/" + rel + " $(1)/www/" + rel, recipe)
-            self.assertNotIn("./htdocs/" + rel + " $(1)", recipe)
-
-        def expand(line: str, build_dir: str, dest: str) -> str:
-            m = re.match(r"\$\(call HomeNetStrip,(js|css),(\S+?)\)$", line)
-            if m:
-                body = define.group(1).replace("$(1)", m.group(1)).replace("$(2)", m.group(2))
-                body = body.replace("$(dir " + m.group(2) + ")", os.path.dirname(m.group(2)) + "/")
-                return body.replace("$(PKG_BUILD_DIR)", build_dir)
-            line = line.replace("$(PKG_BUILD_DIR)", build_dir).replace("$(1)", dest)
-            # SDK $(INSTALL_DIR) / $(INSTALL_DATA) semantics with busybox-safe
-            # tools (the OpenWrt rootfs has no install(1)).
-            m = re.match(r"\$\(INSTALL_DIR\) (\S+)$", line)
-            if m:
-                return "mkdir -p " + m.group(1)
-            m = re.match(r"\$\(INSTALL_DATA\) (\S+) (\S+)$", line)
-            if m:
-                return "cp " + m.group(1) + " " + m.group(2) + " && chmod 0644 " + m.group(2)
-            return line.replace("$(LN)", "ln -sf")
-
-        with tempfile.TemporaryDirectory() as base:
-            build_dir, dest, out_dir = (os.path.join(base, d) for d in ("build", "dest", "out"))
-            os.makedirs(build_dir)
-            script = "set -e\n" + "\n".join(expand(l.strip(), build_dir, dest) for l in recipe.splitlines() if l.strip()) + "\n"
-            proc = subprocess.run([SH, "-c", script], cwd=APP_DIR, capture_output=True, text=True, timeout=60)
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            staged = {p: v[2] for p, v in files.payload(files.catalog.spec("luci-app-homenet"), None).items()}
-            for rel in www:
-                with open(os.path.join(dest, rel), "rb") as handle:
-                    sdk = handle.read()
-                with open(os.path.join(APP_DIR, "htdocs", rel[len("www/"):]), "rb") as handle:
-                    src = handle.read()
-                self.assertEqual(sdk, staged[rel], rel)
-                self.assertLess(len(sdk), len(src), rel + " was not stripped")
-                self.assertEqual(format(os.stat(os.path.join(dest, rel)).st_mode & 0o777, "04o"), "0644")
-            self.assertFalse(os.path.exists(os.path.join(dest, "strip.awk")))
-            # A guard failure in the helper stops the SDK recipe too.
-            bad = os.path.join(base, "bad.js")
-            with open(bad, "w", encoding="utf-8") as handle:
-                handle.write("var a = `x`;\n")
-            proc = subprocess.run([SH, "-c", "set -e; awk -v mode=js -v rel=www/bad.js -f ./strip.awk " + shlex.quote(bad) + " > /dev/null"],
-                                  cwd=APP_DIR, capture_output=True, text=True, timeout=30)
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("strip guard (js) www/bad.js:1: backtick", proc.stderr)
 
 if __name__ == "__main__":
     unittest.main()

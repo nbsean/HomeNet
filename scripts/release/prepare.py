@@ -4,8 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import os
 from pathlib import Path
 import re
@@ -15,9 +13,6 @@ import tempfile
 from functools import lru_cache
 
 MANAGER = "vps/node-manager.sh"
-WEB = "homenet-web"
-INTERMEDIATE = ("loader.min.js", "markup.json")
-PIN = "homenet-web/assets/web.sha256"
 SENSITIVE = re.compile(
     rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-|nzp_)[A-Za-z0-9_-]{16,}"
     rb"|\bAIza[0-9A-Za-z_-]{20,}|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b"
@@ -80,39 +75,11 @@ def installers(source):
     return {name: checked(root, "scripts/" + name, text.encode()) for name, text in shell_outputs()}
 
 
-def web_digest(source, root, proposed=None):
-    from scripts.ci.size_limits import limits
-    spec = json.loads((source / "packaging/spec/homenet-web.json").read_bytes())
-    names = {row.split()[2] for row in spec["files"] if row.split()[2].startswith(WEB + "/www/")}
-    names.update(WEB + "/assets/" + name for name in INTERMEDIATE)
-    actual = {p.relative_to(root).as_posix() for p in (root / WEB).rglob("*")
-              if p.is_symlink() or not p.is_dir()}
-    if actual != names:
-        raise ValueError("Unexpected staged Web inventory")
-    digest = hashlib.sha256()
-    size = 0
-    for name in sorted(names):
-        data = checked(root, name)
-        if proposed and name in proposed:
-            data = proposed[name]
-        if "/www/" in name:
-            size += len(data)
-        digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
-    if size > limits()["WWW_SOURCE_CAP"]:
-        raise ValueError("Generated Web size limit exceeded")
-    return (digest.hexdigest() + "\n").encode()
-
-
 def web_root(source):
+    from scripts.release.frontend import verify_stage
     root = stage(source, "web")
-    if web_digest(source, root) != (source / PIN).read_bytes():
-        raise ValueError("Stale staged Web files or Web digest")
+    verify_stage(source, root)
     return root
-
-
-def build_web(source, dest):
-    from frontend import web
-    web.build_web(source, dest, (source / WEB / "assets/services.json").read_bytes())
 
 
 def prepare(source, output, only=None):
@@ -129,8 +96,6 @@ def prepare(source, output, only=None):
         assemble = [sys.executable, "-B", "scripts/packages/assemble.py"]
         subprocess.run([*assemble, "--check"], cwd=source, check=True)
         subprocess.run([*assemble, "--shell-root", dest], cwd=source, check=True)
-    if only in (None, "web"):
-        build_web(source, dest)
     for path in dest.rglob("*"):
         if path.is_symlink():
             raise ValueError("Unexpected generated symlink")
@@ -142,10 +107,9 @@ def prepare(source, output, only=None):
             if SENSITIVE.search(data):
                 raise ValueError("Credential marker: " + path.name)
     if only in (None, "web"):
-        digest = web_digest(source, dest)
-        print("Web SHA-256:", digest.decode().strip())
-        if digest != (source / PIN).read_bytes():
-            raise ValueError("Review the regenerated Web files and update " + PIN)
+        from scripts.release.frontend import unpack
+        unpack(source, dest)
+        print("Web SHA-256:", (dest / "homenet-web/assets/web.sha256").read_text().strip())
 
 
 if __name__ == "__main__":

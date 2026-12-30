@@ -29,7 +29,7 @@ def export(target, commit):
         names = [p.name for p in (ROOT / "contracts").iterdir()]
         def read(name):
             return (ROOT / name).read_bytes()
-    data = {"VERSION": read("VERSION"), "services.json": read("homenet-web/assets/services.json")}
+    data = {"VERSION": read("VERSION"), "services.json": read("internal/intent/services.json")}
     for name in names:
         if name != "README.md" and not re.fullmatch(r"[a-z0-9_.-]+\.json", name):
             raise ValueError("Unexpected contract " + name)

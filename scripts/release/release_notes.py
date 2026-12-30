@@ -11,7 +11,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.packages.catalog import assets
-from scripts.release.release_docs import PACKAGES, install_block
+from scripts.release.release_docs import DOCS, PACKAGES, install_block
 
 
 def link_changes(root, version, base):
@@ -47,11 +47,10 @@ def render(root, repo, manifest):
         raise ValueError("Invalid version or repository")
     base = f"https://github.com/{repo}/blob/v{version}/"
     changes = link_changes(root, version, base)
-    guide = "docs/getting-started.md"
+    guide = "README.md"
     block = install_block(root, PACKAGES, version, guide)
     if block not in (root / guide).read_text(encoding="utf-8"):
         raise ValueError("Update the generated installation guide")
-    block = block.replace("](./", "](" + base + "docs/")
     names = []
     for line in manifest.splitlines():
         match = re.fullmatch(r"[0-9a-f]{64}  ([A-Za-z0-9_.-]+)", line)
@@ -70,11 +69,11 @@ def render(root, repo, manifest):
 
 请使用同批组件，先备份原包、配置和凭据，并确认能够恢复。跨系统升级需要在目标系统上使用对应格式重装。
 
-从本版附件获取[安装脚本](https://github.com/{repo}/releases/download/v{version}/install-openwrt.sh)或 `bootstrap-openclash.sh`。先独立核验 `sha256sums` 的 SHA-256，再按清单校验脚本。自动选包请执行 `sh install-openwrt.sh --version v{version}`。`--backup-only DIR` 可独立留档现有配置文件。仅在已有兼容安装时使用 `--protect DIR` 保护升级。离线安装和续装请先阅读[安装指南]({base}{guide})。
+从本版附件获取[安装脚本](https://github.com/{repo}/releases/download/v{version}/install-openwrt.sh)或 `bootstrap-openclash.sh`。先独立核验 `sha256sums` 的 SHA-256，再按清单校验脚本。自动选包请执行 `sh install-openwrt.sh --version v{version}`。`--backup-only DIR` 可独立留档现有配置文件。仅在已有兼容安装时使用 `--protect DIR` 保护升级。离线安装和续装请先阅读[安装指南]({DOCS}getting-started.md)。
 
 {block}
 
-若存在同名冲突包，请先保留独立管理通道，按[冲突包与恢复]({base}docs/legacy-migration.md)停止相关服务并卸载冲突包。不要强制覆盖。
+若存在同名冲突包，请先保留独立管理通道，按[冲突包与恢复]({DOCS}legacy-migration.md)停止相关服务并卸载冲突包。不要强制覆盖。
 
 新装可选 `--with-access`，需已安装系统 Tailscale。同类接入包随安装脚本升级。使用出口前请登录、发布并在后台批准，再由客户端选择。
 

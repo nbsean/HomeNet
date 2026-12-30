@@ -59,12 +59,12 @@ The `contract` and `contract_max` constants come from `status.schema.json`. Bool
 come from `vault.CAPinProtocols()` and `nezha.DeployProtocols()`. The intent payload remains
 owned by `intent.Capabilities()`.
 
-Commit the generated `internal/surface/rpcd_contract_gen.go`, both packages' `root/usr/share/rpcd/acl.d/*.json`
-and `cmd/homenet-serve/acl-groups.json`. The package ACLs contain only grants because rpcd interprets
-every top-level key as a group. The embedded copy must be byte-identical to the source. CI checks
-all four files without writing them. Separate regression tests pin the reviewed permission split,
-the list response and the ordered capability bytes. Review compatibility before updating those checks.
-No contract documents are added to the Web payload. Select `--target core`, `serve`, `homenet-web` or `luci-app-homenet` for a single output. `--contracts DIR` and `--output-root DIR` select the input and destination explicitly. See [standalone builds and local interop](../frontend/README.md) for the pinned export.
+Commit the generated `internal/surface/rpcd_contract_gen.go` and `cmd/homenet-serve/acl-groups.json`.
+The default check validates both clients' grants and these two outputs. Use an explicit
+`--target homenet-web` or `--target luci-app-homenet` with `--output-root DIR` to emit a client ACL.
+The `acl_file` paths refer to the [HomeNet-web](https://github.com/nbsean/HomeNet-web) source tree.
+Offline preparation compares both installed ACLs against the generated grants.
+See [release preparation](../scripts/README.md) for the contract export and frontend lock.
 
 ## Layered routing
 
@@ -203,7 +203,7 @@ Rules:
 
 - **Envelope:** mandatory. `code` is `"ok"` or the reply's `E_*` code; `detail_code` (failures only) is the ASCII reason or the first field-error code; `path` is the first field-error path.
 - **Features:** a control is shown only when its capability key says so. A missing key means the control is hidden and the page still works.
-- **Forbidden comparisons:** `contract ==` / `contract ===` (and the reversed form) are forbidden in shipped JavaScript; check both inclusive bounds. A static guard over `homenet-web/www/*.js` and `luci-app-homenet/htdocs/**/*.js` fails on them.
+- **Forbidden comparisons:** `contract ==` / `contract ===` (and the reversed form) are forbidden in shipped JavaScript; check both inclusive bounds. The repository checks both installed clients.
 - **Unknown values:**
   - Unknown keys and values are ignored.
   - An unknown finding severity counts as a failure (fail closed).
@@ -239,8 +239,8 @@ and distinguish receipt retrieval from task completion.
 ## Where the contract is checked
 
 - **Go:** `internal/surface/contracts_linux_test.go` and `rpcd_ro_envelope_linux_test.go` (test-only; the router binary is unchanged). They validate live `__rpcd call` outputs and CLI JSON against the schemas, check that no body carries a removed key, and check the ACL table against the method list the backend registers.
-- **homenet-web:** `homenet-web/tests/contracts.test.js` and `homenet-web/tests/test_homenet_web_pkg.py`. They validate the mock transport, the QA stub and the `api.js` adapter fixtures against the schemas, and check the ACL file, the UCI default and the init-script port checks.
-- **Repository:** `tests/test_contracts.py`. It runs the luci ACL parity against `acl-groups.json`, the luci launcher's port checks against `uci-homenet_web.json`, the no-version-equality guard and the one-way dependency guard.
+- **[HomeNet-web](https://github.com/nbsean/HomeNet-web)** tests validate the mock transport, the QA stub and the `api.js` adapter fixtures against the schemas, and check the ACL file, the UCI default and the init-script port checks.
+- **Repository:** `tests/test_contracts.py`. It runs the luci ACL parity against `acl-groups.json`, the luci launcher's port checks against `uci-homenet_web.json`, and the no-version-equality guard.
 
 ## Subscription, rollback and verification states
 

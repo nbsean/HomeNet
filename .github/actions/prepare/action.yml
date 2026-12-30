@@ -1,32 +1,36 @@
 name: Prepare offline HomeNet inputs
-description: Prime the npm cache, then build from a clean archive outside the checkout
+description: Verify the pinned release, then compare two independent offline stages
 inputs:
-  twice:
-    description: Compare independent inputs for the release builders
+  containers:
+    description: Also stage root-owned inputs for capability-free APK builders
     default: 'false'
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-      with:
-        node-version: '22.12.0'
     - shell: bash
       env:
-        TWICE: ${{ inputs.twice }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        cache=$(mktemp -d)
-        cp homenet-web/assets/package*.json "$cache/"
-        npm ci --prefix "$cache" --ignore-scripts --no-audit --no-fund
+        python3 -B scripts/release/frontend.py --fetch "$RUNNER_TEMP/frontend-cache"
+    - shell: bash
+      run: |
+        set -euo pipefail
+        export HN_FRONTEND_CACHE="$RUNNER_TEMP/frontend-cache"
         for n in A B; do
           src=$(mktemp -d)
           git archive HEAD | tar -xf - -C "$src"
-          env -u HN_PACKAGE_BACKENDS python3 -B "$src/scripts/release/prepare.py" --source-root "$src" --output-root "$RUNNER_TEMP/generated-$n"
-          if [ "$TWICE" != true ]; then break; fi
+          env -u HN_PACKAGE_BACKENDS python3 -B "$src/scripts/release/prepare.py" --source-root "$src" --output-root "$RUNNER_TEMP/inputs-$n"
         done
-        if [ "$TWICE" = true ]; then diff -qr "$RUNNER_TEMP/generated-A" "$RUNNER_TEMP/generated-B"; fi
-        echo "HN_CONTRACTS=$PWD/contracts" >> "$GITHUB_ENV"
-        echo "HN_VERSION_FILE=$PWD/VERSION" >> "$GITHUB_ENV"
-        echo "HN_FRONTEND_STATIC=$PWD/frontend/static.json" >> "$GITHUB_ENV"
-        echo "HN_STRIP_CHECKER=$PWD/scripts/ci/check-luci-strip.js" >> "$GITHUB_ENV"
-        echo "HN_GENERATED_ROOT=$RUNNER_TEMP/generated-A" >> "$GITHUB_ENV"
+        diff -qr "$RUNNER_TEMP/inputs-A" "$RUNNER_TEMP/inputs-B"
+        echo "HN_FRONTEND_CACHE=$HN_FRONTEND_CACHE" >> "$GITHUB_ENV"
+        echo "HN_GENERATED_ROOT=$RUNNER_TEMP/inputs-A" >> "$GITHUB_ENV"
+    # The builder runs as uid 0 without DAC_OVERRIDE. Keep the config at
+    # 0600 and leave the original stage readable by the unprivileged auditor.
+    - if: inputs.containers == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        for n in A B; do
+          sudo cp -a --no-preserve=ownership "$RUNNER_TEMP/inputs-$n" "$RUNNER_TEMP/generated-$n"
+        done

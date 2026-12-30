@@ -13,9 +13,7 @@ ROOT = Path(__file__).resolve().parents[3]
 REMOVE = (
     "internal/pkgmgr/opkg", "scripts/packages/opkg", "packaging/opkg", "tests/packages/opkg",
     "packaging/homenet/build-ipk.sh", "packaging/homenet-access/build-ipk.sh",
-    "luci-app-homenet/build-ipk.sh", "homenet-web/build-ipk.sh",
     "tests/interop/openwrt.sh", "tests/interop/restore.sh",
-    "docs/legacy-opkg.md",
 )
 HISTORY = {"CHANGELOG.md", "tests/go_port_map.tsv"}
 LEGACY = re.compile(r"(?<![a-z])opkg\b|\.ipk\b|~rc|/opkg/|ipk_max|build-ipk|homenet-ipk-rootfs", re.I)
@@ -64,10 +62,6 @@ def main():
     if workflow.resolve() != workflow:
         raise SystemExit("Unsafe workflow path")
     workflow.write_text(select_package_jobs(workflow.read_text()))
-    # The disposable tree drops the legacy guide. Preserve the historical
-    # wording while removing the link to the deliberately retired page.
-    log = dest / "CHANGELOG.md"
-    log.write_text(re.sub(r"\[([^\]]+)\]\(docs/legacy-opkg\.md\)", r"\1", log.read_text()))
     catalog = dest / "scripts/packages/catalog.py"
     text = catalog.read_text()
     old = 'BACKENDS = ("apk", "opkg")'

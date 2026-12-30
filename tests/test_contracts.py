@@ -1,22 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""v1.4 S1 P2: repository-level guards around contracts/.
-
-- luci-app-homenet ACL parity: the luci ACL file matches
-  contracts/acl-groups.json. homenet-web checks its own ACL in
-  homenet-web/tests.
-- Shared config contract: the luci launcher (overview.js and the LuCI 1
-  overview.htm) uses the default port, range and reserved ports of
-  contracts/uci-homenet_web.json. The luci files are only read here.
-- No-version-equality guard: shipped JS never compares `contract` or
-  `contract_max` with == / === / != / !== against a number, in either
-  order. Clients check the negotiated generation and capabilities.
-- One-way dependency guard: the source and tests under homenet-web/ and
-  luci-app-homenet/ never reference internal/, cmd/ or the other client
-  package. Build entry points take explicit assembly inputs.
-- Every contracts/ file carries SPDX and x-contract-version ==
-  contract_max (contractMax in internal/surface/rpcd_contract_gen.go).
-"""
+"""Check shipped launchers, ACLs, version negotiation and core contract coverage."""
 
 from __future__ import annotations
 
@@ -30,12 +14,10 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 CONTRACTS = os.path.join(REPO, "contracts")
-LUCI = os.path.join(REPO, "luci-app-homenet")
-WEB = os.path.join(REPO, "homenet-web")
-LUCI_ACL = os.path.join(LUCI, "root", "usr", "share", "rpcd", "acl.d", "luci-app-homenet.json")
-LUCI_JS = os.path.join(LUCI, "htdocs", "luci-static", "resources", "view", "homenet", "console.js")
-LUCI_HTM = os.path.join(LUCI, "root", "usr", "lib", "lua", "luci", "view", "homenet", "overview.htm")
-PACKAGES = {"homenet-web": WEB, "luci-app-homenet": LUCI}
+LUCI = os.path.join(os.environ["HN_GENERATED_ROOT"], "luci-app-homenet", "installed")
+LUCI_ACL = os.path.join(LUCI, "usr", "share", "rpcd", "acl.d", "luci-app-homenet.json")
+LUCI_JS = os.path.join(LUCI, "www", "luci-static", "resources", "view", "homenet", "console.js")
+LUCI_HTM = os.path.join(LUCI, "usr", "lib", "lua", "luci", "view", "homenet", "overview.htm")
 SPDX = "SPDX-License-Identifier: GPL-3.0-or-later"
 
 
@@ -59,42 +41,6 @@ def version_equality(text: str) -> list[str]:
     return [m.group(0) for rx in VERSION_EQ for m in rx.finditer(text)]
 
 
-FORBIDDEN_REF = {
-    "homenet-web": [re.compile(r"(?<![\w.-])(?:internal|cmd)/[a-z]"), re.compile(r"luci-app-homenet/|luci-static/")],
-    "luci-app-homenet": [re.compile(r"(?<![\w.-])(?:internal|cmd)/[a-z]"), re.compile(r"homenet-web/(?:www|root|tests|build-|Makefile)")],
-}
-# relative parent steps: '../' sequences and '..' path arguments ('..', "..")
-UP_LITERAL = re.compile(r"((?:\.\./)+)")
-UP_ARGS = re.compile(r"((?:['\"]\.\.['\"]\s*,\s*)+)")
-
-
-def escapes(pkg_root: str, rel_file: str, text: str) -> list[str]:
-    """Relative parent paths in text that resolve outside pkg_root (from the
-    file's own directory)."""
-    here = os.path.dirname(os.path.join(pkg_root, rel_file))
-    out = []
-    for rx in (UP_LITERAL, UP_ARGS):
-        for m in rx.finditer(text):
-            ups = m.group(1).count("..")
-            target = os.path.normpath(os.path.join(here, *[".."] * ups))
-            if os.path.commonpath([os.path.abspath(target), os.path.abspath(pkg_root)]) == os.path.abspath(pkg_root):
-                continue
-            out.append(m.group(0))
-    return out
-
-
-def package_files(root: str) -> list[str]:
-    """Source and test files of a client package (docs and lockfiles excluded)."""
-    out = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in ("node_modules", "test-results")]
-        for name in filenames:
-            if name.endswith(".md") or name in ("package-lock.json", ".gitattributes"):
-                continue
-            out.append(os.path.relpath(os.path.join(dirpath, name), root))
-    return sorted(out)
-
-
 class TestContractFiles(unittest.TestCase):
     def test_spdx_and_version(self) -> None:
         go = _read(os.path.join(REPO, "internal", "surface", "rpcd_contract_gen.go"))
@@ -115,7 +61,8 @@ class TestLuciAgainstContract(unittest.TestCase):
         spec = _contract("acl-groups.json")
         names = spec["packages"]["luci-app-homenet"]["group_names"]
         extras = spec["package_extras"]["luci-app-homenet"]
-        self.assertEqual(spec["packages"]["luci-app-homenet"]["acl_file"], os.path.relpath(LUCI_ACL, REPO).replace(os.sep, "/"))
+        self.assertEqual(spec["packages"]["luci-app-homenet"]["acl_file"].split("/root/")[1],
+                         os.path.relpath(LUCI_ACL, LUCI).replace(os.sep, "/"))
         self.assertEqual(set(acl), set(names.values()))
         for group, rule in spec["groups"].items():
             entry = acl[names[group]]
@@ -152,8 +99,8 @@ class TestLuciAgainstContract(unittest.TestCase):
 
 class TestNoVersionEquality(unittest.TestCase):
     def _js(self) -> list[str]:
-        files = glob.glob(os.path.join(os.environ["HN_GENERATED_ROOT"], "homenet-web", "www", "*.js"))
-        files += glob.glob(os.path.join(LUCI, "htdocs", "**", "*.js"), recursive=True)
+        files = glob.glob(os.path.join(os.environ["HN_GENERATED_ROOT"], "homenet-web", "installed", "usr", "share", "homenet", "www", "*.js"))
+        files += glob.glob(os.path.join(LUCI, "www", "**", "*.js"), recursive=True)
         self.assertGreaterEqual(len(files), 5)
         return files
 
@@ -168,35 +115,6 @@ class TestNoVersionEquality(unittest.TestCase):
         for ok in ("S.status.contract_max >= 3", "typeof st.contract_max === 'number'", "contract: r.contract",
                    "caps.vps_nodes === true", "st.contract == null ? '-' : st.contract"):
             self.assertEqual(version_equality(ok), [], ok)
-
-
-class TestOneWayDependencies(unittest.TestCase):
-    def test_client_packages_reference_only_contracts(self) -> None:
-        for pkg, root in PACKAGES.items():
-            files = package_files(root)
-            self.assertGreater(len(files), 6, pkg)  # v1.5.0 PR L: luci-app-homenet ships 7 source files
-            for rel in files:
-                try:
-                    text = _read(os.path.join(root, rel))
-                except UnicodeDecodeError:
-                    continue
-                for rx in FORBIDDEN_REF[pkg]:
-                    m = rx.search(text)
-                    self.assertIsNone(m, f"{pkg}/{rel}: {m and m.group(0)}")
-                self.assertEqual(escapes(root, rel, text), [], f"{pkg}/{rel}")
-
-    def test_guard_catches_known_bad(self) -> None:
-        rel = "tests/x.test.js"
-        self.assertTrue(escapes(WEB, rel, "path.join(__dirname, '..', '..', 'luci-app-homenet')"))
-        self.assertTrue(escapes(WEB, rel, 'INIT="$here/../../homenet-web/root"'))
-        self.assertEqual(escapes(WEB, rel, "path.join(__dirname, '..', 'www')"), [])
-        self.assertEqual(escapes(WEB, "tests/ui/stub/s.js", "require(path.join(__dirname, '..', '..', 'paths.js'))"), [])
-        self.assertTrue(escapes(WEB, rel, "path.join(__dirname, '..', '..', 'contracts')"))
-        self.assertIsNotNone(FORBIDDEN_REF["homenet-web"][0].search("see internal/surface/x.go"))
-        self.assertIsNotNone(FORBIDDEN_REF["homenet-web"][1].search("luci-app-homenet/root/usr"))
-        self.assertIsNotNone(FORBIDDEN_REF["luci-app-homenet"][1].search("homenet-web/www/app.js"))
-        self.assertIsNone(FORBIDDEN_REF["luci-app-homenet"][1].search("install homenet-web"))
-        self.assertTrue(escapes(WEB, "Makefile", "../scripts/packages/catalog.py"))
 
 
 # Track E_* and public task literals at their output sites. The same spelling can be legal in

@@ -18,8 +18,8 @@ from pathlib import Path
 
 ROOT = str(Path(__file__).resolve().parents[3])
 ACCESS = "packaging/homenet-access/build-ipk.sh"
-WEB = ("homenet-web/build-ipk.sh", "luci-app-homenet/build-ipk.sh")
-SCRIPTS = ("packaging/homenet/build-ipk.sh", ACCESS, *WEB)
+WEB = ("homenet-web", "luci-app-homenet")
+SCRIPTS = ("packaging/homenet/build-ipk.sh", ACCESS)
 
 
 def _member(tar: tarfile.TarFile, name: str) -> bytes:
@@ -36,7 +36,7 @@ def _member(tar: tarfile.TarFile, name: str) -> bytes:
 class TestInstalledSize(unittest.TestCase):
     def test_scripts_follow_ipkg_build(self) -> None:
         for rel in SCRIPTS:
-            self.assertIn("HN_IPK_DRIVER" if rel in WEB else "packaging/opkg/build.sh", Path(ROOT, rel).read_text())
+            self.assertIn("packaging/opkg/build.sh", Path(ROOT, rel).read_text())
         src = Path(ROOT, "scripts/packages/opkg/release.py").read_text()
         self.assertIn('["gzip", "-n", "-9", "-c"]', src)
         self.assertNotIn("du -s", src)
@@ -66,8 +66,8 @@ class TestInstalledSize(unittest.TestCase):
             self.skipTest("sh, tar and gzip are required")
         with tempfile.TemporaryDirectory() as out:
             p = subprocess.run(
-                ["sh", os.path.join(ROOT, rel), *args, out], capture_output=True, text=True,
-                timeout=180, cwd=ROOT, env=dict(os.environ, HN_IPK_DRIVER=os.path.join(ROOT, "packaging/opkg/build.sh"), GOTOOLCHAIN="local", GOPROXY="off"),
+                ["sh", *(["packaging/opkg/build.sh", rel] if rel in WEB else [rel]), *args, out], capture_output=True, text=True,
+                timeout=180, cwd=ROOT, env=dict(os.environ, GOTOOLCHAIN="local", GOPROXY="off"),
             )
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             ipk = [f for f in os.listdir(out) if f.endswith(".ipk")]

@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Distribution format contracts, kept apart from frontend tests."""
 from __future__ import annotations
-import importlib.util
 import io
 import os
 import shutil
@@ -17,46 +16,31 @@ sys.path.insert(0, str(BASE))
 from scripts.packages import catalog
 
 
-def load_test(name, path):
-    spec = importlib.util.spec_from_file_location(name, BASE / path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return vars(module)
-
-
-for name, path, fields in (
-    ("web", "homenet-web/tests/test_homenet_web_pkg.py", ("PKG", "WWW", "_read", "_sh", "_gnu_tar", "EXPECTED_PAYLOAD")),
-    ("luci", "tests/test_luci_app_homenet.py", ("APP_DIR", "EXPECTED_INSTALL", "RPCD_ENTRY", "EXPECTED_LINKS")),
-    ("lua", "tests/test_luci1_controller_lua.py", ("SH", "_makefile_define", "_staged_hook")),
-):
-    test = load_test(name, path)
-    globals().update({k: test[k] for k in fields})
-
-BUILD = os.path.join(PKG, "build-ipk.sh")
-BUILD_SCRIPT = os.path.join(APP_DIR, "build-ipk.sh")
+SH = shutil.which("sh")
+BUILD = str(BASE / "packaging/opkg/build.sh")
+STAGE = Path(os.environ["HN_GENERATED_ROOT"])
+EXPECTED_PAYLOAD = {dest: mode for row in catalog.spec("homenet-web")["files"]
+                    for mode, dest, src in [row.split()]}
+EXPECTED_INSTALL = [(dest, mode) for row in catalog.spec("luci-app-homenet")["files"]
+                    for mode, dest, src in [row.split()] if mode != "symlink"]
+EXPECTED_LINKS = {"www/luci-static/resources/homenet-web": "/usr/share/homenet/www"}
 
 
 class FrontendPackages(unittest.TestCase):
-    def setUp(self):
-        from unittest.mock import patch
-        driver = patch.dict(os.environ, HN_IPK_DRIVER=str(BASE / "packaging/opkg/build.sh"))
-        driver.start()
-        self.addCleanup(driver.stop)
-
     def _require_sh(self):
         if not SH or os.name == "nt":
             self.skipTest("POSIX sh required")
 
     def test_web_build(self) -> None:
-        sh = _sh()
-        if not sh or not _gnu_tar() or not shutil.which("gzip"):
+        sh = SH
+        if not sh or not shutil.which("tar") or not shutil.which("gzip"):
             self.skipTest("POSIX sh, GNU tar and gzip are required for the IPK build check")
         env = dict(os.environ, SOURCE_DATE_EPOCH="1767225600")
         with tempfile.TemporaryDirectory() as base:
             digests = []
             for sub in ("a", "b"):
                 out = os.path.join(base, sub)
-                proc = subprocess.run([sh, BUILD, out], capture_output=True, text=True, timeout=120, env=env)
+                proc = subprocess.run([sh, BUILD, "homenet-web", out], capture_output=True, text=True, timeout=120, env=env)
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 ipk = os.path.join(out, catalog.Asset("opkg", "homenet-web", "all").filename)
                 with open(ipk, "rb") as payload:
@@ -90,18 +74,10 @@ class FrontendPackages(unittest.TestCase):
                     if m.isfile():
                         payload[rel] = format(m.mode & 0o777, "04o")
                         body = data.extractfile(m).read()
-                        if rel == "usr/share/doc/homenet-web/NOTICE.md":
-                            self.assertEqual(body, _read(os.path.join(PKG, "assets", "NOTICE.md")).encode())
+                        self.assertEqual(body, (STAGE / "homenet-web/installed" / rel).read_bytes())
+                        if rel.endswith("NOTICE.md"):
                             self.assertIn(b"MIT License", body)
                         if rel.startswith("usr/share/homenet/www/"):
-                            src = os.path.join(WWW, os.path.basename(rel))
-                            if rel.endswith((".js", ".css")):  # shipped = strip-www.awk output
-                                want = subprocess.run(["awk", "-v", "mode=" + rel.rsplit(".", 1)[1], "-v", "rel=www/" + os.path.basename(rel),
-                                                       "-f", os.path.join(PKG, "strip-www.awk"), src], capture_output=True, check=True).stdout
-                            else:
-                                with open(src, "rb") as source:
-                                    want = source.read()
-                            self.assertEqual(body, want, rel)
                             self.assertNotRegex(body, rb"(?i)createMockTransport|mock=1|hn-mock")
                     else:
                         self.assertTrue(m.isdir(), rel)
@@ -115,7 +91,7 @@ class FrontendPackages(unittest.TestCase):
         with tempfile.TemporaryDirectory() as base:
             out_dir = os.path.join(base, "out")
             proc = subprocess.run(
-                [SH, BUILD_SCRIPT, out_dir],
+                [SH, BUILD, "luci-app-homenet", out_dir],
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -162,7 +138,8 @@ class FrontendPackages(unittest.TestCase):
                     if not member.isfile():
                         continue
                     payload.append((rel, format(member.mode & 0o777, "04o")))
-                    # www/ js are stripped at build time; no shipped
+                    self.assertEqual(data.extractfile(member).read(), (STAGE / "luci-app-homenet/installed" / rel).read_bytes())
+                    # No shipped
                     # JS keeps a whole-line // comment or an indented line.
                     if rel.startswith("www/") and rel.endswith((".js", ".css")):
                         body = data.extractfile(member).read().decode("utf-8")
@@ -171,7 +148,7 @@ class FrontendPackages(unittest.TestCase):
                                 self.assertFalse(line.startswith("//"), rel + ": " + line)
                                 self.assertEqual(line, line.strip(), rel)
             self.assertEqual(sorted(payload), sorted(EXPECTED_INSTALL))
-            self.assertNotIn(RPCD_ENTRY, links_seen)
+            self.assertNotIn("usr/libexec/rpcd/homenet", links_seen)
             self.assertEqual(links_seen, EXPECTED_LINKS)
 
 
@@ -181,7 +158,7 @@ class FrontendPackages(unittest.TestCase):
             self.skipTest("sh/tar/gzip required")
         with tempfile.TemporaryDirectory() as base:
             out_dir = os.path.join(base, "out")
-            proc = subprocess.run([SH, BUILD_SCRIPT, out_dir], capture_output=True, text=True, timeout=120)
+            proc = subprocess.run([SH, BUILD, "luci-app-homenet", out_dir], capture_output=True, text=True, timeout=120)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             (ipk,) = [os.path.join(out_dir, f) for f in os.listdir(out_dir) if f.endswith(".ipk")]
             with tarfile.open(ipk, "r:gz") as outer:
@@ -193,5 +170,4 @@ class FrontendPackages(unittest.TestCase):
                     member = control.getmember("./" + name)
                     self.assertEqual(member.mode & 0o777, 0o755, name)
                     body = control.extractfile(member).read().decode("utf-8")
-                    self.assertEqual(body, _staged_hook(name))
-                    self.assertEqual(body, _makefile_define(name))
+                    self.assertEqual(body, (STAGE / "luci-app-homenet/hooks" / name).read_text())

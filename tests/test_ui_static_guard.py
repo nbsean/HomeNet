@@ -1,19 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Static guard for the luci-app-homenet LuCI 2 views.
-
-The HomeNet console is the homenet-web package (its own guard
-lives in homenet-web/tests/test_homenet_web_pkg.py). luci-app-homenet ships
-one LuCI 2 view (view/homenet/console.js) that frames the same-origin
-homenet-web files, and the LuCI 1 card (overview.htm). This guard
-scans those shipped sources and fails on persistent browser storage, console
-output, dynamic code evaluation, external resources, innerHTML, forbidden
-wording, any development mock, and on a release path that stages anything
-outside htdocs/ and root/. It also runs the Node unit tests under tests/js
-when a Node binary is available (CI sets REQUIRE_NODE=1, so a missing Node
-is a failure there; locally the case skips). Set HOMENET_NODE to point at a
-Node binary that is not on PATH.
-"""
+"""Scan the installed LuCI launchers for unsafe browser and template constructs."""
 
 from __future__ import annotations
 
@@ -21,21 +8,14 @@ import hashlib
 import json
 import os
 import re
-import shutil
-import subprocess
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-APP_DIR = os.path.join(REPO_ROOT, "luci-app-homenet")
-VIEW_DIR = os.path.join(APP_DIR, "htdocs", "luci-static", "resources", "view", "homenet")
+APP_DIR = os.path.join(os.environ["HN_GENERATED_ROOT"], "luci-app-homenet", "installed")
+VIEW_DIR = os.path.join(APP_DIR, "www", "luci-static", "resources", "view", "homenet")
 CONSOLE_JS = os.path.join(VIEW_DIR, "console.js")
-OVERVIEW_HTM = os.path.join(APP_DIR, "root", "usr", "lib", "lua", "luci", "view", "homenet", "overview.htm")
-MAKEFILE = os.path.join(APP_DIR, "Makefile")
+OVERVIEW_HTM = os.path.join(APP_DIR, "usr", "lib", "lua", "luci", "view", "homenet", "overview.htm")
 SPEC = os.path.join(REPO_ROOT, "packaging", "spec", "luci-app-homenet.json")
-JS_TEST_DIR = os.path.join(REPO_ROOT, "tests", "js")
-
-REQUIRE_NODE = os.environ.get("REQUIRE_NODE") == "1"
-
 # Only namespace URI allowed; it is an identifier, never fetched.
 SVG_NS = "http://www.w3.org/2000/svg"
 
@@ -112,19 +92,12 @@ def _shipped() -> list[str]:
     return [os.path.join(VIEW_DIR, f) for f in sorted(os.listdir(VIEW_DIR))]
 
 
-def _find_node() -> str | None:
-    env = os.environ.get("HOMENET_NODE")
-    if env and os.path.isfile(env):
-        return env
-    return shutil.which("node")
-
-
 class TestUiStaticGuard(unittest.TestCase):
     def test_shipped_views_are_exactly_console(self) -> None:
         # one LuCI 2 view (the embedded homenet-web console);
         # nothing else may come back without a ruling.
         self.assertEqual([os.path.basename(p) for p in _shipped()], ["console.js"])
-        res = os.path.join(APP_DIR, "htdocs", "luci-static", "resources")
+        res = os.path.join(APP_DIR, "www", "luci-static", "resources")
         self.assertEqual(sorted(os.listdir(res)), ["view"])
         self.assertFalse(os.path.exists(os.path.join(APP_DIR, "dev")))
 
@@ -134,7 +107,7 @@ class TestUiStaticGuard(unittest.TestCase):
             name = os.path.basename(path)
             for label, pattern in FORBIDDEN:
                 if path == OVERVIEW_HTM and label == "io.popen":
-                    continue  # the LuCI 1 template calls util.ubus by design (tests/test_luci1_views_lua.py)
+                    continue  # the LuCI 1 template calls util.ubus by design
                 with self.subTest(file=name, rule=label):
                     match = pattern.search(text)
                     self.assertIsNone(match, f"{label}: {match.group(0) if match else ''}")
@@ -206,31 +179,18 @@ class TestUiStaticGuard(unittest.TestCase):
         self.assertIn('homenet_call("web_config")', htm)
         for text in (js, htm):
             self.assertNotRegex(text, r"https:|\b(?:\d{1,3}\.){3}\d{1,3}\b")
-            self.assertIn("SPDX-License-Identifier: GPL-3.0-or-later", text)
+        self.assertIn("SPDX-License-Identifier: GPL-3.0-or-later", htm)
 
-    def test_release_paths_stage_only_htdocs_and_root(self) -> None:
-        for path in (MAKEFILE, SPEC):
-            text = _read(path)
-            self.assertNotIn("mock", text.lower())
-            self.assertNotIn("$script_dir/dev", text)
-            self.assertNotIn("./dev/", text)
-            self.assertNotIn("resources/homenet/", text)
-            self.assertNotRegex(text, r"\bconsole\.(?!js\b)")  # view/homenet/console.js is the LuCI 2 view
+    def test_release_paths(self) -> None:
         for row in json.loads(_read(SPEC))["files"]:
             mode, dest, src = row.split()
             if mode == "symlink":
                 self.assertEqual(src, "/usr/share/homenet/www")
             else:
-                prefix = "htdocs/" + dest[4:] if dest.startswith("www/") else "root/" + dest
-                self.assertEqual(src, "luci-app-homenet/" + prefix)
-        for sub in ("htdocs", "root"):
-            for _root, _dirs, files in os.walk(os.path.join(APP_DIR, sub)):
-                for f in files:
-                    self.assertNotIn("mock", f.lower())
+                self.assertEqual(src, "luci-app-homenet/installed/" + dest)
 
     def test_ui_sources_are_utf8_lf_without_bom(self) -> None:
         paths = _shipped() + [OVERVIEW_HTM]
-        paths += [os.path.join(JS_TEST_DIR, f) for f in os.listdir(JS_TEST_DIR)]
         for path in paths:
             with open(path, "rb") as handle:
                 data = handle.read()
@@ -238,18 +198,6 @@ class TestUiStaticGuard(unittest.TestCase):
                 self.assertNotIn(b"\r", data)
                 self.assertFalse(data.startswith(b"\xef\xbb\xbf"))
                 data.decode("utf-8")
-
-    def test_node_unit_tests(self) -> None:
-        node = _find_node()
-        if node is None:
-            if REQUIRE_NODE:
-                self.fail("REQUIRE_NODE=1 but no node binary was found")
-            self.skipTest("node is not installed")
-        files = sorted(os.path.join(JS_TEST_DIR, f) for f in os.listdir(JS_TEST_DIR) if f.endswith(".test.js"))
-        self.assertTrue(files)
-        proc = subprocess.run([node, "--test", *files], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=300, cwd=REPO_ROOT)
-        self.assertEqual(proc.returncode, 0, proc.stdout[-4000:] + proc.stderr[-2000:])
 
 
 if __name__ == "__main__":

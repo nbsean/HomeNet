@@ -8,8 +8,7 @@
 | 目录 | 用途与常用入口 |
 | --- | --- |
 | [ci/](ci/) | `bash scripts/ci/size-gate.sh /tmp/hn-size` 检查双架构体积。`g2-final-gates.sh` 检查行为一致性，`g3-final-gates.sh` 检查包清单和 SDK。 |
-| [release/](release/) | `prepare.py` 离线生成载荷，`release-version.py` 统一管理版本、服务快照、Web 与文档。`release-build.sh` 构建，`audit-release.py` 复核。 |
-| [docs/](docs/) | 截图程序、固定浏览器镜像和文档功能清单。 |
+| [release/](release/) | `prepare.py` 离线生成载荷，`release-version.py` 统一管理版本、服务快照和安装示例。`release-build.sh` 构建，`audit-release.py` 复核。 |
 | [qa/readonly/](qa/readonly/) | 只读 DNS、VPS 传输参数和列表耗时检查。DNS 脚本复用热应用脚本的只读查询函数，复制时保留整个 `qa/` 目录结构。 |
 | [qa/write/](qa/write/) | `qa-router-hot-apply.py` 会应用指定配置代，仅在已授权的测试路由器使用。 |
 | [tools/](tools/) | `python3 scripts/tools/generate-rpc.py --check` 校验 RPC。另含兼容检查、离线规则转换与内核准备。 |
@@ -18,9 +17,9 @@
 ## 路由器安装与恢复
 
 - `install-openwrt.sh` 核对路由器架构、包管理器和发布标签。安装时核对清单和原生包，支持 `--dry-run`、`--version`、`--no-luci`、`--proxy` 与 `--with-access`。安装 APK 时自动校验内置公钥，不改动系统信任库，勿强制覆盖。
-- [独立备份和离线续装](../docs/getting-started.md#独立备份和离线续装)支持 `--backup-only`、`--offline` 和 `--prepare-only`。单独执行 `--check-only` 复核本机，按需加 `--check-network` 复核 DNS 和 HTTPS。
-- [受保护升级](../docs/getting-started.md#受保护升级)使用 `--protect`，可配合 `--previous` 指定已核验的旧包。请在设备外保存目标版本、组件选项、恢复目录和首次打印的摘要。中断后用明确的 `--version vX.Y.Z` 和 `--resume` 续装。同版文件损坏时，只有另行核验更高版本的完整清单摘要后，才能用 `--forward` 向前修复。
-- `bootstrap-openclash.sh` 仅用于干净的 OpenWrt 环境，默认只检查依赖。厂商固件受额外限制，APK 系统须另行准备可信的 OpenClash。详见[初始化说明](../docs/bootstrap-openclash.md)。
+- [独立备份和离线续装](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md#独立备份和离线续装)支持 `--backup-only`、`--offline` 和 `--prepare-only`。单独执行 `--check-only` 复核本机，按需加 `--check-network` 复核 DNS 和 HTTPS。
+- [受保护升级](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md#受保护升级)使用 `--protect`，可配合 `--previous` 指定已核验的旧包。请在设备外保存目标版本、组件选项、恢复目录和首次打印的摘要。中断后用明确的 `--version vX.Y.Z` 和 `--resume` 续装。同版文件损坏时，只有另行核验更高版本的完整清单摘要后，才能用 `--forward` 向前修复。
+- `bootstrap-openclash.sh` 仅用于干净的 OpenWrt 环境，默认只检查依赖。厂商固件受额外限制，APK 系统须另行准备可信的 OpenClash。详见[初始化说明](https://github.com/nbsean/HomeNet-docs/blob/main/docs/bootstrap-openclash.md)。
 
 ## 离线筛选大规则集
 
@@ -62,30 +61,32 @@ python3 scripts/tools/prepare-mihomo-core.py ./clash_meta ./mihomo.unpacked --sh
 
 `scripts/release/release_notes.py` 使用版本、更新记录、文档安装示例和已审核的清单生成发布草稿，核对相对链接和标题锚点。发布工作流与本地构建共用 `scripts/release/release-build.sh`。
 
-先运行 `python3 scripts/release/release-version.py --check-browser`，核对发布脚本的 Python 3.9 语法和延迟类型注解，以及两套 Playwright 依赖、锁文件和截图镜像声明。Dependabot 将两套 UI 测试依赖和截图镜像放在同一更新组，目标为 `main`。更新时核对两套锁文件、镜像版本和固定摘要，任何一处版本不匹配都会阻止截图构建。截图前还会核实实际载入的 Playwright 依赖链和 Chromium 版本。在已安装控制台测试依赖及配套浏览器的环境中，单独运行 `node scripts/docs/capture-doc-screenshots.js --check-runtime` 可验证运行环境，无需生成图片。控制台源码改动后，按下节重建并核对生成摘要。
-
-修改仓库根目录的 `VERSION` 后，运行 `python3 scripts/release/release-version.py --write`。准备环境需要 Python 3.9 或更高版本、Node.js 22 和 Docker。脚本同步版本引用，刷新服务关系，并通过 Docker 中固定版本的 Chromium 打开本地模拟控制台，生成总览与查询（浅色和深色）、业务分流、出口与线路、系统与回连和更新与体检六张模拟截图。首次运行需要下载镜像和锁定的测试依赖，截图阶段仅使用容器内的回环网络。
+修改 `VERSION` 后，用 `python3 scripts/release/release-version.py --write` 同步版本引用、安装示例与服务关系。刷新关系需要 Node.js 22。服务分组保存在 `internal/intent/services.json`。通过 `scripts/tools/export-contracts.py --commit <完整提交> <输出.zip>` 导出契约与服务分组，交给 [HomeNet-web](https://github.com/nbsean/HomeNet-web) 构建对应版本。网站与截图由 [HomeNet-docs](https://github.com/nbsean/HomeNet-docs) 维护。
 
 ### 离线生成 VPS、安装器和 Web
 
-使用 Linux、Python 3.9+ 和 Node 22，预先按 `homenet-web/assets/package-lock.json` 备好 npm 缓存，可在联网准备阶段运行 `npm ci --prefix homenet-web/assets --ignore-scripts --no-audit --no-fund`。离线阶段只用缓存，在临时目录执行 `npm ci --offline`、Node 构建和 `release-version.py --write-web`，不会更新服务快照、截图或工作树。输出目录必须独立且为空。
+审阅前端发布工作流、来源提交和归档后更新根目录 `frontend.lock.json`。`manifest_sha256` 对应 `SHA256SUMS`，`inventory_sha256` 对应归档内的 `manifest.json`。使用 Linux、Python 3.9+ 和已登录的 GitHub CLI。先联网下载并核验两个附件的来源证明，之后可以断网。缓存和生成目录均放在源码树外。
 
 ```sh
+export HN_FRONTEND_CACHE="$(mktemp -d)/verified"
+python3 -B scripts/release/frontend.py --fetch "$HN_FRONTEND_CACHE"
 export HN_GENERATED_ROOT="$(mktemp -d)"
 python3 -B scripts/release/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
 python3 -B scripts/release/release-version.py --check
 python3 -B -m unittest discover -s tests -p 'test_vps*.py'
 ```
 
-准备步骤只写入输出目录。它会核对续证模板和 `vps/caddy.lock.json` 固定的两架构摘要。Caddy 和 naive-check 由 [HomeNet-vps-caddy](https://github.com/nbsean/HomeNet-vps-caddy) 独立发布，下载和来源证明校验见 [VPS 节点指南](../docs/vps-nodes.md#vps-上的准备工作)。修改续证渲染器后运行 `python3 -B vps/node-manager/build.py --write`，只同步 `acme-renew.sh` 的托管段。上传上限为 128 KiB，剩余不足 1 KiB 时在标准错误流预警。暂存目录由调用者管理，使用后取消 `HN_GENERATED_ROOT` 设置。
+准备步骤只写入输出目录。它会核对续证模板和 `vps/caddy.lock.json` 固定的两架构摘要。Caddy 和 naive-check 由 [HomeNet-vps-caddy](https://github.com/nbsean/HomeNet-vps-caddy) 独立发布，下载和来源证明校验见 [VPS 节点指南](https://github.com/nbsean/HomeNet-docs/blob/main/docs/vps-nodes.md#vps-上的准备工作)。修改续证渲染器后运行 `python3 -B vps/node-manager/build.py --write`，只同步 `acme-renew.sh` 的托管段。上传上限为 128 KiB，剩余不足 1 KiB 时在标准错误流预警。暂存目录由调用者管理，使用后取消 `HN_GENERATED_ROOT` 设置。
 
-测试和 SDK 使用同一个绝对路径。单包构建未指定变量时会自动准备所需文件。可用 `--only vps` 或 `--only scripts` 单独生成脚本，无需 Node。两份路由器脚本位于输出目录的 `scripts/`，发布时按原文件名列入 `sha256sums`。取件及旧版恢复见[安装指南](../docs/getting-started.md)。`scripts/packages/assemble.py --check` 核对保留在源码中的两个 Go 注册表文件，`--write` 只更新这两个文件。
+测试和 SDK 使用同一个绝对路径。单包构建未指定变量时会自动准备所需文件。可用 `--only vps` 或 `--only scripts` 单独生成脚本，无需 Node。两份路由器脚本位于输出目录的 `scripts/`，发布时按原文件名列入 `sha256sums`。取件及旧版恢复见[安装指南](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md)。`scripts/packages/assemble.py --check` 核对保留在源码中的两个 Go 注册表文件，`--write` 只更新这两个文件。
 
-Web 单独生成使用 `--only web`。输出目录的 `homenet-web/www/` 与两个中间文件共同受 `homenet-web/assets/web.sha256` 约束。变更源码后若摘要不符，先在两个新目录独立重建，比对完整输出并审阅差异，确认后将打印的十六进制摘要及换行写入该文件，再从空目录重跑。发布构建分别挂载两份已核验目录为只读，容器内设置 `HN_GENERATED_ROOT`，无需在 Go 镜像安装 Node。
+单独准备前端可用 `--only web`。两轮独立准备完成后对比全部文件，分别只读挂载到离线构建容器。构建器通过锁定的清单复核所有成员及权限，直接使用安装文件和 hooks，不需要联网、Node 或前端源码。
+
+手动运行跨仓互操作测试时，将 `HN_WEB_SOURCE` 设为独立检出的 HomeNet-web 的绝对路径，并核对提交与锁文件一致。`tests/interop/luci1.py` 从该目录导入模板测试工具，`route-b.cjs` 使用同一目录中的契约校验器。常规打包只需要已核验的归档。
 
 ### 离线构建与签名
 
-包规格位于 `packaging/spec/`，公共载荷位于 `packaging/common/`。执行 `python3 scripts/packages/catalog.py matrix` 查看各格式的包名、架构和原生版本。独立 Web 和 LuCI 与 SDK 使用同一份剥离规则，静态文件、RPC 链接、安装脚本和权限由发布审计复核。
+包规格位于 `packaging/spec/`，公共载荷位于 `packaging/common/`。执行 `python3 scripts/packages/catalog.py matrix` 查看各格式的包名、架构和原生版本。Web 和 LuCI 使用归档中已处理的安装文件，静态文件、RPC 链接、安装脚本和权限由发布审计复核。
 
 1. 准备与标签一致的源码归档、提交时间和按 `go.sum` 验证的只读模块缓存。使用固定的 `golang:1.26.11-bookworm` 镜像摘要。先在具备 GNU tar、zstd 和 curl 的 Linux x86_64 构建机上运行 `sh packaging/apk/fetch.sh /work/tools`，按 `toolchain.lock` 核对 25.12.7 ImageBuilder 及解出的工具。
 2. 正式标签使用 GitHub 的 `Release` Environment。将签名私钥配置为机密 `HN_APK_SIGNING_KEY`，用变量 `HN_KEY_SHA256` 固定[公钥文件](../packaging/apk/keys/homenet.pub)的 SHA-256（当前为 `2b9d3ca5296e156fd4d6e2fd977ffc379792f44b249d469995dc0a9ea8c836b3`）。公钥随版本发布为 `homenet.pub`。不要把正式私钥写入源码、日志、缓存或附件。
@@ -98,7 +99,7 @@ Web 单独生成使用 `--only web`。输出目录的 `homenet-web/www/` 与两�
 
 两个架构均用 `go build` 直接编译仓库源码，保留原始模块路径和发行堆栈的源码行号。共享预算见 `scripts/ci/size-limits.conf`，各包格式的独立上限见 `scripts/packages/<后端>/limits.conf`。每种架构的静态主程序不超过 8 MiB，每件压缩核心包不超过 3 MiB，实际安装的 Web 文件合计不超过 472 KiB。任一超限均停止。设备内存预检独立执行。
 
-生成目录和实际安装分别计量。`WWW_SOURCE_CAP` 限制生成后、剥离前的 `homenet-web/www/`，为 480 KiB。生成目录超过 400 KiB 提醒复查，达到 480 KiB 仍可通过。`WWW_SHIPPED_CAP` 限制解包后安装到 `/usr/share/homenet/www/` 的文件，为 472 KiB。公共封装读取同一预算，边界值由 `tests/test_size_limits.py` 核对。配置缺项、重名或数字格式有歧义时停止检查并报错。
+生成目录和实际安装分别计量。`WWW_SOURCE_CAP` 限制生成后、剥离前的 归档 Web 目录，为 480 KiB。达到 480 KiB 仍可通过。`WWW_SHIPPED_CAP` 限制解包后安装到 `/usr/share/homenet/www/` 的文件，为 472 KiB。公共封装读取同一预算，边界值由 `tests/test_size_limits.py` 核对。配置缺项、重名或数字格式有歧义时停止检查并报错。
 
 改动核心、包脚本、预算或相关工作流的 PR 执行双轮离线构建和独立审核。按需维护工具单独构建并比对。`scripts/ci/check-keeper.sh` 在断网、只读根文件系统、无宿主目录挂载的容器中使用实际 x86_64 包和工具运行合成轮换。测试数据通过标准输入传入，写入限临时内存盘。维护工具原始文件达到 4 MiB 时单独提示复评。gzip 字节数仅用于估算传输量。
 
@@ -112,17 +113,13 @@ Web 单独生成使用 `--only web`。输出目录的 `homenet-web/www/` 与两�
 
 版本准备会自动核对 Telegram、OpenAI、Anthropic、Gemini、YouTube、Netflix、Spotify、GitHub、Google、Apple、Microsoft 和 Steam。运行 `--write` 时，有变化的服务会列出新增和移除的完整域名及后缀数量。若上游只改域名、锁定快照未更新，表格会标明“上游预览”。加上 `--service-summary /tmp/homenet-services.md` 可在本地保存最近一次差异。没有差异或内容相同时不改写文件。
 
-需要在「更新影响」核对个人规则时，可运行 `python3 scripts/release/release-version.py --service-preview changes.json --services telegram openai youtube netflix`。该命令只比较公开快照，校验锁定数据的 SHA-256，输出最多 32 个服务、每个方向至多 10 个域名示例。省略 `--services` 默认比较上面的 12 个服务。文件相同则不改写，生成失败保留旧文件。报告可在浏览器中与当前草稿对照，详见[更新影响](../docs/homenet-web.md)。
+需要在「更新影响」核对个人规则时，可运行 `python3 scripts/release/release-version.py --service-preview changes.json --services telegram openai youtube netflix`。该命令只比较公开快照，校验锁定数据的 SHA-256，输出最多 32 个服务、每个方向至多 10 个域名示例。省略 `--services` 默认比较上面的 12 个服务。文件相同则不改写，生成失败保留旧文件。报告可在浏览器中与当前草稿对照，详见[更新影响](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md)。
 
-面向 `main` 的准备 PR 在 `Verify release screenshots` 的 `services` 任务摘要中对照基线与提议的锁定快照。只展示服务名和数量，不上传域名样本或报告附件。脚本不读取路由器或个人规则。需要本地重现时，可用 `--check-services --service-base <基线目录>`。目录中保留同一基线的 `scripts/release/service-families.lock.json` 和 `internal/intent/service_names.txt`，脚本按校验值核对公开数据。
+面向 `main` 的准备 PR 在 `Validate HomeNet` 的 `services` 任务摘要中对照基线与提议的锁定快照。只展示服务名和数量，不上传域名样本或报告附件。脚本不读取路由器或个人规则。需要本地重现时，可用 `--check-services --service-base <基线目录>`。目录中保留同一基线的 `scripts/release/service-families.lock.json` 和 `internal/intent/service_names.txt`，脚本按校验值核对公开数据。
 
 服务目录及包含关系同时打包到 `internal/intent/service_catalog.gz`，供主程序编译时嵌入。请将生成文件和对应源码一起提交。运行 `python3 scripts/release/release-version.py --check-services` 可联网复核锁定的服务关系、编译器声明的五个 Sukka 规则源和 Steam 中国规则集。离线回归可用 `python3 -m unittest discover -s tests -p 'test_service_families.py'`。
 
-同一命令也会生成文档。只想在本地刷新文档时用 `python3 scripts/release/release-version.py --write-docs`，无需联网或 Docker。生成器仅写入有变化的文件，手写说明保留在 `<!-- release:... -->` 标记外。
-
-- 安装示例使用根目录的 `VERSION`。后端、修订号和架构由 `scripts/packages/catalog.py` 及后端版本模块渲染。中英文 README、快速上手和网站使用同一版本。修改安装模板后重新运行 `prepare.py`。后端注册变化时用 `python3 scripts/packages/assemble.py --write` 同步 Go 文件。
-- Web 权限表、接口数和契约号取自 `contracts/acl-groups.json`。会话权限单列。接口重复或权限组异常会中止生成。
-- 功能首次支持的版本记在 `scripts/docs/doc-features.json`。每项填写名称、关联接口，以及已确定的 `since` 或待发布的 `after`，两者只能选一个。新功能随下一版发布时，`after` 填当前基线。首次准备更高版本会将其改为对应的 `since`，以后不再跟随版本递增。仅为确实会随该版交付的功能添加记录，审核时将清单和文档一起核对。
+使用 `python3 scripts/release/release-version.py --write-docs` 离线刷新中英文 README 中的安装示例与契约版本。生成器仅更新发生变化的文件。后端注册变化时用 `python3 scripts/packages/assemble.py --write` 同步 Go 文件。
 
 ## 节点列表短测
 
@@ -132,7 +129,7 @@ Web 单独生成使用 `--only web`。输出目录的 `homenet-web/www/` 与两�
 
 ## 版本验收
 
-- 版本号以 `VERSION` 为准。运行 `python3 scripts/release/release-version.py` 检查版本引用、已锁定的服务关系摘要和离线资源。文档截图由固定浏览器镜像和模拟数据生成。
+- 版本号以 `VERSION` 为准。运行 `python3 scripts/release/release-version.py` 检查版本引用、已锁定的服务关系摘要和离线资源。
 - `go test ./internal/compiler -run TestV420RoutingSignatures` 检查十种固定样本的分流、DNS 和分组摘要。参考值来自已冻结的测试夹具，不能直接用候选版结果覆盖。
 - `go test ./internal/compiler -run '^$' -bench BenchmarkInspectLarge -benchmem -benchtime=3x -count=3` 输出大型规则体检耗时和分配量。已有 RPC 响应和内存上限检查仍执行。
 - `python3 scripts/release/audit-release.py --local 目录` 检查待发布清单、校验和、包内路径、敏感文件、许可证、Web 声明及体积。首版只测本版，后续以本地可复建的上一稳定版为基准。线上发布后仅核查当前标签。

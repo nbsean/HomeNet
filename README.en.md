@@ -11,11 +11,11 @@
 
 [简体中文](README.md) · **English**
 
-[Docs](docs/index.md) · [Quick Start](#quick-start) · [Console Preview](#console-preview) · [Key Features](#key-features) · [Architecture](#architecture) · [Upgrading](#upgrading) · [Security & License](#security-and-backups)
+[Docs](https://github.com/nbsean/HomeNet-docs/blob/main/docs/index.md) · [Quick Start](#quick-start) · [Console Preview](#console-preview) · [Key Features](#key-features) · [Architecture](#architecture) · [Upgrading](#upgrading) · [Security & License](#security-and-backups)
 
 <!-- release:version -->
 
-**v1.0.0-rc.6** · [Feature availability](docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.6** · [Feature availability](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -26,18 +26,18 @@
 **HomeNet** brings **declarative intent management** to OpenClash (Mihomo core) on OpenWrt routers. Describe the policy you want; `homenet` compiles and verifies it, then publishes it to your router inside a **snapshot-backed, probed, auto-rolling-back transaction**.
 
 > [!IMPORTANT]
-> Built for individuals running OpenClash on low-memory OpenWrt routers. It is **not** a proxy core, subscription service, or general firewall manager: it never replaces OpenClash or Mihomo, and **leaves the router firewall unchanged by default**. The optional [`homenet-access` package](docs/homenet-web.md#dedicated-access) manages Tailscale exit forwarding after confirmation (VPS node management only adds/removes the port rules it created for its Docker and host nodes, leaving SSH and all other rules untouched).
+> Built for individuals running OpenClash on low-memory OpenWrt routers. It is **not** a proxy core, subscription service, or general firewall manager: it never replaces OpenClash or Mihomo, and **leaves the router firewall unchanged by default**. The optional [`homenet-access` package](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#dedicated-access) manages Tailscale exit forwarding after confirmation (VPS node management only adds/removes the port rules it created for its Docker and host nodes, leaving SSH and all other rules untouched).
 
 ## ✨ Highlights
 
 - **Custom routes**. Use a direct VPS or a subscription as a single first hop. Choose fallback or blocking separately for the first hop and the exit. Quick recheck schedules earlier checks on failure.
 
-- **Streaming routes and recovery**. Choose and order exit pools, subscriptions or regions separately for YouTube, Netflix and other streaming services. Choose whether to fall back or block traffic when all candidates fail. Site-specific checks are opt-in for each group. [Configure streaming routes](docs/homenet-web.md#media-exits)
+- **Streaming routes and recovery**. Choose and order exit pools, subscriptions or regions separately for YouTube, Netflix and other streaming services. Choose whether to fall back or block traffic when all candidates fail. Site-specific checks are opt-in for each group. [Configure streaming routes](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#media-exits)
 
-- **Routing diagnostics and bulk editing**. Preview the first traffic and DNS matches when adjusting rule priorities. Compare running rules, test DNS, review subscription changes and organize local nodes in batches. [Console guide](docs/homenet-web.md)
+- **Routing diagnostics and bulk editing**. Preview the first traffic and DNS matches when adjusting rule priorities. Compare running rules, test DNS, review subscription changes and organize local nodes in batches. [Console guide](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md)
 
 - **Declarative Compilation, Zero Hand-Edited YAML**: Maintain `intent.json` and `secrets.yaml` only. The compiler verifies cycle-free graphs, dialer constraints, and sensitive-group isolation before staging an immutable generation.
-- **Per-service routing**. Start in **Services → Presets** with Balanced. In **My services**, give games, payments or calls their own exits and DNS policies. [Routing and failover guide](docs/homenet-web.md#service-routing)
+- **Per-service routing**. Start in **Services → Presets** with Balanced. In **My services**, give games, payments or calls their own exits and DNS policies. [Routing and failover guide](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#service-routing)
 - **Transactional Apply & Auto-Rollback**: `apply` locks, takes an allowlisted snapshot (with `.sha256`), publishes atomically, and probes health. Failed health checks trigger a rollback attempt. Routine subscription and rule edits use hot reload when possible. Some connections may need to reconnect.
 - **Lightweight Standalone Console (`homenet-web`)**: Prebuilt offline SPA served by a LAN-only `uhttpd` instance (default port `8090`). Requires **no Python, Node.js, or bash** on the router; supports Light/Dark themes and Chinese/English UI.
 - **Adopt or create**. Preview an existing OpenClash configuration before adopting it. For a new configuration, choose a subscription or a self-hosted node, then select a service preset independently.
@@ -48,13 +48,13 @@
 
 ## 🖥️ Console Preview
 
-These simulated screens use synthetic data. Check the [package requirements](docs/homenet-web.md#web-package) before installation.
+These simulated screens use synthetic data. Check the [package requirements](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#web-package) before installation.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/console-overview-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/console-overview.png">
-    <img alt="Overview &amp; search" src="docs/assets/console-overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nbsean/HomeNet-docs/main/docs/assets/console-overview-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/nbsean/HomeNet-docs/main/docs/assets/console-overview.png">
+    <img alt="Overview &amp; search" src="https://raw.githubusercontent.com/nbsean/HomeNet-docs/main/docs/assets/console-overview.png" width="92%">
   </picture>
 </p>
 
@@ -62,16 +62,16 @@ These simulated screens use synthetic data. Check the [package requirements](doc
 <summary>More simulated screens (Services · Exits &amp; routes · Updates &amp; checks · System &amp; access)</summary>
 <br>
 <p align="center">
-  <img alt="Services (presets, personal services and catalog)" src="docs/assets/console-biz.png" width="92%">
+  <img alt="Services (presets, personal services and catalog)" src="https://raw.githubusercontent.com/nbsean/HomeNet-docs/main/docs/assets/console-biz.png" width="92%">
 </p>
 <p align="center">
-  <img alt="Exits &amp; routes (exit policies and landing pools)" src="docs/assets/console-routes.png" width="92%">
+  <img alt="Exits &amp; routes (exit policies and landing pools)" src="https://raw.githubusercontent.com/nbsean/HomeNet-docs/main/docs/assets/console-routes.png" width="92%">
 </p>
 <p align="center">
-  <img alt="Updates &amp; checks (rule updates and version review)" src="docs/assets/console-maintenance.png" width="92%">
+  <img alt="Updates &amp; checks (rule updates and version review)" src="https://raw.githubusercontent.com/nbsean/HomeNet-docs/main/docs/assets/console-maintenance.png" width="92%">
 </p>
 <p align="center">
-  <img alt="System &amp; access (connections and protocol listeners)" src="docs/assets/console-inbound.png" width="92%">
+  <img alt="System &amp; access (connections and protocol listeners)" src="https://raw.githubusercontent.com/nbsean/HomeNet-docs/main/docs/assets/console-inbound.png" width="92%">
 </p>
 </details>
 
@@ -90,13 +90,13 @@ These simulated screens use synthetic data. Check the [package requirements](doc
 | OpenWrt | 25.12.7 · `apk` recommended |
 | Architectures | `aarch64_cortex-a53` · `aarch64_generic` · `x86_64`. See the format matrix below for older builds. No armv7 or mipsel. |
 | OpenClash & Mihomo | Required. `/etc/openclash` and `/etc/openclash/core/clash_meta` (`>= v1.19.2`; Trojan inbound requires `v1.19.3`, AnyTLS requires `v1.19.34`, Naive outbound requires a verified compatible build such as `v1.19.36`) |
-| Runtime tools | HomeNet uses `curl` for probes and Nezha. It requires no Python, Node.js, Ruby or bash. Check [OpenClash prerequisites](docs/bootstrap-openclash.md) separately. |
+| Runtime tools | HomeNet uses `curl` for probes and Nezha. It requires no Python, Node.js, Ruby or bash. Check [OpenClash prerequisites](https://github.com/nbsean/HomeNet-docs/blob/main/docs/bootstrap-openclash.md) separately. |
 
 ### 1. Download & Install (Recommended)
 
-Use the installer and packages from the same candidate. Back up packages, configuration and credentials and verify a separate management path. If package names conflict, [stop the affected services and uninstall conflicting packages](docs/legacy-migration.md) first. Never force an overwrite.
+Use the installer and packages from the same candidate. Back up packages, configuration and credentials and verify a separate management path. If package names conflict, [stop the affected services and uninstall conflicting packages](https://github.com/nbsean/HomeNet-docs/blob/main/docs/legacy-migration.md) first. Never force an overwrite.
 
-Download matching packages from [GitHub Releases](https://github.com/nbsean/HomeNet/releases) once available. For APK, use a trusted installer from the same release. It checks the embedded [HomeNet public key](packaging/apk/keys/homenet.pub) against a pinned SHA-256 by default, leaving the system trust store unchanged. If OpenClash cannot be verified, stop and prepare a compatible trusted installation separately. See the [installation guide](docs/getting-started.md).
+Download matching packages from [GitHub Releases](https://github.com/nbsean/HomeNet/releases) once available. For APK, use a trusted installer from the same release. It checks the embedded [HomeNet public key](packaging/apk/keys/homenet.pub) against a pinned SHA-256 by default, leaving the system trust store unchanged. If OpenClash cannot be verified, stop and prepare a compatible trusted installation separately. See the [installation guide](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md).
 
 <!-- release:install -->
 
@@ -106,7 +106,7 @@ Offline example for x86_64. Choose one format and the exact device architecture.
   - `homenet-1.0.0_rc6-r1-x86_64.apk`
   - `homenet-web-1.0.0_rc6-r1-noarch.apk`
   - `luci-app-homenet-1.0.0_rc6-r1-noarch.apk`
-- **[IPK](docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
+- **[IPK](https://github.com/nbsean/HomeNet-docs/blob/main/docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
   - `homenet_1.0.0-rc.6-1_x86_64.ipk`
   - `homenet-web_1.0.0-rc.6-1_all.ipk`
   - `luci-app-homenet_1.0.0-rc.6-1_all.ipk`
@@ -123,22 +123,24 @@ sh install-openwrt.sh --version v1.0.0-rc.6 --offline /mnt/new "$NEW_SUM" --dry-
 > sh install-openwrt.sh --version v1.0.0-rc.6
 > ```
 
-The installer takes a release tag. Keep original filenames for `sha256sums`. The `homenet_version` field reports the installed native version, such as `1.0.0_rc4-r1` for this APK candidate. Intent schema v5 and the RPC contract have independent version numbers. If assets are unavailable, use trusted source and follow the [offline guide](docs/getting-started.md#独立备份和离线续装).
+The installer takes a release tag. Keep original filenames for `sha256sums`. The `homenet_version` field reports the installed native version, such as `1.0.0_rc4-r1` for this APK candidate. Intent schema v5 and the RPC contract have independent version numbers. If assets are unavailable, use trusted source and follow the [offline guide](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md#独立备份和离线续装).
 
 **Optional integrations**
 
-- [Nezha V2](docs/nezha-export.md) sync uses a dedicated PAT and a server allowlist. New dashboards require both `nezha:server:read` and `nezha:server:write` for file reads. The PAT grants actual write access. [VPS management](docs/vps-nodes.md) uses a separate one-time deployment PAT and can run remote commands. Check the target OS, ports and recovery plan first.
-- [ACME](docs/acme-renew.md) requires a domain you control and a configured acme.sh or lego client on the VPS. The router does not perform domain validation.
-- [Tailscale exit management](docs/homenet-web.md#dedicated-access) requires system Tailscale and the matching `homenet-access` package. Add `--with-access` to install it. Sign in, advertise the exit, approve it in the admin console, then select it on the client.
+- [Nezha V2](https://github.com/nbsean/HomeNet-docs/blob/main/docs/nezha-export.md) sync uses a dedicated PAT and a server allowlist. New dashboards require both `nezha:server:read` and `nezha:server:write` for file reads. The PAT grants actual write access. [VPS management](https://github.com/nbsean/HomeNet-docs/blob/main/docs/vps-nodes.md) uses a separate one-time deployment PAT and can run remote commands. Check the target OS, ports and recovery plan first.
+- [ACME](https://github.com/nbsean/HomeNet-docs/blob/main/docs/acme-renew.md) requires a domain you control and a configured acme.sh or lego client on the VPS. The router does not perform domain validation.
+- [Tailscale exit management](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#dedicated-access) requires system Tailscale and the matching `homenet-access` package. Add `--with-access` to install it. Sign in, advertise the exit, approve it in the admin console, then select it on the client.
 
 - **`homenet`** (required): static Go single binary (CLI + rpcd ubus backend), zero extra dependencies.
-- **`homenet-web`** (recommended): standalone full console at `http://<router LAN IP>:8090/` (see [docs/homenet-web.md](docs/homenet-web.md)).
+- **`homenet-web`** (recommended): standalone full console at `http://<router LAN IP>:8090/` (see [homenet-web.md](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md)).
 - **`luci-app-homenet`** (optional): embedded full console on LuCI 2, status card + launcher on LuCI 1; clears LuCI caches and reloads `rpcd` automatically.
 
 <details>
 <summary>Build router packages from source</summary>
 
 Use Go 1.24+ from [go.mod](go.mod), Python 3.9+, POSIX sh, GNU tar and gzip. For signed APKs use the pinned ImageBuilder tool and independently verified signature inputs. See [build instructions](scripts/README.md#离线构建与签名). For a standalone ARM64 binary run `sh scripts/release/build-core.sh arm64 ./homenet-arm64`.
+
+For Web and LuCI packages, use the GitHub CLI to [verify the frontend release](scripts/README.md#离线生成-vps安装器和-web) pinned in [frontend.lock.json](frontend.lock.json). The remaining build runs offline.
 
 Individual builds omit the companion digest. Local access builds default to revision 0. The complete [release workflow](scripts/release/release-build.sh) binds the final signed companion bytes into the core and uses revision 1. Two offline builds use the same `SOURCE_DATE_EPOCH` and pinned Go 1.26.11 environment. The workflow compares unsigned companion packages before signing, then builds and compares the remaining packages before final APK signing and audit.
 
@@ -179,14 +181,14 @@ homenet tidy                # preview only. Use homenet tidy --apply to save, th
 
 | Area | Capabilities |
 |---|---|
-| **Optional routing** | All three service presets use layered routing. Disable individual services or download categories to continue to later rules. Blank turns off default services and keeps personal services, custom rules, priorities and independent DNS settings. See [routing settings](docs/homenet-web.md#按需启用规则). |
+| **Optional routing** | All three service presets use layered routing. Disable individual services or download categories to continue to later rules. Blank turns off default services and keeps personal services, custom rules, priorities and independent DNS settings. See [routing settings](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#按需启用规则). |
 | **Declarative Compiler & Vault** | Zero plaintext secrets in `intent.json` (references `secrets.yaml` only); 3-color DFS invariant checks (I-1..I-5) and C1–C10 rule ordering; `.cfg.lock` + `base_revision` optimistic concurrency; stale-generation guard (`E_STALE`); Reality nodes default to `X25519MLKEM768` (configurable per node), and alpha/Smart cores without standard version numbers are verified via in-memory config probes |
 | **Transactional Apply & Rollback** | Allowlisted snapshots (with `.sha256`), pending markers, and health probes; hot reload when possible and a maintenance window when a restart is needed; clear exit codes (`0` ok, `1` preflight/error, `2` rolled back, `3` rollback failed) |
 | **Subscription Status & Failover** | Live node counts, update timestamps, traffic/expiry warnings, and per-subscription manual hot-refresh; relay failover across subscriptions; direct fallback for core rule-set/geo downloads when all proxies are down |
 | **Rule Sets & Geo/Model Updates** | Custom rule sets with add, batch import, disable, and ordering (private URLs stored in vault); weekly hot updates for GeoIP/GeoSite and Smart-core LightGBM models without restart |
-| **Controlled rule updates** | Use **Updates & checks → Rule updates → Local review** to compare service ownership, traffic and DNS. Scheduled checks cannot authorize a switch. [Scope and recovery](docs/homenet-web.md#local-review) |
+| **Controlled rule updates** | Use **Updates & checks → Rule updates → Local review** to compare service ownership, traffic and DNS. Scheduled checks cannot authorize a switch. [Scope and recovery](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#local-review) |
 | **Isolated Inbound Listeners** | `local` and `public` (encrypted-only) listeners with per-listener `sub-rules` and 3-stage LAN/router isolation; `inbound rotate` & `export` (never exports server private keys) |
-| **Nezha V2 & Unified VPS Node Management** | Daily sync limited to four read-only MCP tools and a server allowlist; a separate one-time PAT for management tasks; unified management for Docker-hosted nodes (one container per node, shared port (default 443) with read-only SNI routing, adopt/edit/restore, rolling core upgrades), host nodes as systemd services (all six protocols, no Docker), and existing third-party node discovery (`homenet vps discover`) — see [docs/vps-nodes.md](docs/vps-nodes.md) |
+| **Nezha V2 & Unified VPS Node Management** | Daily sync limited to four read-only MCP tools and a server allowlist; a separate one-time PAT for management tasks; unified management for Docker-hosted nodes (one container per node, shared port (default 443) with read-only SNI routing, adopt/edit/restore, rolling core upgrades), host nodes as systemd services (all six protocols, no Docker), and existing third-party node discovery (`homenet vps discover`) — see [vps-nodes.md](https://github.com/nbsean/HomeNet-docs/blob/main/docs/vps-nodes.md) |
 | **Consoles & Diagnostics** | `homenet-web` (standalone LAN console, ZH/EN), `luci-app-homenet` (LuCI 1/2), optional `homenet-serve` (REST+SSE binary in Release assets); `homenet doctor` diagnostics and Smart/DNS drift detection |
 
 > See [CHANGELOG.md](CHANGELOG.md) for candidate notes.
@@ -216,9 +218,9 @@ flowchart TD
 | Component | Description |
 |---|---|
 | `homenet` | `CGO_ENABLED=0` static single binary at `/usr/bin/homenet`; also runs as the rpcd ubus backend when invoked via `/usr/libexec/rpcd/homenet` |
-| `homenet-web` | Standalone offline SPA served by a LAN-only `uhttpd` over same-origin `/ubus`, independent of LuCI (see [docs/homenet-web.md](docs/homenet-web.md)) |
+| `homenet-web` | Standalone offline SPA served by a LAN-only `uhttpd` over same-origin `/ubus`, independent of LuCI (see [homenet-web.md](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md)) |
 | `luci-app-homenet` | Dual LuCI 1 (Lua) / LuCI 2 (JS) shell; embeds the full console on LuCI 2 and provides a status card + launcher on LuCI 1 |
-| Interface Contract | Contract 4 defines the JSON `envelope` (`code` / `detail_code`) for ubus and CLI. See [contracts/](contracts/README.md). Web and LuCI derive their [minimum core dependency](docs/homenet-web.md#web-package) from their own major versions. |
+| Interface Contract | Contract 4 defines the JSON `envelope` (`code` / `detail_code`) for ubus and CLI. See [contracts/](contracts/README.md). Web and LuCI derive their [minimum core dependency](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#web-package) from their own major versions. |
 | Managed Detection | Determined by `/etc/homenet/intent.json` (overridable via `HOMENET_ETC`): absent means unmanaged (`sync` / `apply` refuse to write; console offers Adopt or Create) |
 
 <details>
@@ -239,18 +241,18 @@ flowchart TD
 | [cmd/](cmd) | Entry points for the core, standalone server and optional access component |
 | [internal/](internal) | `surface`, `txn`, `policy`, `compiler`, `intent`, `vault`, `inbound`, `nezha`, `runtime`, `task`, `platform`, `redact`, `serve` |
 | [contracts/](contracts/README.md) | Contract 4 JSON schemas, ubus method catalog, and ACL definitions |
-| [homenet-web/](homenet-web/NOTICE.md) | Standalone offline console, packaging, and UI tests |
-| [luci-app-homenet/](luci-app-homenet/README.md) | LuCI 1 / LuCI 2 shell and packaging |
+| [HomeNet-web](https://github.com/nbsean/HomeNet-web) | Standalone offline console, packaging, and UI tests |
+| [LuCI](https://github.com/nbsean/HomeNet-web/blob/main/luci-app-homenet/README.md) | LuCI 1 / LuCI 2 shell and packaging |
 | [packaging](packaging) | Shared payload definitions, lifecycle hooks, native packaging and `keep.d` |
 | [openclash/](openclash/README.md) | Compiler skeleton `HomeNet-v4.skeleton.yaml` |
-| [Snapshot recovery](docs/troubleshooting.md#snapshot-recovery) | Snapshot and rollback specification |
+| [Snapshot recovery](https://github.com/nbsean/HomeNet-docs/blob/main/docs/troubleshooting.md#snapshot-recovery) | Snapshot and rollback specification |
 | [security/](security/README.md) | VPS-side TLS certificate utilities |
-| [vps/](vps) | Run on the VPS only: `node-manager.sh` generated from `vps/node-manager/` (manages every node on the VPS: Docker, host, third party; see [docs/vps-nodes.md](docs/vps-nodes.md)), `discover-nodes.sh` (discover existing nodes), and `acme-renew.sh` (certificate renewal, see [docs/acme-renew.md](docs/acme-renew.md)) |
+| [vps/](vps) | Run on the VPS only: `node-manager.sh` generated from `vps/node-manager/` (manages every node on the VPS: Docker, host, third party; see [vps-nodes.md](https://github.com/nbsean/HomeNet-docs/blob/main/docs/vps-nodes.md)), `discover-nodes.sh` (discover existing nodes), and `acme-renew.sh` (certificate renewal, see [acme-renew.md](https://github.com/nbsean/HomeNet-docs/blob/main/docs/acme-renew.md)) |
 | [scripts/](scripts/README.md) | Release build, CI gates, and rootfs smoke scripts |
-| [tests/](tests) | Repository tests. See [homenet-web/tests](homenet-web/tests) for Web unit and browser tests. |
-| [docs/](docs/index.md) | Roadmap, guides, and troubleshooting |
+| [tests/](tests) | Repository tests. See [HomeNet-web](https://github.com/nbsean/HomeNet-web/tree/main/homenet-web/tests) for Web unit and browser tests. |
+| [HomeNet-docs](https://github.com/nbsean/HomeNet-docs/blob/main/docs/index.md) | Roadmap, guides, and troubleshooting |
 
-> README files and `docs/` stay outside router packages. Installed files follow the package definitions and native metadata.
+> README files and HomeNet-docs stay outside router packages. Installed files follow the package definitions and native metadata.
 
 </details>
 
@@ -260,16 +262,16 @@ flowchart TD
 
 ## 🔄 Upgrading
 
-These instructions cover matching packages within one major series. [Check the configuration requirements](docs/homenet-web.md#web-package) before upgrading.
+These instructions cover matching packages within one major series. [Check the configuration requirements](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#web-package) before upgrading.
 
 > [!WARNING]
-> For [standalone backups and offline upgrades](docs/getting-started.md#独立备份和离线续装), use `--backup-only` or `--offline`. The installer backs up only the existing Web UCI, intent and secrets files alongside the packages. Check and back up Tailscale state and startup protection separately. The installer selects revision 1 of the specified tag. Choose a newer release to upgrade and avoid forcing an overwrite. Keep the original resume digest separately. Run `--check-only` for local checks and add `--check-network` for a one-time DNS and HTTPS check.
+> For [standalone backups and offline upgrades](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md#独立备份和离线续装), use `--backup-only` or `--offline`. The installer backs up only the existing Web UCI, intent and secrets files alongside the packages. Check and back up Tailscale state and startup protection separately. The installer selects revision 1 of the specified tag. Choose a newer release to upgrade and avoid forcing an overwrite. Keep the original resume digest separately. Run `--check-only` for local checks and add `--check-network` for a one-time DNS and HTTPS check.
 >
-> Use the [protected upgrade](docs/getting-started.md#受保护升级) to check space and keep a recovery copy. For manual installs, upgrade all installed components together and **never** use `--force-*` flags.
+> Use the [protected upgrade](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md#受保护升级) to check space and keep a recovery copy. For manual installs, upgrade all installed components together and **never** use `--force-*` flags.
 
 
 - **Firmware upgrades**. Check `sysupgrade -l`, `/lib/upgrade/keep.d/homenet`, `/etc/homenet/` and the Web UCI configuration. Keep an independent encrypted backup. When changing firmware families, reinstall native packages on a clean target and restore compatible settings. Never copy a package database.
-- Back up the intent and credentials. Upgrade any installed access package together with the core and console, then sync and review the preview. See [protected upgrades](docs/getting-started.md#受保护升级).
+- Back up the intent and credentials. Upgrade any installed access package together with the core and console, then sync and review the preview. See [protected upgrades](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md#受保护升级).
 - The installer stops on a downgrade or a matching package version with different files. It verifies installed files, the core RPC link and any installed LuCI resource link. For manual installs, an “up to date” message from the package manager alone cannot confirm that an earlier candidate was replaced.
 - **Rollback**: run `homenet rollback [snapshot-file]` to restore atomically. If a previous `apply` left a `pending` marker (`tx-state.json`), roll back before applying again.
 
@@ -291,14 +293,14 @@ These instructions cover matching packages within one major series. [Check the c
 ## 🤝 Contributing
 
 - Keep text files UTF-8 (no BOM) with LF line endings and ensure all CI checks pass.
-- See [CHANGELOG.md](CHANGELOG.md) for release notes and known issues, and [docs/ROADMAP.md](docs/ROADMAP.md) for supported environments and future plans.
+- See [CHANGELOG.md](CHANGELOG.md) for release notes and known issues, and [ROADMAP.md](https://github.com/nbsean/HomeNet-docs/blob/main/docs/ROADMAP.md) for supported environments and future plans.
 
 ---
 
 ## 📄 License & Third-Party Notices
 
 - Licensed under **GPL-3.0-or-later** — see [LICENSE](LICENSE).
-- The prebuilt `homenet` binary statically links the Go standard library (BSD-3-Clause) and `go.yaml.in/yaml/v3` (MIT AND Apache-2.0); full license and notice texts are provided in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (installed to `/usr/share/doc/homenet/` by `homenet` and attached to every Release). See [homenet-web/NOTICE.md](homenet-web/NOTICE.md) for `homenet-web` licensing notes.
+- The prebuilt `homenet` binary statically links the Go standard library (BSD-3-Clause) and `go.yaml.in/yaml/v3` (MIT AND Apache-2.0); full license and notice texts are provided in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (installed to `/usr/share/doc/homenet/` by `homenet` and attached to every Release). See [NOTICE.md](https://github.com/nbsean/HomeNet-web/blob/main/homenet-web/NOTICE.md) for `homenet-web` licensing notes.
 
 ## 🙏 Acknowledgements
 

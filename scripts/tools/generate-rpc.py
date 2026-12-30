@@ -241,7 +241,9 @@ def generate(source=SOURCE, target="all"):
     for package in PACKAGES:
         if target in ("all", package):
             path, data = package_acl(acl, package)
-            outputs[path] = data
+            # Client source paths belong to HomeNet-web. Still validate both grants.
+            if target == package:
+                outputs[path] = data
     if target in ("all", "serve"):
         outputs[SERVE] = (source / "acl-groups.json").read_bytes()
     if target not in ("core", "all"):
