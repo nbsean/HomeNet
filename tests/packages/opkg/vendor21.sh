@@ -7,13 +7,12 @@ mkdir -p "$jd/old" "$jd/new" "$jd/recovery"
 cp -R "$work/bin" "$work/root" "$jd/"
 export FIXTURE="$jd" PATH="$jd/bin:$PATH" MODE=vendor
 cd "$jd"
+trap 'echo "21.02 vendor BusyBox failed (MODE=$MODE)" >&2; if [ -f log ]; then cat log >&2; fi' EXIT
 touch offline events root/usr/lib/opkg/status
 printf "DISTRIB_ID='QWRT'\nDISTRIB_RELEASE='21.02'\n" > root/etc/openwrt_release
 echo 'MemAvailable: 25088 kB' > meminfo  # compact per-member reader
 cp "$work/data/usr/homenet-web" "$work/data/usr/luci-app-homenet" root/usr/
 ln -s /usr/bin/homenet "root$rpc"
-# Redirect the package database probe, too. Keep real detection and version logic.
-sed 's|^R=$|R="$FIXTURE/root"|' "$installer" > install
 for tool in ubus jsonfilter; do
   printf '%s\n' '#!/bin/sh' 'cat "$FIXTURE/version"' > "bin/$tool"
 done
@@ -50,7 +49,7 @@ EOF
 
 arch=aarch64_cortex-a53
 printf 'arch all 1\narch noarch 1\narch mips_unknown 10\n' > arch
-run_jd() { "$BUSYBOX" ash install "$@" > log 2>&1; }
+run_jd() { "$BUSYBOX" ash "$installer" "$@" > log 2>&1; }
 if run_jd --version v1.0.0-rc.10 --dry-run; then exit 1; fi
 grep -q 'unsupported router architecture' log
 [ "$(cat calls)" = print-architecture ]
@@ -58,6 +57,9 @@ printf 'arch all 1\narch aarch64_generic 10\narch %s 20\n' "$arch" > arch
 run_jd --version v1.0.0-rc.10 --dry-run
 grep -Fxq "  - homenet_1.0.0-rc.10-1_$arch.ipk" log
 
+# BusyBox tar applies -C to every member. Stage both under the same root.
+mkdir -p ".${rpc%/*}"
+cp -P "$work/data$rpc" ".$rpc"
 for rc in 9 10; do
   if [ "$rc" = 9 ]; then dest=old; else dest=new; fi
   for pkg in homenet homenet-web luci-app-homenet; do
@@ -67,9 +69,8 @@ for rc in 9 10; do
       sed "s/9.8.7-1/1.0.0~rc$rc-1/;s/9.0.0/1.0.0~rc$rc/;s/x86_64/$cpu/" > control
     tar -czf control.tar.gz ./control
     if [ "$pkg" = homenet ]; then
-      mkdir -p usr
       echo "core-rc$rc" > usr/homenet
-      tar -czf data.tar.gz ./usr/homenet -C "$work/data" ".$rpc"
+      tar -czf data.tar.gz ./usr/homenet ".$rpc"
     else
       tar -xzOf "$work/assets/${pkg}_9.8.7-1_all.ipk" ./data.tar.gz > data.tar.gz
     fi
@@ -115,4 +116,5 @@ grep -qx core-rc10 root/usr/homenet
 grep -qx customized root/etc/config/homenet_web
 [ "$(grep -c '^install ' calls)" = 2 ]
 if grep -q -- '--force-' calls || [ -s events ]; then exit 1; fi
+trap - EXIT
 echo '21.02 vendor BusyBox: architecture, version, space, recovery and offline resume passed'

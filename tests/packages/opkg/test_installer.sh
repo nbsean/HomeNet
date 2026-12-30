@@ -11,11 +11,12 @@ fi
 installer="$HN_GENERATED_ROOT/scripts/install-openwrt.sh"
 mkdir "$work/bin" "$work/assets" "$work/tmp"
 export TMPDIR="$work/tmp" FIXTURE="$work"
-# Isolate payload, package hooks and config even on a provisioned router.
+# Isolate the package database, payload, hooks and config even on an APK host.
 # Simulate interruption only in the child installer. Invoke the disk stub
 # explicitly because some BusyBox shells prefer built-in applets over PATH.
 # shellcheck disable=SC2016
-sed -e 's|/etc/init.d/homenet-media|"$FIXTURE/root/etc/init.d/homenet-media"|g' \
+sed -e 's|^R=$|R="$FIXTURE/root"|' \
+    -e 's|/etc/init.d/homenet-media|"$FIXTURE/root/etc/init.d/homenet-media"|g' \
     -e 's|"${member#.}"|"$FIXTURE/root${member#.}"|' \
     -e 's|^web_init=/etc/init.d/homenet-web$|web_init="$FIXTURE/root/etc/init.d/homenet-web"|' \
     -e 's|^run_dir=/var/run/homenet$|run_dir="$FIXTURE/run"|' \

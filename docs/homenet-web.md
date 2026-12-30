@@ -691,7 +691,7 @@ node scripts/release/service-families.cjs old.dat --domain-diff internal/intent/
 
 ## 离线网页资源
 
-[独立构建与跨版本联调](../frontend/README.md)介绍了如何用固定提交的契约归档和服务快照，在看不到主仓的环境里构建、安装和测试两个前端。主仓仍负责组装 IPK 和 APK。
+[独立构建与跨版本联调](https://github.com/nbsean/HomeNet/blob/main/frontend/README.md)介绍了如何用固定提交的契约归档和服务快照，在看不到主仓的环境里构建、安装和测试两个前端。主仓仍负责组装 IPK 和 APK。
 
 线路页的开发源码放在 `homenet-web/assets/routes/`，由 `page-routes.js` 依次引入。新增功能分段后，在入口文件中登记一次。在仓库根目录设置 `export HN_GENERATED_ROOT="$(mktemp -d)"`，按 `homenet-web/assets/README.md` 预备锁定依赖后运行 `python3 -B scripts/release/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"`。构建和本地测试共用相同的拼接顺序。路由器仍只加载原有线路页脚本。
 
