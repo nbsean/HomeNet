@@ -10,9 +10,10 @@ from pathlib import Path
 from scripts.public_rules.local_index import (OPTIONAL_SERVICES, local_catalog, project_index,
                                               project_locked, receipt_digest)
 from scripts.public_rules.match import Pause, digest, fingerprint
-from scripts.public_rules.pack import ROOT, capture, catalog, open_lock
+from scripts.public_rules.export import ROOT, catalog
+from scripts.public_rules.pack import capture, open_lock
 from scripts.public_rules.watch import Upstream, scan
-from test_public_rules import OLD, NEW, TG, ADS, HOST, decode, fixture
+from public_fixture import OLD, NEW, TG, ADS, HOST, decode, fixture
 
 
 project_index = partial(project_index, converter_sha256=digest(b"fixture"))
@@ -25,6 +26,26 @@ class LocalProjection(unittest.TestCase):
         self.root = Path(tmp.name)
         self.model = catalog()
         self.key = capture(self.model, OLD, fixture(self.model, {TG: HOST}), self.root).stem
+
+    def test_keeper_wire_replay_matches_locked_projection(self):
+        from keeper_replay import batch
+        import struct
+
+        tool = self.root/"tool"
+        tool.write_bytes(b"fixture")
+        geo = b"region.example\n"
+        inputs = dict(tool=tool, checksum=digest(tool.read_bytes()), geosite=(geo, digest(geo)))
+        changes = {TG: "+.msg.example\n"+HOST, ADS: "pay.audit.example\n"+HOST+"\n+.other.example",
+                   "sk_download": "+.files.example\n+.msg.example"}
+        source, gen, wire = batch(self.root, changes, NEW, inputs)
+        key = capture(self.model, NEW, fixture(self.model, changes), self.root).stem
+        expected, _ = project_index(self.root, key, decode, geosite=inputs["geosite"])
+        self.assertEqual(source, expected)
+        blobs = [fixture(self.model, changes)(s, NEW) for _, s in sorted(self.model["sources"].items())
+                 if s["origin"] == "meta" and s["format"] == "domain"]
+        self.assertEqual(gen, receipt_digest(expected))
+        self.assertEqual(wire, b"HNR1"+gen.encode()+b"".join(struct.pack(">I", len(b)) for b in blobs)
+                         + b"".join(blobs))
 
     def test_catalog_binding_and_local_geosite(self):
         tag = fingerprint(self.model)
@@ -103,6 +124,10 @@ class LocalProjection(unittest.TestCase):
         forbidden = lambda *_: self.fail("Unexpected external request")
         with self.assertRaisesRegex(Pause, "PRIVATE_INVENTORY"):
             Upstream(private, forbidden)
+        changed = catalog()
+        changed["sources"][TG]["path"] = "geo/geosite/other.mrs"
+        with self.assertRaisesRegex(Pause, "PRIVATE_INVENTORY"):
+            Upstream(changed, forbidden)
         public = Upstream(self.model, forbidden)
         for name in OPTIONAL_SERVICES:
             with self.assertRaisesRegex(Pause, "UNKNOWN_ORIGIN"):

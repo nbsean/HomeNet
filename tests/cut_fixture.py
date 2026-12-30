@@ -11,7 +11,7 @@ import time
 
 from scripts.public_rules.bundle import emit_batch
 from scripts.public_rules.stage import stage_locked
-from test_public_rules import ADS, TG
+from public_fixture import ADS, TG
 
 
 def stage(ctx, keeper=None):

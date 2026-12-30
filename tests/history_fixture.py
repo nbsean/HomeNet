@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys, resource, subprocess
 from edit_fixture import confirmation
-from test_public_rules import HOST,TG
+from public_fixture import HOST, TG
 
 def exercise(ctx):
     if sys.argv[3:4]==["isolated-slot"]:

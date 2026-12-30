@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 import re
 
-from .local_index import OPTIONAL_SOURCES
+from .interface import OPTIONAL_SOURCES
 from .match import MAX_EXAMPLES, MAX_TERMS, MAX_WORK, require
 
 
@@ -49,7 +49,7 @@ def summary(model, report, report_id, historic, page_check=None):
         "Floating sources: " + ("previous lock vs current observation, no revision guarantee."
                                   if historic else "current observation only for semantic replay. History below is hash-only."),
         "Local replay only · use the two matching locks and the pinned converter. "
-        "Run `python3 -B -m scripts.public_rules.watch review STORE "
+        "Run `python3 -B -m scripts.public_rules.watch --public-input EXPORT SHA256 review STORE "
         + fingerprint(report["current"]) + " " + fingerprint(report["candidate"]) +
         " --tool BIN --tool-sha256 SHA --pages` (rules/public/README.md). "
         "Keep details private. Missing inputs require a new observation, never a reconstructed baseline.",
@@ -57,6 +57,8 @@ def summary(model, report, report_id, historic, page_check=None):
         "Main digest " + fingerprint(report["main"]["digest"]),
         "### Purpose packages · same-batch membership and source changes",
     ]
+    if "public_sha256" in report:
+        rows.insert(3, "Public input SHA256 " + fingerprint(report["public_sha256"]))
     if page_check is not None:
         check = ["### Same-run comparison pages · private files discarded"]
         if page_check["verified"]:

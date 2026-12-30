@@ -77,11 +77,15 @@ class HostBinaries(unittest.TestCase):
     def test_naive_verifier_and_release_pins(self):
         src = ROOT / "vps/caddy"
         import json
-        locks = json.loads((src / "sources.json").read_text())
+        locks = json.loads((ROOT / "vps/caddy.lock.json").read_text())
+        producer = json.loads((src / "sources.json").read_text())
+        self.assertEqual(producer["version"], locks["version"])
+        self.assertEqual(locks["version"].split("-")[0], self.ns["VERSIONS"]["caddy"])
+        self.assertEqual(producer["sha256"], locks["sha256"])
         for arch, machine in (("amd64", "x86_64"), ("arm64", "aarch64")):
             for name, table in (("naive-check", "PROBE_SHA"), ("caddy", "CADDY_SHA")):
                 self.assertEqual(self.ns[table][machine], locks["sha256"][name + "-linux-" + arch])
-        self.assertEqual(locks["patches"], [])
+        self.assertEqual(producer["patches"], [])
         self.ns["FAKE"] = True  # The Linux runner may own its fixture as a non-root UID.
         binary = Path(self.root.name) / "verifier"
         binary.write_bytes(b"dummy")

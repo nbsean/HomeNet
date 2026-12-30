@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts.public_rules.export import catalog
 from scripts.public_rules import match, observed, pack, partition
 from scripts.public_rules.match import Index, Pause, Plan, Row, compare, digest, witnesses
 from scripts.public_rules.partition import Sweep, observed_ad
@@ -167,7 +168,7 @@ class WholeReport(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.model = pack.catalog()
+        self.model = catalog()
         self.ids = {v["path"]: k for k, v in self.model["sources"].items()}
 
     def run_pair(self, left, right):

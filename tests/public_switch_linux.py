@@ -11,8 +11,12 @@ from pathlib import Path
 from uuid import UUID
 
 sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "tests")]
-from scripts.public_rules.local_index import receipt_digest
-from test_public_rules import OLD, NEW, ADS, HOST, TG, catalog, capture, fixture, digest
+from public_fixture import OLD, NEW, ADS, HOST, TG, fixture
+
+if sys.argv[2:3] in (["rotate"], ["http-rotate"]):
+    from keeper_replay import catalog, capture, digest, open_lock, project_locked, receipt_digest, stage_locked
+else:
+    from public_replay import catalog, capture, digest, open_lock, project_locked, receipt_digest, stage_locked
 
 core = Path(sys.argv[1]).resolve(strict=True)
 async_test = sys.argv[-1:] == ["async"]
@@ -60,12 +64,6 @@ def prepare():
     req["business_review"] = dict(mode="confirm", changes=True, permission=rev["requires_permission"],
                                   fingerprint=rev["fingerprint"])
     assert rpc("intent_set",req)["revision"] == 1
-
-
-
-from scripts.public_rules.local_index import project_locked
-from scripts.public_rules.stage import stage_locked
-from scripts.public_rules.pack import open_lock
 
 
 with tempfile.TemporaryDirectory() as tmp:

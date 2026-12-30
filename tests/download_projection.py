@@ -12,7 +12,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path.cwd()))
 from scripts.public_rules.local_index import _key, project_index
 from scripts.public_rules.match import Pause, digest, parse
-from test_public_rules import OLD, NEW, TG, capture, catalog, fixture, decode
+from public_fixture import OLD, NEW, TG, fixture, decode
+from public_replay import capture, catalog
 
 MAIN, EXTRA = "sk_download", "sk_download_extra"
 

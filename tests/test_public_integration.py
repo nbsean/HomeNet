@@ -6,13 +6,17 @@ from contextlib import redirect_stdout
 import io
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from public_replay import observe
+from scripts.public_rules.export import ROOT, catalog
 from scripts.public_rules import match, pack, pages, watch
 from test_public_pages import unpack
-from test_public_rules import OLD, NEW, decode, fixture
+from public_fixture import OLD, NEW, decode, fixture
 
 
 class IntegratedReview(unittest.TestCase):
@@ -20,7 +24,7 @@ class IntegratedReview(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.model = pack.catalog()
+        self.model = catalog()
 
     def compare(self, old, new):
         keys = [pack.capture(self.model, v, fixture(self.model, d), self.root).stem
@@ -142,7 +146,7 @@ class IntegratedReview(unittest.TestCase):
         with patch.object(watch, "Upstream", Fake), patch.object(watch, "evaluate", wraps=pack.evaluate) as call, \
                 patch.object(watch, "convert", side_effect=lambda t, d, raw: b"!" if bad_decode else decode(raw)), \
                 redirect_stdout(buf):
-            self.assertEqual(watch.main(argv), 2)
+            self.assertEqual(observe(argv), 2)
         self.assertEqual(call.call_count, 1)
         self.assertEqual(len(seen), len(set(seen)))
         self.assertEqual(list(folder.iterdir()), [])
@@ -154,6 +158,7 @@ class IntegratedReview(unittest.TestCase):
             self.assertNotIn(token, public+buf.getvalue())
         receipt = json.loads(buf.getvalue().splitlines()[0])
         self.assertFalse(receipt["switch"])
+        self.assertIn(receipt["public_sha256"], public)
         self.assertEqual(receipt["state"], "paused")
         self.assertNotIn("details", receipt)
         check = receipt["page_check"]
@@ -185,11 +190,44 @@ class IntegratedReview(unittest.TestCase):
         self.assertEqual(self.run_watch(over=True), dict(verified=False, reason="SOURCE_LIMIT"))
         self.assertEqual(self.run_watch(missing=True), dict(verified=False, reason="SOURCE_MISSING"))
 
+    def test_detached_public_input(self):
+        folder = self.root/"observer"
+        sha = subprocess.check_output([sys.executable, "-B", "-m", "scripts.public_rules.export", folder],
+                                      cwd=ROOT, text=True).strip()
+        path = folder/"public-v1.json"
+        data = json.loads(path.read_bytes())
+        self.assertEqual(data["model"], self.model)
+        self.assertEqual(set(data), {"schema", "model", "sources", "services", "gaps"})
+        self.assertFalse((folder/"scripts/public_rules/local_index.py").exists())
+        cmd = [sys.executable, "-B", "-m", "scripts.public_rules.watch", "--public-input", path, sha]
+        env = {"PYTHONPATH": str(folder)}
+        check = subprocess.check_output(cmd+["check"], cwd=folder, env=env)
+        self.assertFalse(json.loads(check)["switch"])
+        keys = [pack.capture(self.model, rev, fixture(self.model), self.root).stem for rev in (OLD, NEW)]
+        proc = subprocess.run(cmd+["review", self.root, *keys, "--pages"], cwd=folder, env=env,
+                              capture_output=True)
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        receipt = json.loads(proc.stdout.splitlines()[0])
+        self.assertFalse(receipt["switch"])
+        with self.assertRaisesRegex(match.Pause, "EXPORT_CHANGED"):
+            pages.verify(self.root, receipt["details"], public_sha256="0"*64)
+        path.write_bytes(path.read_bytes()+b" ")
+        with self.assertRaisesRegex(match.Pause, "EXPORT_CHANGED"):
+            watch.load_export(path, sha)
+        for key, value in (("schema", "v2"), ("private", {}), ("services", [])):
+            raw = json.dumps(dict(data, **{key: value})).encode()
+            path.write_bytes(raw)
+            with self.assertRaises(match.Pause):
+                watch.load_export(path, match.digest(raw))
+
     def test_scheduled_entry_is_ephemeral(self):
-        workflow = (pack.ROOT/".github/workflows/public-rules.yml").read_text()
+        workflow = (ROOT/".github/workflows/public-rules.yml").read_text()
         self.assertEqual(workflow.count(" --check-pages "), 1)
         self.assertIn("timeout-minutes: 20", workflow)
+        self.assertIn("if [[ $rc == 2 ]]; then", workflow)
+        self.assertIn("Promotion disabled.", workflow)
+        self.assertIn('cd "$RUNNER_TEMP/observer"', workflow)
         self.assertEqual([line.strip().split("/")[-1] for line in workflow.splitlines()
                           if line.strip().startswith("path:")], ["floating.json"]*2)
         with self.assertRaisesRegex(match.Pause, "FRESH_OBSERVATION_REQUIRED"):
-            watch.main(["watch", str(self.root), "--baseline", "a"*64, "--check-pages"])
+            observe(["watch", str(self.root), "--baseline", "a"*64, "--check-pages"])

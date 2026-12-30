@@ -2,7 +2,7 @@
 """Withdraw materialized changes using only the retained local proof."""
 from __future__ import annotations
 
-from test_public_rules import ADS, HOST, TG
+from public_fixture import ADS, HOST, TG
 
 
 def exercise(ctx, mode):
@@ -144,7 +144,8 @@ def exercise(ctx, mode):
 def retire(ctx, grant_only=False):
     from scripts.public_rules.local_index import project_locked, receipt_digest
     from scripts.public_rules.stage import stage_locked
-    from test_public_rules import capture, fixture
+    from public_fixture import fixture
+    from public_replay import capture
 
     step, trial, etc, model, tmp = (ctx[k] for k in ("step","trial","etc","model","tmp"))
     before = ctx["roots"][1]

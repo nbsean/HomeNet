@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from scripts.public_rules.local_index import project_locked, receipt_digest
 from scripts.public_rules.stage import stage_locked
-from test_public_rules import ADS, HOST, TG, capture, fixture
+from public_fixture import ADS, HOST, TG, fixture
+from public_replay import capture
 
 
 def exercise(ctx):

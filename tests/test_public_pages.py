@@ -12,9 +12,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from public_replay import observe
+from scripts.public_rules.export import catalog
 from scripts.public_rules import match, pack, pages, watch
 from scripts.public_rules.summary import summary
-from test_public_rules import ADS, HOST, OLD, NEW, TG, decode, fixture
+from public_fixture import ADS, HOST, OLD, NEW, TG, decode, fixture
 
 
 def unpack(store, entry):
@@ -29,7 +31,7 @@ class PagedReview(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.model = pack.catalog()
+        self.model = catalog()
 
     def locks(self, old, new):
         return [pack.capture(self.model, rev, fixture(self.model, data), self.root).stem
@@ -163,9 +165,9 @@ class PagedReview(unittest.TestCase):
         locks = self.locks({TG: HOST}, {TG: HOST, ADS: HOST})
         with patch("urllib.request.build_opener", side_effect=AssertionError), \
                 patch.object(watch, "convert", side_effect=lambda t, h, raw: decode(raw)), redirect_stdout(io.StringIO()) as buf:
-            self.assertEqual(watch.main(["review", str(self.root), *locks, "--pages"]), 2)
+            self.assertEqual(observe(["review", str(self.root), *locks, "--pages"]), 2)
             ids = json.loads(buf.getvalue().splitlines()[0])
-            self.assertEqual(watch.main(["verify-pages", str(self.root), ids["details"]]), 0)
+            self.assertEqual(observe(["verify-pages", str(self.root), ids["details"]]), 0)
         self.assertNotIn(HOST, buf.getvalue())
         report = json.loads((self.root/"reports"/(ids["report"]+".json")).read_bytes())
         text = summary(self.model, report, ids["report"], True)

@@ -11,14 +11,12 @@ import stat
 import subprocess
 import tempfile
 
-from .groups import delta, manifest, render, validate
+from .groups import delta, manifest, validate
 from .match import (Diagnostics, MAX_CHANGES, MAX_EXAMPLES, MAX_TERMS, Pause, Plan, Row, compare, digest,
                     fingerprint, matching_terms, parse, positive_lines, require)
 from .observed import wildcard_evidence, wildcard_hits
 from .partition import Sweep, observed_ad
 
-ROOT = Path(__file__).resolve().parents[2]
-PUBLIC = ROOT / "rules/public"
 MRS = b"\x28\xb5\x2f\xfd"
 BLOB_LIMIT = 8 << 20
 REPORT_BYTES = 16 << 20
@@ -59,42 +57,6 @@ def read(path, maximum=BLOB_LIMIT):
 def version(value):
     require(isinstance(value, str) and re.fullmatch("[0-9a-f]{40}", value), "INVALID_REVISION")
     return value
-
-
-def catalog(inventory=None, source=None):
-    model = json.loads(inventory or read(PUBLIC / "inventory.json"), object_pairs_hook=unique)
-    lock = json.loads(read(ROOT / "scripts/release/service-families.lock.json"), object_pairs_hook=unique)
-    names = read(ROOT / "internal/intent/service_names.txt")
-    require(model["schema"] == 1 and version(model["revision"]) == lock["meta_commit"]
-            and digest(names) == lock["catalog_sha256"], "INVENTORY_DRIFT")
-    require(model["sukka"] == "https://ruleset.skk.moe/Clash/"
-            and model["meta"] == "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/",
-            "UNKNOWN_ORIGIN")
-    model["catalog_sha256"] = digest(names)
-    model["optional_catalog_count"] = len(names.splitlines())
-    groups = json.loads(read(PUBLIC / "packages.json"), object_pairs_hook=unique)
-    if source is None:
-        source = read(ROOT / "internal/compiler/tables.go").decode()
-    require(render(groups, source) == source, "LITERAL_DRIFT")
-    model["packages"] = groups["packages"]
-    validate(model)
-    model["suites"] = json.loads(read(PUBLIC / "profiles.json"), object_pairs_hook=unique)
-    samples = sum(model["suites"].values(), [])
-    require(len(samples) == len(set(samples)) and
-            set(samples) == model["profiles"].keys() == model["dns"].keys(), "PROFILE_COVERAGE")
-    ids = set()
-    for key, source in model["sources"].items():
-        path, origin = source["path"], source["origin"]
-        if origin == "meta":
-            require(re.fullmatch(r"geo/geo(site|ip)/[a-z0-9@_.!-]+\.mrs", path), "BAD_META_PATH")
-        elif origin == "sukka":
-            require(re.fullmatch(r"(domainset|non_ip)/[a-z_]+\.txt", path), "BAD_SUKKA_PATH")
-        else:
-            require(origin in {"project", "runtime"}, "UNKNOWN_ORIGIN")
-        if origin in ("meta", "sukka"):
-            require((origin, path) not in ids, "SOURCE_ALIAS")
-            ids.add((origin, path))
-    return model
 
 
 def immutable(root, name, data):

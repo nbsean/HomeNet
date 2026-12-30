@@ -77,7 +77,7 @@ python3 -B scripts/release/release-version.py --check
 python3 -B -m unittest discover -s tests -p 'test_vps*.py'
 ```
 
-准备步骤只写入输出目录。它会核对续证模板和 `vps/caddy/sources.json` 固定的两架构摘要。修改续证渲染器后运行 `python3 -B vps/node-manager/build.py --write`，只同步 `acme-renew.sh` 的托管段。上传上限为 128 KiB，剩余不足 1 KiB 时在标准错误流预警。暂存目录由调用者管理，使用后取消 `HN_GENERATED_ROOT` 设置。
+准备步骤只写入输出目录。它会核对续证模板和 `vps/caddy.lock.json` 固定的两架构摘要。修改续证渲染器后运行 `python3 -B vps/node-manager/build.py --write`，只同步 `acme-renew.sh` 的托管段。上传上限为 128 KiB，剩余不足 1 KiB 时在标准错误流预警。暂存目录由调用者管理，使用后取消 `HN_GENERATED_ROOT` 设置。
 
 测试和 SDK 使用同一个绝对路径。单包构建未指定变量时会自动准备所需文件。可用 `--only vps` 或 `--only scripts` 单独生成脚本，无需 Node。两份路由器脚本位于输出目录的 `scripts/`，发布时按原文件名列入 `sha256sums`。取件及旧版恢复见[安装指南](../docs/getting-started.md)。`scripts/packages/assemble.py --check` 核对保留在源码中的两个 Go 注册表文件，`--write` 只更新这两个文件。
 

@@ -15,7 +15,7 @@ from scripts.public_rules import prepare
 from scripts.public_rules.local_index import local_catalog, receipt_digest
 from scripts.public_rules.match import Pause, digest
 from scripts.public_rules.pack import capture
-from test_public_rules import ADS, NEW, OLD, TG, decode, fixture
+from public_fixture import ADS, NEW, OLD, TG, decode, fixture
 
 
 class Prepare(unittest.TestCase):

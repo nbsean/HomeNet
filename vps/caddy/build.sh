@@ -44,5 +44,6 @@ for round in a b; do
     cmp go.sum /src/go.sum
 done
 cd /out
+cp "$(go env GOROOT)/LICENSE" Go-LICENSE
 ./caddy-linux-amd64 list-modules | grep -Fx http.handlers.forward_proxy
 sha256sum caddy-linux-amd64 caddy-linux-arm64 naive-check-linux-amd64 naive-check-linux-arm64 > SHA256SUMS

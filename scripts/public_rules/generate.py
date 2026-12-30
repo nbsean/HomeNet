@@ -9,9 +9,10 @@ import subprocess
 import tempfile
 
 from .groups import render
-from .local_index import OPTIONAL_SERVICES
+from .interface import OPTIONAL_SERVICES
 from .match import fingerprint, require
-from .pack import ROOT, PUBLIC, catalog, read, unique
+from .export import ROOT, PUBLIC, catalog
+from .pack import read, unique
 
 
 def generate():

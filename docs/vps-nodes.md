@@ -104,14 +104,25 @@ VPS 侧脚本是 由 `vps/node-manager/` 生成的 `node-manager.sh`，随 `home
 ### VPS 上的准备工作
 
 1. 按[证书续期](./acme-renew.md)准备域名证书与密钥。证书需要正确的 DNS SAN、有效完整链和系统信任，私钥仅 root 可读。缺少证书时停止部署。使用企业 CA 时应在 VPS 和客户端分别配置对应信任。客户端所需的内联 CA 由用户单独提供，不随 VPS 发现或导出传递。
-2. 从独立的 **VPS Caddy** 工作流取回对应架构的制品。核验主分支手动构建的证明和清单，例如在下载目录运行下方两条命令。将校验后的 `naive-check-linux-<架构>` 安装成 `/usr/local/lib/homenet-nodes/naive-check`，在同目录放置已独立校验、支持 Naive 的 Linux `mihomo`，文件由 root 持有、权限 0755。它们只在变更和换证验证时短时运行。
+2. 从独立的 **VPS Caddy** 工作流取回对应架构的制品。仅使用已审核的主分支手动构建。从可信的主仓检出目录运行下方校验，设置制品目录和已审核的完整提交号。将校验后的 `naive-check-linux-<架构>` 安装成 `/usr/local/lib/homenet-nodes/naive-check`，在同目录放置已独立校验、支持 Naive 的 Linux `mihomo`，文件由 root 持有、权限 0755。它们只在变更和换证验证时短时运行。
 3. 标准 Caddy 还需将同批次的 `caddy-linux-<架构>` 安装成 `/usr/local/lib/homenet-nodes/caddy-2.11.9/caddy`。脚本核对 ELF 架构和内置 SHA-256。Docker 直接从该 ELF 和空文件系统导入本机镜像，记录镜像 ID。systemd 直接运行校验过的二进制。二者都不要求提供仓库登录令牌。
 4. 创建 `/etc/homenet-nodes/probe.json`，权限 0600，父目录 0700，均由 root 持有。`address` 是自有回显服务的可路由 IPv4 字符串，`port` 是端口整数。对应 TCP 服务须原样回送随机字节，启用 UoT 时同一端口还须提供 UDP 回显。只允许来自该 VPS 的流量，避免开放公共回显服务。反代模式还需 `site_sha256`，填写站点首页响应正文的 64 位小写十六进制摘要。
 5. 在节点管理中选择部署方式、Naive、后端、传输和证书域名。示例命令使用文档域名。
 
 ```sh
-gh attestation verify SHA256SUMS --repo nbsean/HomeNet --signer-workflow nbsean/HomeNet/.github/workflows/vps-caddy.yml
-sha256sum --check SHA256SUMS
+set -eu
+lock=vps/caddy.lock.json
+repo=$(jq -r .repository "$lock")
+workflow=$(jq -r .workflow "$lock")
+archive="vps-caddy-$(jq -r .version "$lock").tar"
+for file in SHA256SUMS "$archive"; do
+  gh attestation verify "${DELIVERY:?}/$file" --repo "$repo" --signer-workflow "$repo/$workflow" \
+    --source-ref refs/heads/main --source-digest "${REVIEWED_COMMIT:?}"
+done
+python3 -B vps/node-manager/build.py --verify-delivery "$DELIVERY" "$repo" "$workflow"
+verified=$(mktemp -d)
+tar -xf "$DELIVERY/$archive" -C "$verified"
+(cd "$verified" && sha256sum --check SHA256SUMS)
 ```
 
 ```sh
@@ -143,7 +154,9 @@ Docker 按镜像摘要使用缓存，缺少时通过宿主机原有登录状态�
 
 ### 独立构建与回退
 
-[工作流](https://github.com/nbsean/HomeNet/blob/main/.github/workflows/vps-caddy.yml)仅构建和归档 VPS 工具，不加入路由器四包。[锁文件](https://github.com/nbsean/HomeNet/blob/main/vps/caddy/sources.json)记录 Go 镜像、Caddy、xcaddy 和插件提交。仓库保留审阅过的标准入口、原模块占位版本、替换、完整模块图与校验和。下载阶段通过公开 Go 模块校验服务核实依赖，后续两轮在无网环境使用不同工作目录和空缓存，逐架构比对 ELF 和实际链接模块。归档包含 CycloneDX 清单、许可证和 SHA256SUMS。仅主分支手动任务生成 GitHub 来源证明，拉取请求构建不具有签名权限。
+[工作流](https://github.com/nbsean/HomeNet/blob/main/.github/workflows/vps-caddy.yml)仅构建和归档 VPS 工具，不加入路由器四包。[锁文件](https://github.com/nbsean/HomeNet/blob/main/vps/caddy/sources.json)记录 Go 镜像、Caddy、xcaddy 和插件提交。仓库保留审阅过的标准入口、原模块占位版本、替换、完整模块图与校验和。下载阶段通过公开 Go 模块校验服务核实依赖，后续两轮在无网环境使用不同工作目录和空缓存，逐架构比对 ELF 和实际链接模块。交付版本独立于路由器版本。确定性 tar 包含 CycloneDX 清单、递归许可证树和 SHA256SUMS。仅主分支手动任务为 tar 和外置清单分别生成 GitHub 来源证明，拉取请求构建不具有签名权限。
+
+主仓 [消费锁](../vps/caddy.lock.json) 固定版本、来源仓库、工作流、归档、清单和四个程序摘要。上面的本地检查只比对已核实的身份和字节，不能代替来源证明。版本或来源变化须单独审核，禁止自动更新锁。请独立留存归档、清单、对应提交和证明，以及同批次的节点管理和续证脚本，回退时整组恢复。私有制品不进入此流程。
 
 回退前先完成 `list` 恢复。保留同一代受管目录、证书、服务定义、原二进制和镜像。清单中包含 Naive 时不得手工降格式编号或用旧管理脚本覆盖。恢复旧版前先在当前版本迁移引用，再恢复经过验证的整套旧状态。
 

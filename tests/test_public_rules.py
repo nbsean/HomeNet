@@ -21,35 +21,13 @@ from unittest.mock import Mock, call, patch
 from scripts.public_rules.groups import delta, manifest, render, validate
 from scripts.public_rules.history import observe, save_history
 from scripts.public_rules.match import Index, Pause, Row, compare, digest, parse
-from scripts.public_rules.pack import (MRS, ROOT, capture, catalog, convert, evaluate, immutable,
+from public_fixture import OLD, NEW, ADS, BULK, HOST, TG, TOY, fixture, decode
+from public_replay import observe as main
+from scripts.public_rules.export import ROOT, catalog, export
+from scripts.public_rules.pack import (capture, convert, evaluate, immutable,
                                        load, open_lock, projection, read, save_json)
 from scripts.public_rules.summary import summary
-from scripts.public_rules.watch import API, RAW, NoRedirect, Upstream, fetch as fetch_public, main, scan
-
-OLD, NEW = "1"*40, "2"*40
-HOST = "voice.audit.example"
-TG = "telegram_domain"
-ADS = "ads_domain"
-BULK = "sk_download"
-TOY = MRS + b"synthetic-only\n"
-
-
-def fixture(model, changes=None):
-    changes = changes or {}
-    by_path = {v["path"]: k for k, v in model["sources"].items()}
-
-    def get(spec, rev):
-        k = by_path[spec["path"]]
-        text = changes.get(k, "src-" + k.replace("_", "-") + ".example")
-        if spec["format"] == "classical":
-            text = "DOMAIN," + text
-        return (TOY if spec["origin"] == "meta" else b"") + text.encode()
-    return get
-
-
-def decode(raw):
-    assert raw.startswith(TOY)
-    return raw[len(TOY):]
+from scripts.public_rules.watch import API, RAW, NoRedirect, Upstream, fetch as fetch_public, scan
 
 
 def by_name(diff, name=HOST):
@@ -1475,6 +1453,7 @@ class Pipeline(unittest.TestCase):
         ordinary = evaluate(self.model, self.root, report["current"], report["candidate"],
                             lambda raw: convert(None, None, raw), historic=False)
         self.assertEqual(observe(ordinary, None), json.loads((history/"floating.json").read_bytes()))
+        _, ordinary["public_sha256"] = export(self.root/"replayed-input")
         self.assertEqual(ordinary, {k: v for k, v in report.items() if k != "optional_sources"})
 
     def test_optional_watch_uncached_baseline_and_truncated_tree(self):

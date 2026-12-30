@@ -9,15 +9,11 @@ from __future__ import annotations
 import re
 
 from .match import digest, fingerprint, index_key as _key, parse, require
-from .pack import ROOT, catalog, convert, load, open_lock
+from .export import ROOT, catalog
+from .interface import OPTIONAL_SERVICES, OPTIONAL_SOURCES
+from .pack import convert, load, open_lock
 
 GAPS = frozenset((ROOT / "internal/compiler/public_gaps.txt").read_text(encoding="ascii").split())
-
-
-# The watcher can inspect existing public tree metadata for this fixed list.
-# Only offline selection adds provider bytes to a private batch.
-OPTIONAL_SERVICES = ("gitlab", "line", "notion", "signal", "slack", "whatsapp")
-OPTIONAL_SOURCES = {name+"_domain": "geo/geosite/"+name+".mrs" for name in OPTIONAL_SERVICES}
 
 
 def _extend(model, services):

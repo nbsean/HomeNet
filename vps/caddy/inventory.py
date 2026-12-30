@@ -15,8 +15,17 @@ import tarfile
 import zipfile
 
 src = Path(__file__).resolve().parent
-cache, out = map(Path, sys.argv[1:])
+cache, out, delivery = map(Path, sys.argv[1:])
 locked = json.loads((src / "sources.json").read_text())
+release = locked["version"]
+tools = {f"{tool}-linux-{arch}" for tool in ("caddy", "naive-check") for arch in ("amd64", "arm64")}
+if set(locked["sha256"]) != tools or not re.fullmatch(r"\d+\.\d+\.\d+-\d+", release):
+    raise SystemExit("invalid delivery lock")
+allowed = tools | {name + ".modules" for name in tools} | {"Go-LICENSE", "SHA256SUMS"}
+if any(p.name not in allowed or p.is_symlink() or not p.is_file() for p in out.iterdir()):
+    raise SystemExit("use a clean build directory")
+if not (out / "Go-LICENSE").is_file():
+    raise SystemExit("missing Go license")
 for filename, expected in locked["sha256"].items():
     binary = out / filename
     if hashlib.sha256(binary.read_bytes()).hexdigest() != expected:
@@ -57,14 +66,25 @@ with tarfile.open(cache) as tar:
         components.append({"type": "library", "name": name, "version": version,
                            "purl": f"pkg:golang/{name}@{version}",
                            "properties": [{"name": "go:checksum", "value": checksum}]})
-for name in ("go.mod", "go.sum", "sources.json", "modules.txt", "main.go", "build.sh", "fetch.sh"):
+for name in ("go.mod", "go.sum", "sources.json", "modules.txt", "main.go", "build.sh", "fetch.sh", "inventory.py"):
     shutil.copyfile(src / name, out / name)
-shutil.copyfile(src / "check/main.go", out / "naive-check.go")
-shutil.copyfile(src.parents[1] / "LICENSE", licenses / "HomeNet-LICENSE")
+(out / "check").mkdir()
+shutil.copyfile(src / "check/main.go", out / "check/main.go")
+shutil.copyfile(src / "LICENSE", licenses / "HomeNet-LICENSE")
 (out / "sbom.cdx.json").write_text(json.dumps({
     "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1, "components": components
 }, indent=2) + "\n")
-with (out / "SHA256SUMS").open("w") as manifest:
-    for path in sorted(out.rglob("*")):
-        if path.is_file() and path != out / "SHA256SUMS":
-            print(hashlib.sha256(path.read_bytes()).hexdigest(), " " + path.relative_to(out).as_posix(), file=manifest)
+# Build a portable archive independent of umask, uid, timestamps and paths.
+delivery.mkdir()
+paths = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
+with (delivery / "SHA256SUMS").open("w", encoding="utf-8", newline="\n") as manifest:
+    for name in paths:
+        print(hashlib.sha256((out / name).read_bytes()).hexdigest(), " " + name, file=manifest)
+shutil.copyfile(delivery / "SHA256SUMS", out / "SHA256SUMS")
+with tarfile.open(delivery / f"vps-caddy-{release}.tar", "x", format=tarfile.PAX_FORMAT) as archive:
+    for name in ["SHA256SUMS", *paths]:
+        member = tarfile.TarInfo(name)
+        member.mode = 0o755 if name in tools else 0o644
+        member.size = (out / name).stat().st_size
+        with (out / name).open("rb") as stream:
+            archive.addfile(member, stream)

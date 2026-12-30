@@ -111,7 +111,7 @@ def prepare():
     for cmd in ("systemctl", "ss", "acme.sh"):
         script(cmd, "#!/bin/sh\nexit 0\n")
     (DEPLOY / "nodes.lock").touch()
-    pins = json.loads((ROOT / "vps/caddy/sources.json").read_bytes())["sha256"]
+    pins = json.loads((ROOT / "vps/caddy.lock.json").read_bytes())["sha256"]
     for src, dest in (("/in/caddy", "/caddy"), ("/in/meta", BIN / "mihomo"),
                       ("/out/naive-check-linux-amd64", BIN / "naive-check")):
         shutil.copyfile(src, dest)

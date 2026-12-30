@@ -9,6 +9,9 @@ on:
       - 'rules/public/**'
       - 'scripts/public_rules/**'
       - 'scripts/release/service-families.lock.json'
+      - 'tests/keeper_replay.py'
+      - 'tests/public_fixture.py'
+      - 'tests/public_replay.py'
       - 'tests/test_public_rules.py'
       - 'tests/test_public_pages.py'
       - 'tests/test_public_partition.py'
@@ -41,7 +44,10 @@ jobs:
       - name: Compare actual compiler order and replay offline providers
         run: |
           go test -count=1 -run '^TestPublic' ./internal/compiler
-          python3 -B -m scripts.public_rules.watch check
+          observer="$RUNNER_TEMP/observer"
+          sha=$(python3 -B -m scripts.public_rules.export "$observer")
+          echo "PUBLIC_INPUT_SHA=$sha" >> "$GITHUB_ENV"
+          (cd "$observer" && python3 -B -m scripts.public_rules.watch --public-input public-v1.json "$sha" check)
           python3 -B -m unittest discover -s tests -p test_public_rules.py -v
           python3 -B -m unittest discover -s tests -p test_public_pages.py -v
           python3 -B -m unittest discover -s tests -p test_public_partition.py -v
@@ -75,7 +81,8 @@ jobs:
             args=(--tool "$bin" --tool-sha256 "$CORE_SHA")
           fi
           rc=0
-          python3 -B -m scripts.public_rules.watch watch "$RUNNER_TEMP/public-audit" --check-pages --history "$RUNNER_TEMP/public-history" --summary "$GITHUB_STEP_SUMMARY" "${args[@]}" || rc=$?
+          cd "$RUNNER_TEMP/observer"
+          python3 -B -m scripts.public_rules.watch --public-input public-v1.json "$PUBLIC_INPUT_SHA" watch "$RUNNER_TEMP/public-audit" --check-pages --history "$RUNNER_TEMP/public-history" --summary "$GITHUB_STEP_SUMMARY" "${args[@]}" || rc=$?
           if [[ $rc == 2 ]]; then
             echo '::warning::Partial domain comparison only. Promotion disabled. Inspect coverage and compare locally.'
           else

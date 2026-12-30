@@ -191,7 +191,7 @@ def checked_file(folder, key, suffix=".json"):
     return data
 
 
-def verify(root, key):
+def verify(root, key, *, public_sha256=None):
     """Check completeness relative to a trusted local receipt, never grant authority."""
     store = root/"details"
     manifest = checked_file(store, key)
@@ -200,6 +200,8 @@ def verify(root, key):
     report = json.loads(raw, object_pairs_hook=pack.unique)
     require(index["schema"] == 2 and index["switch"] is report["switch"] is False
             and all(index[k] == report[k] for k in ("current", "candidate", "converter")), "INVALID_DETAIL")
+    if public_sha256 is not None:
+        require(report.get("public_sha256") == public_sha256, "EXPORT_CHANGED")
     check_inputs(root, report)
     size = len(manifest) + len(raw)
     require(size <= pack.REPORT_BYTES, "DETAIL_LIMIT")
@@ -255,7 +257,7 @@ def self_check(pages, model, report, path):
                     require(all(gap in (None, "IP_SCOPE") for gap in pair), "MRS_INCOMPLETE")
                 require(not any(gap and gap.endswith("_LIMIT") for gap in pair), "SOURCE_LIMIT")
         key = pages.publish(report, path)
-        result = verify(pages.root, key)
+        result = verify(pages.root, key, public_sha256=report.get("public_sha256"))
         require(result["report"] == path.stem, "CHANGED_REPORT")
         return dict(verified=True, sha256=key, views=result["views"])
     except Pause as exc:

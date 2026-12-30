@@ -2,13 +2,22 @@
 
 This is a repository check. There is no promotion, device API, login, controller, or personal input. Every run leaves switching disabled. The deployment compiler and its current remote references remain unchanged.
 
+## Observation input
+
+The core checks the actual compiler tables and the reviewed service lock. The export command writes a new directory containing only the observer modules and `public-v1.json`. The `homenet.public.v1` document carries the public inventory, ordered profiles, DNS and package definitions, service names, gap codes and source digests. Keep the SHA-256 printed by the trusted export step separately. All observer commands require that digest. Run them from the exported directory without a checkout. Keep local selections, provider bytes, receipts and configuration outside the export.
+
+A changed export requires a fresh observation. A partial comparison exits 2 and cannot promote a snapshot. The CI cache retains only public identity and content hashes. Keeper rotation uses independent synthetic wire data checked against the core projection in `test_local_index.py`.
+
 ## Reproduce offline
 
 Use the repository Go toolchain and Python 3.11 or later from the repository root. Go needs the existing module cache. No converter is needed for the synthetic tests.
 
 ~~~sh
 GOPROXY=off go test -count=1 -run '^TestPublic' ./internal/compiler
-python3 -B -m scripts.public_rules.watch check
+OBSERVER="$(mktemp -d)/observer"
+EXPORT_SHA=$(python3 -B -m scripts.public_rules.export "$OBSERVER")
+EXPORT="$OBSERVER/public-v1.json"
+(cd "$OBSERVER" && python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" check)
 python3 -B -m unittest discover -s tests -p test_public_rules.py -v
 python3 -B -m unittest discover -s tests -p test_public_pages.py -v
 python3 -B -m unittest discover -s tests -p test_public_partition.py -v
@@ -23,9 +32,9 @@ python3 -B -m unittest discover -s tests -p test_public_prepare.py -v
 Use the locks from the same observation, including the actual floating source bytes. Compare their IDs with the pair in the summary. A fresh watch can produce a new pair but cannot reproduce missing historical bytes. Only the offline review accepts --pages. It uses the same ordered comparison for the ordinary report and the local detail.
 
 ~~~sh
-python3 -B -m scripts.public_rules.watch review "$STORE" "$OLD_LOCK" "$NEW_LOCK" \
+python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" review "$STORE" "$OLD_LOCK" "$NEW_LOCK" \
   --tool "$ABSOLUTE_MIHOMO_PATH" --tool-sha256 "$TRUSTED_BINARY_SHA256" --pages
-python3 -B -m scripts.public_rules.watch verify-pages "$STORE" "$DETAILS"
+python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" verify-pages "$STORE" "$DETAILS"
 ~~~
 
 A paused review still exits 2. Use the details hash from the first output line as DETAILS. Keep that original receipt. With details_unavailable there is no usable index. The verification command checks the index against this trusted hash, the original report, both catalogs, locks, available blobs, ordered pages, row counts, action totals and separate permissions. Its exit 0 confirms file integrity only. It cannot authorize a correction or switch. Replay with the pinned converter to verify matching semantics.
@@ -72,9 +81,9 @@ The standard test suite tracks the balanced, dedicated, blank, fixed Telegram, e
 Only the watch subcommand uses the network. Run it on an authorized build host in a fresh private directory. The read-only workflow restricts this step to a schedule or manual dispatch on the default branch. Pull requests only run the offline fixtures. It never publishes artifacts or commits changes.
 
 ~~~sh
-python3 -B -m scripts.public_rules.watch watch "$STORE" --history "$HISTORY" --summary "$STORE/job.md"
-python3 -B -m scripts.public_rules.watch watch "$STORE" --revision "$COMMIT" --baseline "$OLD_LOCK"
-python3 -B -m scripts.public_rules.watch review "$STORE" "$OLD_LOCK" "$NEW_LOCK" \
+python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" watch "$STORE" --history "$HISTORY" --summary "$STORE/job.md"
+python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" watch "$STORE" --revision "$COMMIT" --baseline "$OLD_LOCK"
+python3 -B -m scripts.public_rules.watch --public-input "$EXPORT" "$EXPORT_SHA" review "$STORE" "$OLD_LOCK" "$NEW_LOCK" \
   --tool "$ABSOLUTE_MIHOMO_PATH" --tool-sha256 "$TRUSTED_BINARY_SHA256"
 ~~~
 

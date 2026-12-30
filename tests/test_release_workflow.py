@@ -54,13 +54,13 @@ class TestReleaseWorkflow(unittest.TestCase):
     def test_pr_bound_packages_and_separate_keeper(self):
         pr = self.wf.split("  pull_request:\n")[1].split("  workflow_dispatch:")[0]
         paths = re.findall(r"^      - '([^']+)'$", pr, re.M)
-        for path in ("vps/node-manager/build.py", "vps/acme-renew.sh", "vps/caddy/sources.json",
+        for path in ("vps/node-manager/build.py", "vps/acme-renew.sh", "vps/caddy.lock.json",
                      "scripts/installer/recovery.sh", "openclash/HomeNet-v4.skeleton.yaml",
                      "contracts/rpc-methods.json", "scripts/release/prepare.py", "scripts/tools/generate-rpc.py",
                      "scripts/release/service-families.cjs", "scripts/release/service-families.lock.json",
                      "scripts/installer/common.sh", "scripts/installer/bootstrap.sh", ".github/actions/prepare/action.yml",
                      "tests/test_vps_bundle.py", "tests/test_service_families.py",
-                     "tests/helpers/vps_assets.py", "scripts/docs/doc-features.json",
+                     "tests/keeper_replay.py", "tests/public_fixture.py", "tests/helpers/vps_assets.py", "scripts/docs/doc-features.json",
                      "README.md", "README.en.md", "CHANGELOG.md", "docs/getting-started.md",
                      ".github/ISSUE_TEMPLATE/bug_report.yml",
                      "internal/compiler/public_sweep.go", "internal/business/business.go",

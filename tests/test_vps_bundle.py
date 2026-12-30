@@ -26,9 +26,8 @@ class TestNodeManagerBundle(unittest.TestCase):
         self.root = self.work / "src/vps"
         self.src = self.root / "node-manager"
         shutil.copytree(VPS / "node-manager", self.src)
-        self.lock = self.root / "caddy/sources.json"
-        self.lock.parent.mkdir()
-        shutil.copyfile(VPS / "caddy/sources.json", self.lock)
+        self.lock = self.root / "caddy.lock.json"
+        shutil.copyfile(VPS / "caddy.lock.json", self.lock)
         self.acme = self.root / "acme-renew.sh"
         shutil.copyfile(VPS / "acme-renew.sh", self.acme)
         self.script = self.root / "node-manager.sh"
@@ -102,7 +101,7 @@ class TestNodeManagerBundle(unittest.TestCase):
                 artifacts.write_bytes(original.replace(digest.encode(), b"0" * 64))
                 self.acme.write_bytes(renewal.replace(digest.encode(), b"0" * 64))
                 self.build("--stdout", success=False)
-                self.assertIn("sources.json", self.report)
+                self.assertIn("caddy.lock.json", self.report)
                 self.build("--write", success=False)
                 self.assertFalse(self.script.exists())
 

@@ -3,24 +3,17 @@
 from __future__ import annotations
 
 import fcntl
-import io
 import json
 import os
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
-from scripts.public_rules.bundle import emit_batch
-from scripts.public_rules.local_index import project_locked, receipt_digest
-from scripts.public_rules.pack import capture
-from scripts.public_rules.stage import stage_locked
-from test_public_rules import fixture
+from keeper_replay import batch
 
 
 def rotation(ctx, tool, ordinary=False):
     tmp, env, parent, etc = (ctx[k] for k in ("tmp", "env", "providers", "etc"))
-    model, inputs = ctx["model"], ctx["inputs"]
     changes = ctx["changes"] if ordinary else ctx["base_changes"]
     current, candidate, receipt = (ctx[k] for k in ("current", "candidate", "receipt"))
     cli, step, auth = (ctx[k] for k in ("cli", "step", "auth"))
@@ -62,15 +55,8 @@ def rotation(ctx, tool, ordinary=False):
     current.write_bytes(raw)
     preserved = {}
     for i in range(1, 22):
-        key = capture(model, format(200+i, "040x"), fixture(model, changes), tmp).stem
-        source, _ = project_locked(tmp, key, **inputs)
-        gen = receipt_digest(source)
+        source, gen, data = batch(tmp, changes, format(200+i, "040x"), ctx["inputs"])
         issued.add(gen)
-        with tempfile.TemporaryDirectory(dir=tmp) as stage:
-            stage_locked(tmp, key, stage, gen, **inputs)
-            buf = io.BytesIO()
-            emit_batch(stage, gen, buf)
-            data = buf.getvalue()
         current.write_bytes(raw)
         candidate.write_bytes(source)
         receipt.write_text(active+"\n"+gen+"\n")

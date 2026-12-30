@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Repository-only public upstream monitor. Only 'watch' can contact origins."""
+"""Export-only public upstream monitor. Only 'watch' can contact origins."""
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
@@ -15,9 +16,9 @@ import urllib.error
 import urllib.request
 
 from .history import observe, save_history
-from .local_index import OPTIONAL_SOURCES
-from .match import Pause, digest, require
-from .pack import (BLOB_LIMIT, bound_report, capture, catalog, convert, evaluate, open_lock,
+from .interface import OPTIONAL_SOURCES, PublicCatalog, load_export
+from .match import Pause, digest, fingerprint, require
+from .pack import (BLOB_LIMIT, bound_report, capture, convert, evaluate, open_lock,
                    previous_catalog, read, save_json, unique, version)
 
 REPO = "MetaCubeX/meta-rules-dat"
@@ -47,8 +48,9 @@ def fetch(url):
 class Upstream:
     def __init__(self, model, get=fetch):
         # A private, extended capture is never input to the public watcher.
-        self.model = catalog()
-        require(model == self.model, "PRIVATE_INVENTORY")
+        require(isinstance(model, PublicCatalog) and fingerprint(model) == model.identity,
+                "PRIVATE_INVENTORY")
+        self.model = deepcopy(model)
         self.request = get
         self.trees = {}
         self.live = {}
@@ -173,6 +175,7 @@ def scan(model, root, upstream, revision=None, baseline=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--public-input", nargs=2, required=True, metavar=("EXPORT", "SHA256"))
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("check")
     verify = commands.add_parser("verify-pages")
@@ -195,7 +198,7 @@ def main(argv=None):
         p.add_argument("--tool")
         p.add_argument("--tool-sha256")
     args = parser.parse_args(argv)
-    model = catalog()
+    model = load_export(Path(args.public_input[0]), args.public_input[1])
     if args.mode == "check":
         print(json.dumps(dict(packages=list(model["packages"]), sources=len(model["sources"]), profiles=list(model["profiles"]),
                               optional=model["optional_catalog_count"], switch=False)))
@@ -203,7 +206,7 @@ def main(argv=None):
     require(not args.root.is_symlink(), "UNSAFE_OUTPUT")
     if args.mode == "verify-pages":
         from .pages import verify
-        print(json.dumps(verify(args.root, args.receipt)))
+        print(json.dumps(verify(args.root, args.receipt, public_sha256=args.public_input[1])))
         return 0
     require(bool(args.tool) == bool(args.tool_sha256), "CONVERTER_PAIR")
     if args.tool:
@@ -232,12 +235,14 @@ def run(args, model):
         pages = Pages(args.root)
     report = evaluate(model, args.root, a, b, lambda raw: convert(args.tool, args.tool_sha256, raw),
                       args.tool_sha256, historic=args.mode == "review" or bool(args.baseline), pages=pages)
+    report["public_sha256"] = args.public_input[1]
     if args.mode == "watch":
         report["optional_sources"] = upstream.optional_sources(report["revisions"])
         retained = observe(report, args.history)
-        bound_report(report)  # Include optional-source and observation metadata.
+    bound_report(report)  # Include export identity and any observation metadata.
     path = save_json(args.root/"reports", report)
-    receipt = dict(current=a, candidate=b, report=path.stem, revisions=report["revisions"],
+    receipt = dict(public_sha256=report["public_sha256"], current=a, candidate=b, report=path.stem,
+                   revisions=report["revisions"],
                    changed=sorted(report["changes"]), switch=False, state=report["state"])
     if checking:
         from .pages import self_check

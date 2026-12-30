@@ -1,4 +1,5 @@
 {
+  "version": "2.11.9-1",
   "go": "1.27.4",
   "builder": "golang@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
   "entry_generator": {

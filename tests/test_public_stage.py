@@ -16,9 +16,10 @@ from scripts.public_rules.bundle import emit_batch, main as bundle
 from scripts.public_rules.local_index import (OPTIONAL_SERVICES, local_catalog, project_locked,
                                               receipt_digest)
 from scripts.public_rules.match import Pause, digest
-from scripts.public_rules.pack import capture, catalog
+from scripts.public_rules.export import catalog
+from scripts.public_rules.pack import capture
 from scripts.public_rules.stage import stage_locked
-from test_public_rules import OLD, NEW, TG, fixture
+from public_fixture import OLD, NEW, TG, fixture
 
 
 @unittest.skipUnless(sys.platform == "linux", "pinned Linux converter")
