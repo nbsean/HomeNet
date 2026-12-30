@@ -1,5 +1,15 @@
 # HomeNet · 更新记录 / Changelog
 
+## 1.0.0-rc.7
+
+- APK、IPK 核心包及 SDK 构建显式保留 `/etc/homenet` 与 `/etc/homenet/keys.d` 的 `0700` 权限，避免升级覆盖目录权限；`homenet` `postinst` 在 `homenet-media` 未运行时改用 `start` 而非 `restart`，消除旧版 opkg / QWRT 升级时的 `Not found` 输出。
+- 前端控制台与 LuCI 1/2 迁至 [HomeNet-web](https://github.com/nbsean/HomeNet-web)，文档站迁至 [HomeNet-docs](https://github.com/nbsean/HomeNet-docs)。主仓通过 `frontend.lock.json` 锁定来源证明与内容摘要消费预构建前端归档，支持前后端独立版本发布；4 个 OpenWrt 软件包、40 个 [RPC 契约](contracts/README.md)、Schema v5 与 28 件统一发布附件保持不变。
+
+### English
+
+- Core APK, IPK, and SDK builds now preserve `0700` permissions on `/etc/homenet` and `/etc/homenet/keys.d` across upgrades. The `homenet` `postinst` hook starts `homenet-media` when inactive instead of restarting it, removing `Not found` output on legacy opkg and QWRT upgrades.
+- The Web console and LuCI 1/2 moved to [HomeNet-web](https://github.com/nbsean/HomeNet-web), and documentation moved to [HomeNet-docs](https://github.com/nbsean/HomeNet-docs). The main repository consumes attested frontend archives pinned in `frontend.lock.json` with independent frontend versioning, while keeping all 4 OpenWrt packages, 40 [RPC contracts](contracts/README.md), Schema v5, and 28 release assets unchanged.
+
 ## 1.0.0-rc.6
 
 - 仅对 OpenClash 启停子进程设置 `C.UTF-8`，避免外层 `LC_ALL=C` 使 Ruby 3.2+ 按 US-ASCII 解析含中文的脚本而报语法错误。若 `start_fail` 触发自关闭，确认 `enable=0` 后立即回滚，无需等到就绪检查超时。

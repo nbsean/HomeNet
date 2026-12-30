@@ -36,6 +36,18 @@ class Boundary(unittest.TestCase):
                 with self.subTest(field=field), self.assertRaises(ValueError):
                     web.read_lock(Path(tmp))
 
+    def test_lock_allows_independent_core_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "frontend.lock.json").write_text(json.dumps(self.lock))
+            (root / "VERSION").write_text("1.0.0-rc.7\n")
+            (root / "internal/intent").mkdir(parents=True)
+            shutil.copyfile(ROOT / "internal/intent/services.json", root / "internal/intent/services.json")
+            self.assertEqual(web.read_lock(root), self.lock)
+            (root / "internal/intent/services.json").write_text("{}\n")
+            with self.assertRaisesRegex(ValueError, "Service catalog changed"):
+                web.read_lock(root)
+
     def test_source_constraints_and_both_attestations(self):
         with tempfile.TemporaryDirectory() as tmp:
             def gh(args, check):

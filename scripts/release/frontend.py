@@ -45,8 +45,7 @@ def read_lock(source):
     lock = json.loads((source / "frontend.lock.json").read_bytes())
     require(lock["schema"] == 1 and lock["repository"] == "nbsean/HomeNet-web"
             and lock["workflow"] == ".github/workflows/release-frontend.yml", "Unexpected frontend producer")
-    require(re.fullmatch(r"\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?", lock["version"])
-            and lock["version"] == (source / "VERSION").read_text().strip(), "Frontend version mismatch")
+    require(re.fullmatch(r"\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?", lock["version"]), "Invalid frontend version")
     for name in ("commit", "contracts_commit"):
         require(re.fullmatch("[a-f0-9]{40}", lock[name]), "Invalid " + name)
     for name in ("archive", "manifest", "inventory", "contracts", "web", "static", "services"):

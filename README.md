@@ -15,7 +15,7 @@
 
 <!-- release:version -->
 
-**v1.0.0-rc.6** · [功能版本](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.7** · [功能版本](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -103,16 +103,16 @@
 以下是 x86_64 的离线示例。选择与设备架构和包管理器匹配的一组文件，另备 `sha256sums` 与 `payloads.tsv`。将独立核实的清单 SHA-256 赋给 `NEW_SUM`。安装 APK 时，安装器自动核对内置公钥 `homenet.pub` 的 SHA-256，无需手动导入。先核对预演结果，再去掉 `--dry-run`。
 
 - **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
-  - `homenet-1.0.0_rc6-r1-x86_64.apk`
-  - `homenet-web-1.0.0_rc6-r1-noarch.apk`
-  - `luci-app-homenet-1.0.0_rc6-r1-noarch.apk`
+  - `homenet-1.0.0_rc7-r1-x86_64.apk`
+  - `homenet-web-1.0.0_rc7-r1-noarch.apk`
+  - `luci-app-homenet-1.0.0_rc7-r1-noarch.apk`
 - **[IPK](https://github.com/nbsean/HomeNet-docs/blob/main/docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
-  - `homenet_1.0.0-rc.6-1_x86_64.ipk`
-  - `homenet-web_1.0.0-rc.6-1_all.ipk`
-  - `luci-app-homenet_1.0.0-rc.6-1_all.ipk`
+  - `homenet_1.0.0-rc.7-1_x86_64.ipk`
+  - `homenet-web_1.0.0-rc.7-1_all.ipk`
+  - `luci-app-homenet_1.0.0-rc.7-1_all.ipk`
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.6 --offline /mnt/new "$NEW_SUM" --dry-run
+sh install-openwrt.sh --version v1.0.0-rc.7 --offline /mnt/new "$NEW_SUM" --dry-run
 ```
 
 <!-- /release:install -->
@@ -120,7 +120,7 @@ sh install-openwrt.sh --version v1.0.0-rc.6 --offline /mnt/new "$NEW_SUM" --dry-
 > [!TIP]
 > **自动选包**。从[目标版本发布附件](https://github.com/nbsean/HomeNet/releases)取得 `install-openwrt.sh`，先按[安装指南](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md)独立核验清单及脚本。旧版缺少附件时只用该标签的可信源码。安装器核对架构和 `sha256sums`。可追加 `--dry-run` 仅预览选包，预览不验证摘要或依赖。
 > ```sh
-> sh install-openwrt.sh --version v1.0.0-rc.6
+> sh install-openwrt.sh --version v1.0.0-rc.7
 > ```
 
 安装器接受发布标签，附件请保留原名以核对 `sha256sums`。状态字段 `homenet_version` 返回已安装的原生版本，例如本次 APK 候选版为 `1.0.0_rc4-r1`。意图格式 Schema v5 和接口契约独立编号。尚无附件时可从可信源码构建，按[离线安装说明](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md#独立备份和离线续装)校验。
