@@ -43,7 +43,7 @@ test "$(sha256sum "$script" | cut -d' ' -f1)" = "$line"
 3. 确认同版附件已提供，在路由器上用 SSH 执行下列命令。可先加 `--dry-run` 预览选包，这一步不会验签、核对摘要或解析依赖。实际安装需要清单、包摘要、签名及依赖检查全部通过。
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.5
+sh install-openwrt.sh --version v1.0.0-rc.6
 ```
 
 发布标签使用语义版本。请保留原始文件名以核对 `sha256sums`。状态字段 `homenet_version` 返回已安装包的原生版本。以 APK 的 `1.0.0_rc4-r1` 为例，`_rc4` 表示第 4 个候选版，`-r1` 表示修订号 1，排序早于 `1.0.0-r1`。Schema v5 仅标识配置格式。没有发布附件时，先用可信源码构建整套产物，再按[离线步骤](#独立备份和离线续装)安装。
@@ -141,16 +141,16 @@ sh install-openwrt.sh --check-rollback "$RECOVERY" "$RESUME_SUM"
 以下是 x86_64 的离线示例。选择与设备架构和包管理器匹配的一组文件，另备 `sha256sums` 与 `payloads.tsv`。将独立核实的清单 SHA-256 赋给 `NEW_SUM`。安装 APK 时，安装器自动核对内置公钥 `homenet.pub` 的 SHA-256，无需手动导入。先核对预演结果，再去掉 `--dry-run`。
 
 - **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
-  - `homenet-1.0.0_rc5-r1-x86_64.apk`
-  - `homenet-web-1.0.0_rc5-r1-noarch.apk`
-  - `luci-app-homenet-1.0.0_rc5-r1-noarch.apk`
+  - `homenet-1.0.0_rc6-r1-x86_64.apk`
+  - `homenet-web-1.0.0_rc6-r1-noarch.apk`
+  - `luci-app-homenet-1.0.0_rc6-r1-noarch.apk`
 - **[IPK](./legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
-  - `homenet_1.0.0-rc.5-1_x86_64.ipk`
-  - `homenet-web_1.0.0-rc.5-1_all.ipk`
-  - `luci-app-homenet_1.0.0-rc.5-1_all.ipk`
+  - `homenet_1.0.0-rc.6-1_x86_64.ipk`
+  - `homenet-web_1.0.0-rc.6-1_all.ipk`
+  - `luci-app-homenet_1.0.0-rc.6-1_all.ipk`
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.5 --offline /mnt/new "$NEW_SUM" --dry-run
+sh install-openwrt.sh --version v1.0.0-rc.6 --offline /mnt/new "$NEW_SUM" --dry-run
 ```
 
 <!-- /release:install -->

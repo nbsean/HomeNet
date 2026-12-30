@@ -1,5 +1,21 @@
 # HomeNet · 更新记录 / Changelog
 
+## 1.0.0-rc.6
+
+- 仅对 OpenClash 启停子进程设置 `C.UTF-8`，避免外层 `LC_ALL=C` 使 Ruby 3.2+ 按 US-ASCII 解析含中文的脚本而报语法错误。若 `start_fail` 触发自关闭，确认 `enable=0` 后立即回滚，无需等到就绪检查超时。
+- Web 控制台在登出和重新登录时重置契约锁存状态，LuCI 1 在权限检查后清除会话令牌引用。全部 40 个 [RPC 方法](contracts/README.md)均有成功与失败响应模型。[Web 和 LuCI](frontend/README.md) 可使用固定的契约导出包离线构建，无需检出主仓。
+- `install-openwrt.sh` 和 `bootstrap-openclash.sh` 改为离线生成，纳入发布附件清单和校验和检查。每版共 28 件附件，含 `sha256sums`。补充[旧版 opkg](docs/legacy-opkg.md) 兼容测试，覆盖基于 OpenWrt 21.02 的 QWRT 和 BusyBox 工具。
+- 构建 `vps/node-manager.sh` 时使用 Python `tokenize` 去除注释、合并多余空行，并比对处理前后的抽象语法树（AST），为 128 KiB 上传上限留出余量。
+- [VPS Caddy 构建与发布](docs/vps-nodes.md)迁至 `HomeNet-vps-caddy`，[公开规则观测](rules/public/README.md)迁至 `HomeNet-rules`。主仓继续锁定所用 Caddy 制品并导出公开规则目录。
+
+### English
+
+- Only OpenClash service subprocesses use `C.UTF-8`. This prevents Ruby 3.2+ from parsing UTF-8 scripts as US-ASCII when the parent sets `LC_ALL=C`. If `start_fail` disables OpenClash, rollback starts as soon as HomeNet confirms `enable=0`, without waiting for the readiness timeout.
+- The Web console resets its contract check on logout and sign-in. LuCI 1 clears the session token reference after permission checks. Success and failure response models now cover all 40 [RPC methods](contracts/README.md). [Web and LuCI](frontend/README.md) can build offline from a pinned contract export without a checkout of the main repository.
+- Offline builds generate `install-openwrt.sh` and `bootstrap-openclash.sh`. The release checks the exact asset list and both scripts' checksums. Each release has 28 assets including `sha256sums`. New [legacy opkg tests](docs/legacy-opkg.md) cover QWRT based on OpenWrt 21.02 and its BusyBox tools.
+- The `vps/node-manager.sh` build uses Python's `tokenize` to strip comments and collapse extra blank lines. It verifies that the abstract syntax tree (AST) stays identical, leaving more room under the 128 KiB upload limit.
+- [VPS Caddy builds and releases](docs/vps-nodes.md) moved to `HomeNet-vps-caddy`. [Public rule monitoring](rules/public/README.md) moved to `HomeNet-rules`. The main repository pins the Caddy artifacts it consumes and exports the public rule catalog.
+
 ## 1.0.0-rc.5
 
 - 第一阶段（Phase 1）按需编译匹配规则，减少短时 RPC 启动、配置解析和预检的开销。限制控制器请求耗时和响应大小，降低大配置下的内存压力。

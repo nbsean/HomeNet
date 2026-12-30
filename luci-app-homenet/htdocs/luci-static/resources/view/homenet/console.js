@@ -17,7 +17,7 @@
 
 // L.resource() keeps only path parts matching LuCI's segment pattern (no trailing slash)
 var DIR = L.resource('homenet-web') + '/';
-var INSTALL_CMD = 'sh install-openwrt.sh --version v1.0.0-rc.5';
+var INSTALL_CMD = 'sh install-openwrt.sh --version v1.0.0-rc.6';
 
 return view.extend({
 	load: function() {
