@@ -41,17 +41,12 @@ def install_block(root, packages, version, path):
         rows.append(f"  - `{registry.bundle(name, 'x86_64', version)}`")
         if name == "apk":
             rows.append(f"  - `homenet-v{version}-audit.tar`")
-    text = ("Offline example for x86_64. Choose one format and the exact device architecture. "
-            "Keep the tar files below intact alongside `sha256sums`. The APK installer also reads "
-            "`payloads.tsv` from the audit archive. Each router bundle includes core, Web, LuCI and optional Access. "
-            "The installer checks the archive and selected packages, then removes its temporary tar before installation. "
-            "Older loose packages still work with `--offline` and `--previous`. Set `NEW_SUM` to the independently verified SHA-256 "
-            "of the manifest. For APK, the installer verifies its embedded `homenet.pub` against a pinned SHA-256. "
-            "Review the dry run before removing `--dry-run`." if english else
-            "以下是 x86_64 的离线示例。按设备架构和包管理器选择下列一组归档，与 `sha256sums` 放在同一目录，无需解包。"
-            "APK 安装还会从审计归档读取 `payloads.tsv`。路由器套装内含核心、Web、LuCI 和可选的 Access。"
-            "安装器依次核验归档和所选包，在安装前删除临时归档。`--offline` 和 `--previous` 也支持旧版散包。"
-            "将独立核实的清单 SHA-256 赋给 `NEW_SUM`。安装 APK 时，安装器自动核对内置公钥 `homenet.pub` 的 SHA-256，无需手动导入。先核对预演结果，再去掉 `--dry-run`。")
+    text = ("For offline setup on x86_64, pick one group below. Copy those files and `sha256sums` from the same release to `/mnt/new`. Choose the matching archive for other CPUs. Leave the files intact.\n\n"
+            "Each router bundle includes the core, Web, LuCI and optional Access. For APK, the installer also reads `payloads.tsv` from the audit archive and checks its built-in key, `homenet.pub`. Both `--offline` and `--previous` still accept older loose packages.\n\n"
+            "Set `NEW_SUM` to the SHA-256 of `sha256sums` from a trusted record. Check the package selection, then remove `--dry-run` to verify and install." if english else
+            "离线安装以 x86_64 为例。只选下面一组，把同版 `sha256sums` 和列出的文件原样放到 `/mnt/new`。其他机型请换成对应架构的包，不用解压。\n\n"
+            "路由器包里有主程序、Web、LuCI 和可选的 Access。安装 APK 时，脚本会从 `-audit.tar` 结尾的文件读取 `payloads.tsv`，并核对内置公钥 `homenet.pub`。旧版散包仍可用于 `--offline` 和 `--previous`。\n\n"
+            "把 `NEW_SUM` 设为你事先核实的清单文件 `sha256sums` 的 SHA-256。先看选包结果，确认后去掉 `--dry-run` 才会校验并安装。")
     return text + "\n\n" + "\n".join(rows) + (
         f'\n\n```sh\nsh install-openwrt.sh --version v{version} --offline /mnt/new "$NEW_SUM" --dry-run\n```')
 

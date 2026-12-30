@@ -67,23 +67,22 @@ def render(root, repo, manifest):
 
 ### 安装与升级
 
-请使用同批组件，先备份原包、配置和凭据，并确认能够恢复。跨系统升级需要在目标系统上使用对应格式重装。
+1. 先备份原包、配置和凭据，确认还能从局域网登录。遇到同名包，先看[冲突处理]({DOCS}legacy-migration.md)，不要强制覆盖。换系统后请用新系统的包重装。
+2. 下载本版[安装脚本](https://github.com/{repo}/releases/download/v{version}/install-openwrt.sh)和 `sha256sums`。对照可信记录核对清单本身的 SHA-256，再[照着清单检查脚本]({DOCS}getting-started.md)。刚刷好的设备可先用 `bootstrap-openclash.sh` 补依赖。
+3. 在路由器上运行 `sh install-openwrt.sh --version v{version}`。升级兼容版本时加 `--protect DIR` 留好旧包和配置。只备份用 `--backup-only DIR`。
+4. 打开 `http://<路由器 LAN 地址>:8090/`，预览现有配置或新建一份。保存并检查后，再确认生效。
 
-从本版附件获取[安装脚本](https://github.com/{repo}/releases/download/v{version}/install-openwrt.sh)或 `bootstrap-openclash.sh`。先独立核验 `sha256sums` 的 SHA-256，再按清单校验脚本。自动选包请执行 `sh install-openwrt.sh --version v{version}`。`--backup-only DIR` 可独立留档现有配置文件。仅在已有兼容安装时使用 `--protect DIR` 保护升级。离线安装和续装请先阅读[安装指南]({DOCS}getting-started.md)。
+需要 Tailscale 出口时先装系统 Tailscale，新装加 `--with-access`。已有同类接入包会一起升级。登录并发布出口后，在后台批准，再让客户端选用。
+
+### 离线安装
 
 {block}
 
-若存在同名冲突包，请先保留独立管理通道，按[冲突包与恢复]({DOCS}legacy-migration.md)停止相关服务并卸载冲突包。不要强制覆盖。
+### 其他下载和源码
 
-新装可选 `--with-access`，需已安装系统 Tailscale。同类接入包随安装脚本升级。使用出口前请登录、发布并在后台批准，再由客户端选择。
-
-### 校验、许可与源码
-
-独立服务端使用 `homenet-serve-v{version}-linux.tar.gz`，含 amd64 和 arm64 程序及校验清单。审计归档 `homenet-v{version}-audit.tar` 收录逐包清单、签名证明和许可文件。
-
-两轮离线构建先比对未签名包。接入包签名后，将其最终摘要写入主程序，再完成其余 APK 的比对和签名。下载全部附件后可运行 `sha256sum -c sha256sums`。请独立核对清单摘要和[发布公钥]({base}packaging/apk/keys/homenet.pub)，保留 `release-proof.json` 供复核。
-
-本项目采用 GPL-3.0-or-later。详见 [LICENSE]({base}LICENSE) 和 [THIRD_PARTY_NOTICES.md]({base}THIRD_PARTY_NOTICES.md)。对应源码见标签 `v{version}` 及本页的源码压缩包，附[构建脚本]({base}scripts/release/release-build.sh)。"""
+- Linux 独立服务在 `homenet-serve-v{version}-linux.tar.gz`，含 amd64 和 arm64。
+- `homenet-v{version}-audit.tar` 里有逐包清单、`release-proof.json` 和许可文件。下载全部附件后可运行 `sha256sum -c sha256sums`。另可核对[发布公钥]({base}packaging/apk/keys/homenet.pub)。
+- 源码见标签 `v{version}` 和本页源码包。查看[构建脚本]({base}scripts/release/release-build.sh)、[GPL-3.0-or-later 许可]({base}LICENSE)和[第三方声明]({base}THIRD_PARTY_NOTICES.md)。"""
 
 
 if __name__ == "__main__":
