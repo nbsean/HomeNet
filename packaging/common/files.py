@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.packages import catalog
+from scripts.prepare import MANAGER, manager_path
 from scripts.size_limits import limits, package_limits
 
 
@@ -40,7 +41,7 @@ def source_bytes(src):
         if boot.count(marker) != 1:
             raise ValueError("Access paths marker missing")
         return boot.replace(marker, marker + (base / "paths.sh").read_bytes()).replace(b"# shellcheck shell=sh\n", b"")
-    path = ROOT / src
+    path = manager_path(ROOT) if src == MANAGER else ROOT / src
     if not path.is_file() or path.is_symlink() or not path.stat().st_size:
         raise ValueError("Missing or empty payload: " + src)
     if path.suffix in (".css", ".js"):

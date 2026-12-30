@@ -73,6 +73,9 @@ jobs:
       - name: Build x86_64 homenet IPK
         run: |
           set -eux
+          export HN_GENERATED_ROOT="$RUNNER_TEMP/generated"
+          python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
+          echo "HN_GENERATED_ROOT=$HN_GENERATED_ROOT" >> "$GITHUB_ENV"
           sh scripts/build-core.sh amd64 /tmp/homenet-amd64
           sh packaging/homenet/build-ipk.sh x86_64 /tmp/homenet-amd64 /tmp/ipk
           ls -l /tmp/ipk
@@ -105,7 +108,9 @@ jobs:
           for f in openclash/HomeNet-v4.skeleton.yaml vps/acme-renew.sh vps/discover-nodes.sh vps/node-manager.sh; do
             test -f "/tmp/rootfs/usr/share/homenet/$f"
             a=$(sha256sum "/tmp/rootfs/usr/share/homenet/$f" | awk '{print $1}')
-            b=$(sha256sum "$f" | awk '{print $1}')
+            ref="$f"
+            if [ "$f" = vps/node-manager.sh ]; then ref="$HN_GENERATED_ROOT/$f"; fi
+            b=$(sha256sum "$ref" | awk '{print $1}')
             echo "$a /usr/share/homenet/$f"
             [ "$a" = "$b" ]
           done

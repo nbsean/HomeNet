@@ -219,6 +219,10 @@ if [ "$MODE" = oldbad ];then case "$out" in */homenet-recovery.*/*.ipk) echo bro
 if [ "$MODE" = corrupt ] && [ "$name" = homenet-web_9.8.7-1_all.ipk ]; then echo broken >> "$out"; fi
 EOF
 chmod +x "$work/bin/"curl "$work/bin/"uci "$work/bin/"opkg
+if [ -n "${BUSYBOX:-}" ]; then
+  # Run against the same redirected installer, without changing the x86 fixtures.
+  ( . ./tests/packages/opkg/vendor21.sh )
+fi
 for MODE in missing_ts legacy_access duplicate_versions missing_version malformed_version pending_exit task_busy tx_busy gate_busy direct direct_retry fallback unavailable corrupt partial partial_timeout partial_fallback partial_offline manual environment access upgrade minimal blocked duplicate missing damaged local_ok local_hash local_bytes protected oldbad installfail same stale newer skipped badlink tight after_backup stop_files stop_services; do
   export MODE
   cp "$work"/data/usr/homenet* "$work/data/usr/luci-app-homenet" "$work/root/usr/"

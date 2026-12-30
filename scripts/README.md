@@ -53,6 +53,21 @@ python3 scripts/prepare-mihomo-core.py ./clash_meta ./mihomo.unpacked --sha256 "
 
 修改仓库根目录的 `VERSION` 后，运行 `python3 scripts/release-version.py --write`。准备环境需要 Python 3.9 或更高版本、Node.js 22 和 Docker。脚本同步版本引用，刷新服务关系，并通过 Docker 中固定版本的 Chromium 打开本地模拟控制台，生成总览与查询（浅色和深色）、业务分流、出口与线路、系统与回连和更新与体检六张模拟截图。首次运行需要下载镜像和锁定的测试依赖，截图阶段仅使用容器内的回环网络。
 
+### 离线生成 VPS 脚本
+
+在源码根目录执行以下命令。输出目录须与源码树分离，且为空或尚不存在。
+
+```sh
+export HN_GENERATED_ROOT="$(mktemp -d)"
+python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
+cmp "$HN_GENERATED_ROOT/vps/node-manager.sh" vps/node-manager.sh
+python3 -B -m unittest discover -s tests -p 'test_vps*.py'
+```
+
+准备步骤只写入输出目录。它会核对续证模板和 `vps/caddy/sources.json` 固定的两架构摘要。上传上限为 128 KiB，剩余不足 1 KiB 时在标准错误流预警。暂存目录由调用者管理，使用后取消 `HN_GENERATED_ROOT` 设置。
+
+指定该变量时，打包和 VPS 测试只接受绝对路径下与源码重建结果一致的脚本。缺件、链接或字节不符均停止。未指定时，`release-build.sh` 每轮独立生成，单包开发入口和直接运行的测试暂用 Git 对照件。更新对照件和续证模板仍须显式运行 `python3 -B vps/node-manager/build.py --write`。
+
 ### 离线构建与签名
 
 包规格位于 `packaging/spec/`，公共载荷位于 `packaging/common/`。执行 `python3 scripts/packages/catalog.py matrix` 查看各格式的包名、架构和原生版本。独立 Web 和 LuCI 与 SDK 使用同一份剥离规则，静态文件、RPC 链接、安装脚本和权限由发布审计复核。

@@ -123,7 +123,7 @@ class TestBootstrapOpenClash(unittest.TestCase):
     def test_fw3_detection_uses_iptables_tproxy(self) -> None:
         os.remove(os.path.join(self.root, "sbin/fw4"))
         self._exe(os.path.join(self.root, "sbin/fw3"), "#!/bin/sh\n")
-        self._w("etc/openwrt_release", "DISTRIB_RELEASE='21.02.7'\n")
+        self._w("etc/openwrt_release", "DISTRIB_ID='QWRT'\nDISTRIB_RELEASE='21.02.7'\n")
         res = self._run()
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("firewall: fw3", res.stdout)

@@ -15,7 +15,7 @@ from unittest.mock import patch
 import zipfile
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "vps" / "node-manager.sh"
+from helpers.vps_assets import ROOT, SCRIPT
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux host installer")
@@ -75,7 +75,7 @@ class HostBinaries(unittest.TestCase):
             self.assertEqual(fetch.call_count, 1, "verified cache downloaded again")
 
     def test_naive_verifier_and_release_pins(self):
-        src = SCRIPT.parent / "caddy"
+        src = ROOT / "vps/caddy"
         import json
         locks = json.loads((src / "sources.json").read_text())
         for arch, machine in (("amd64", "x86_64"), ("arm64", "aarch64")):

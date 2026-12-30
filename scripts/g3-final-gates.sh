@@ -79,6 +79,13 @@ echo "Makefile DEPENDS -> '$mk_dep'; package spec Depends -> '$sh_dep'"
 [ "$mk_dep" = "$sh_dep" ] || { echo "FAIL: DEPENDS differ between Makefile and package spec"; exit 1; }
 
 echo "== gate 3: verify installed members against the manifest"
+payload_reference() {
+  case "$1" in
+    @BINARY@) printf '%s\n' "$2" ;;
+    vps/node-manager.sh) printf '%s/%s\n' "${HN_GENERATED_ROOT-$ROOT}" "$1" ;;
+    *) printf '%s/%s\n' "$ROOT" "$1" ;;
+  esac
+}
 build_and_check() {
   pkgarch=$1; bin=$2
   x="$TMP/stage-$pkgarch"
@@ -95,7 +102,7 @@ build_and_check() {
       continue
     fi
     [ ! -L "$x/root/$dst" ] || { echo "FAIL: unexpected link /$dst"; exit 1; }
-    if [ "$src" = "@BINARY@" ]; then ref="$bin"; else ref="$ROOT/$src"; fi
+    ref=$(payload_reference "$src" "$bin")
     a=$(sha256sum "$x/root/$dst" | awk '{print $1}')
     b=$(sha256sum "$ref" | awk '{print $1}')
     m=$(stat -c '%a' "$x/root/$dst")
@@ -156,7 +163,8 @@ for vs in acme-renew.sh discover-nodes.sh node-manager.sh; do
   VPS_INST="$IROOT/${SHARE_PREFIX}vps/$vs"
   [ -f "$VPS_INST" ] || { echo "FAIL: $VPS_INST not installed"; exit 1; }
   [ "$(stat -c '%a' "$VPS_INST")" = "755" ] || { echo "FAIL: $VPS_INST mode is not 0755"; exit 1; }
-  a=$(sha256sum "$VPS_INST" | awk '{print $1}'); b=$(sha256sum "vps/$vs" | awk '{print $1}')
+  ref=$(payload_reference "vps/$vs" "")
+  a=$(sha256sum "$VPS_INST" | awk '{print $1}'); b=$(sha256sum "$ref" | awk '{print $1}')
   [ "$a" = "$b" ] || { echo "FAIL: $VPS_INST sha256 differs from vps/$vs"; exit 1; }
   echo "$a  /${SHARE_PREFIX}vps/$vs  mode=755  SHA256_MATCH (VPS script, never run on the router)"
 done

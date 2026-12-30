@@ -4,6 +4,7 @@
 from __future__ import annotations
 import argparse
 import io
+import json
 import tokenize
 from pathlib import Path
 import re
@@ -20,6 +21,8 @@ PARTS = (
 # cannot occur in the middle of the deployed, annotation-free script.
 HEADER = "# SPDX-License-Identifier: GPL-3.0-or-later\nfrom __future__ import annotations\n"
 MARKER = "#@NODE_MANAGER_BODY@\n"
+UPLOAD_LIMIT = 128 << 10  # internal/nezha/deploy.go: MaxScriptBytes
+WARN_FREE_BYTES = 1024
 
 
 def assemble():
@@ -50,10 +53,49 @@ def assemble():
     body = "".join(line for i, line in enumerate(body.splitlines(True), 1) if i not in comments)
     compile(body, str(TARGET), "exec")  # never run the node manager during a build
     data = wrapper.replace(MARKER, body).encode("ascii")
-    # Keep the same upload bounds as internal/nezha.scriptOK.
-    if len(data) > 128 << 10 or re.search(rb"[^\t\n -~]", data):
-        raise SystemExit("Invalid node-manager upload size or character")
+    free = UPLOAD_LIMIT - len(data)
+    budget = f"node-manager.sh upload: {len(data)}/{UPLOAD_LIMIT} bytes, {free} bytes remaining"
+    if free < 0:
+        raise SystemExit(budget + " (limit exceeded)")
+    if re.search(rb"[^\t\n -~]", data):
+        raise SystemExit("Invalid node-manager upload character")
+    if free < WARN_FREE_BYTES:
+        budget = f"::warning::{budget} (less than {WARN_FREE_BYTES} bytes free)"
+    print(budget, file=sys.stderr)
     return data
+
+
+def unique(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise SystemExit("Duplicate key in VPS pins")
+    return dict(pairs)
+
+
+def renewal_template(text):
+    # Renewal runs independently of the node manager. Package the canonical
+    # configuration renderer and binary pins in both single-file uploads.
+    renderer = (SOURCE / "naive.py").read_text(encoding="ascii")[len(HEADER):]
+    artifacts = (SOURCE / "artifacts.py").read_text(encoding="ascii")
+    lock = json.loads((SOURCE.parent / "caddy/sources.json").read_bytes(), object_pairs_hook=unique)["sha256"]
+    pins = []
+    for name, tool in (("CADDY_SHA", "caddy"), ("PROBE_SHA", "naive-check")):
+        # Preserve the literal formatting used by both uploads. Never import the installer.
+        matches = re.findall(rf"^{name} = (\{{[^}}]+\}})$", artifacts, re.M)
+        if len(matches) != 1 or len(re.findall(rf"^{name}\s*=", artifacts, re.M)) != 1:
+            raise SystemExit("Missing or ambiguous " + name)
+        expected = {"x86_64": lock[tool + "-linux-amd64"], "aarch64": lock[tool + "-linux-arm64"]}
+        if (json.loads(matches[0], object_pairs_hook=unique) != expected or
+                not all(re.fullmatch("[0-9a-f]{64}", value) for value in expected.values())):
+            raise SystemExit(name + " differs from vps/caddy/sources.json")
+        pins.append(name + " = " + matches[0])
+    payload = renderer + "\n".join(pins) + "\n"
+    start, end = "# BEGIN MANAGED TEMPLATE\n", "# END MANAGED TEMPLATE\n"
+    if text.count(start) != 1 or text.count(end) != 1:
+        raise SystemExit("Missing ACME template markers")
+    before, rest = text.split(start)
+    if end not in rest:
+        raise SystemExit("Reversed ACME template markers")
+    return before + start + payload + end + rest.split(end)[1]
 
 
 def main():
@@ -63,30 +105,20 @@ def main():
     mode.add_argument("--stdout", action="store_true", help="return bytes to the release checks")
     args = parser.parse_args()
     data = assemble()
+    acme = SOURCE.parent / "acme-renew.sh"
+    text = acme.read_bytes().decode("ascii")
+    synced = renewal_template(text)
+    if text != synced and not args.write:
+        raise SystemExit("Stale acme-renew.sh. Run python3 vps/node-manager/build.py --write")
     if args.stdout:
         sys.stdout.buffer.write(data)
         return
-    # Renewal runs independently of the node manager. Package the canonical
-    # configuration renderer and binary pins in both single-file uploads.
-    acme = SOURCE.parent / "acme-renew.sh"
-    text = acme.read_text(encoding="ascii")
-    renderer = (SOURCE / "naive.py").read_text(encoding="ascii")[len(HEADER):]
-    artifacts = (SOURCE / "artifacts.py").read_text(encoding="ascii")
-    pins = [re.search("^" + name + r" = \{[^}]+\}", artifacts, re.M)[0]
-            for name in ("CADDY_SHA", "PROBE_SHA")]
-    payload = renderer + "\n".join(pins) + "\n"
-    start, end = "# BEGIN MANAGED TEMPLATE\n", "# END MANAGED TEMPLATE\n"
-    if text.count(start) != 1 or text.count(end) != 1:
-        raise SystemExit("Missing ACME template markers")
-    synced = text.split(start)[0] + start + payload + end + text.split(end)[1]
     if not TARGET.exists() or TARGET.read_bytes() != data:
         if not args.write:
             raise SystemExit("Stale node-manager.sh. Run python3 vps/node-manager/build.py --write")
         TARGET.write_bytes(data)
         print("Updated vps/node-manager.sh")
     if text != synced:
-        if not args.write:
-            raise SystemExit("Stale acme-renew.sh. Run python3 vps/node-manager/build.py --write")
         acme.write_bytes(synced.encode("ascii"))
         print("Updated vps/acme-renew.sh")
 

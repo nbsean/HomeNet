@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import unittest
 from helpers.route_fixture import route_path
+from helpers.vps_assets import SCRIPT
 
 
 VPS = Path(__file__).resolve().parents[1] / "vps"
@@ -36,7 +37,7 @@ class Naive(unittest.TestCase):
         self.profile.parent.mkdir(parents=True, mode=0o700)
 
     def manage(self, action="add", fail=False, **kwargs):
-        args = ["sh", str(VPS / "node-manager.sh"), action, "--vps-id", "29"]
+        args = ["sh", str(SCRIPT), action, "--vps-id", "29"]
         if action == "add":
             kwargs = dict({"name": "n", "region": "US", "proto": "naive", "sni": NAME}, **kwargs)
         for key, value in kwargs.items():

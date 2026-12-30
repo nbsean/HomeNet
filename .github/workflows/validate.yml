@@ -43,6 +43,13 @@ jobs:
       - name: Verify package versions, install examples, ACLs and feature versions
         run: python3 scripts/release-version.py
 
+      - name: Stage offline VPS payload for package and VPS tests
+        run: |
+          generated="$RUNNER_TEMP/generated"
+          python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$generated"
+          cmp "$generated/vps/node-manager.sh" vps/node-manager.sh
+          echo "HN_GENERATED_ROOT=$generated" >> "$GITHUB_ENV"
+
       - name: Bash & Python syntax check
         run: bash tests/test-syntax.sh
 

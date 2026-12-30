@@ -23,9 +23,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from helpers.route_fixture import route_path
+from helpers.vps_assets import SCRIPT
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(ROOT, "vps", "node-manager.sh")
 
 
 @unittest.skipUnless(shutil.which("python3") and shutil.which("ip"), "needs python3 and ip")
@@ -1637,7 +1637,7 @@ exit 1
     def test_vps_scripts_are_printable_ascii(self) -> None:
         """the router uploads only printable ASCII scripts (nezha.scriptOK)"""
         for name in ("node-manager.sh", "discover-nodes.sh", "acme-renew.sh"):
-            with open(os.path.join(ROOT, "vps", name), "rb") as f:
+            with open(SCRIPT if name == "node-manager.sh" else os.path.join(ROOT, "vps", name), "rb") as f:
                 data = f.read()
             bad = [i for i, c in enumerate(data) if c >= 0x7f or (c < 0x20 and c not in (9, 10))]
             self.assertEqual(bad[:3], [], name)

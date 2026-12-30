@@ -21,6 +21,12 @@ case "${HN_UNSIGNED_STAGE:-}" in
   *) exit 1 ;;
 esac
 test -n "$access_pins"
+# Each isolated build prepares its own input. An explicitly provided stage
+# must already be complete and match this source tree.
+if [ -z "${HN_GENERATED_ROOT+x}" ]; then
+  export HN_GENERATED_ROOT="$b/generated"
+  python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
+fi
 for a in arm64 amd64; do
   ACCESS_PACKAGE_PINS="$access_pins" sh scripts/build-core.sh "$a" "$b/homenet-$a"
   sh scripts/check-core-size.sh "$a" "$(stat -c %s "$b/homenet-$a")"

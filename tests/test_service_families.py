@@ -227,6 +227,8 @@ class ServiceRelease(unittest.TestCase):
         self.names = ["google", "google-gemini"]
         self.mismatch = False
         shutil.copytree(ROOT / "vps/node-manager", self.root / "vps/node-manager")
+        (self.root / "vps/caddy").mkdir()
+        shutil.copyfile(ROOT / "vps/caddy/sources.json", self.root / "vps/caddy/sources.json")
         shutil.copyfile(ROOT / "vps/acme-renew.sh", self.root / "vps/acme-renew.sh")
         web = self.root / release.ROUTES
         shutil.copytree(ROOT / "homenet-web/assets", web.parent, ignore=shutil.ignore_patterns("node_modules"))

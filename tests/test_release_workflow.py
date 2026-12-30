@@ -54,7 +54,16 @@ class TestReleaseWorkflow(unittest.TestCase):
     def test_pr_bound_packages_and_separate_keeper(self):
         pr = self.wf.split("  pull_request:\n")[1].split("  workflow_dispatch:")[0]
         paths = re.findall(r"^      - '([^']+)'$", pr, re.M)
-        for path in ("internal/compiler/public_sweep.go", "internal/business/business.go",
+        for path in ("vps/node-manager/build.py", "vps/acme-renew.sh", "vps/caddy/sources.json",
+                     "scripts/installer/recovery.sh", "openclash/HomeNet-v4.skeleton.yaml",
+                     "contracts/rpc-methods.json", "scripts/prepare.py", "scripts/generate-rpc.py",
+                     "scripts/service-families.cjs", "scripts/service-families.lock.json",
+                     "scripts/install-openwrt.sh", "scripts/bootstrap-openclash.sh",
+                     "tests/test_vps_bundle.py", "tests/test_service_families.py",
+                     "tests/helpers/vps_assets.py", "scripts/doc-features.json",
+                     "README.md", "README.en.md", "CHANGELOG.md", "docs/getting-started.md",
+                     ".github/ISSUE_TEMPLATE/bug_report.yml",
+                     "internal/compiler/public_sweep.go", "internal/business/business.go",
                      "cmd/homenet/main.go", "cmd/homenet-access/main.go", "cmd/homenet-keeper/main.go",
                      "packaging/common/files.py", "packaging/homenet-access/Makefile",
                      "scripts/check-core-size.sh", "scripts/size_limits.py", "scripts/size-limits.conf",
@@ -62,6 +71,8 @@ class TestReleaseWorkflow(unittest.TestCase):
                      "homenet-web/www/app.js", "go.mod", "go.sum"):
             self.assertTrue(any(fnmatchcase(path, pattern) for pattern in paths), path)
         self.assertIn('ACCESS_PACKAGE_PINS="$access_pins" sh scripts/build-core.sh', self.sh)
+        self.assertLess(self.sh.index("scripts/prepare.py"), self.sh.index("scripts/packages/build.py remaining"))
+        self.assertIn('test_vps_bundle.py', self.wf.split("name: Build A and B offline")[1])
         self.assertIn('sh scripts/check-core-size.sh', self.sh)
         self.assertIn('if [ "$EVENT" = pull_request ]; then', self.wf)
         signer, other = self.wf.split("\n  build:\n", 1)

@@ -8,9 +8,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from helpers.vps_assets import SCRIPT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPT = os.path.join(HERE, "..", "vps", "node-manager.sh")
 FX = os.path.join(HERE, "fixtures", "docker-key")
 
 

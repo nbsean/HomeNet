@@ -2,12 +2,17 @@
 """The deployed VPS helper must stay reproducible without any runtime modules."""
 from __future__ import annotations
 from pathlib import Path
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from packaging.common.files import source_bytes
+from scripts.prepare import MANAGER, manager_path, prepare
 
 
 VPS = Path(__file__).resolve().parents[1] / "vps"
@@ -17,9 +22,13 @@ class TestNodeManagerBundle(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
-        self.root = Path(work.name)
+        self.work = Path(work.name)
+        self.root = self.work / "src/vps"
         self.src = self.root / "node-manager"
         shutil.copytree(VPS / "node-manager", self.src)
+        self.lock = self.root / "caddy/sources.json"
+        self.lock.parent.mkdir()
+        shutil.copyfile(VPS / "caddy/sources.json", self.lock)
         self.acme = self.root / "acme-renew.sh"
         shutil.copyfile(VPS / "acme-renew.sh", self.acme)
         self.script = self.root / "node-manager.sh"
@@ -27,8 +36,75 @@ class TestNodeManagerBundle(unittest.TestCase):
     def build(self, *flags, success=True):
         r = subprocess.run([sys.executable, "-B", str(self.src / "build.py"), *flags],
                            cwd=self.root, capture_output=True, timeout=10)
-        self.assertEqual(r.returncode == 0, success, r.stderr.decode())
+        self.report = r.stderr.decode()
+        self.assertEqual(r.returncode == 0, success, self.report)
+        if not success:
+            self.assertEqual(r.stdout, b"")
         return r.stdout
+
+    def test_upload_budget_and_clean_stdout(self):
+        data = self.build("--stdout")
+        left = (128 << 10) - len(data)
+        self.assertIn(f"{len(data)}/131072 bytes, {left} bytes remaining", self.report)
+        self.assertEqual("::warning::" in self.report, left < 1024)
+        wrapper = self.src / "wrapper.sh.in"
+        original = wrapper.read_bytes()
+        for free in (1024, 1023, 0, -1):
+            # Vary only shell padding, independent of the current Python payload size.
+            padding = (128 << 10) - free - len(data) + len(original.split(b"<<'PY'\n")[0])
+            if padding < 2:
+                self.fail("Fixture needs more removable wrapper bytes")
+            wrapper.write_bytes(b"#" + b"x" * (padding - 2) + b"\n<<'PY'\n#@NODE_MANAGER_BODY@\nPY\n")
+            result = self.build("--stdout", success=free >= 0)
+            self.assertIn(f"{free} bytes remaining", self.report)
+            if free >= 0:
+                self.assertEqual(len(result), 131072 - free)
+                self.assertEqual("::warning::" in self.report, free < 1024)
+
+    def test_independent_stages_never_read_or_replace_checkout_copy(self):
+        source = self.root.parent
+        expected = (VPS / "node-manager.sh").read_bytes()
+        a, b = self.work / "a", self.work / "b"
+        a.mkdir()
+        prepare(source, a)
+        self.assertFalse(self.script.exists())
+        self.script.write_bytes(b"stale checkout")
+        prepare(source, b)
+        self.assertEqual(self.script.read_bytes(), b"stale checkout")
+        for dest in (a, b):
+            self.assertEqual((dest / MANAGER).read_bytes(), expected)
+            with patch.dict(os.environ, HN_GENERATED_ROOT=str(dest)):
+                self.assertEqual(manager_path(source), dest / MANAGER)
+                with patch("packaging.common.files.ROOT", source):
+                    self.assertEqual(source_bytes(MANAGER), expected)
+        for invalid in (source, source / "output", self.work, a):
+            with self.assertRaises(ValueError):
+                prepare(source, invalid)
+        self.assertFalse((source / "output").exists())
+        self.script.write_bytes(expected)
+        staged = a / MANAGER
+        with patch.dict(os.environ, HN_GENERATED_ROOT=str(a)), patch("packaging.common.files.ROOT", source):
+            staged.write_bytes(b"stale")
+            with self.assertRaises(ValueError):
+                source_bytes(MANAGER)
+            staged.unlink()
+            with self.assertRaises(ValueError):
+                source_bytes(MANAGER)
+            staged.symlink_to(self.script)
+            with self.assertRaises(ValueError):
+                source_bytes(MANAGER)
+
+    def test_stdout_checks_both_pins_even_when_template_agrees(self):
+        artifacts = self.src / "artifacts.py"
+        original, renewal = artifacts.read_bytes(), self.acme.read_bytes()
+        for name, digest in json.loads(self.lock.read_bytes())["sha256"].items():
+            with self.subTest(name=name):
+                artifacts.write_bytes(original.replace(digest.encode(), b"0" * 64))
+                self.acme.write_bytes(renewal.replace(digest.encode(), b"0" * 64))
+                self.build("--stdout", success=False)
+                self.assertIn("sources.json", self.report)
+                self.build("--write", success=False)
+                self.assertFalse(self.script.exists())
 
     def test_single_file_only_written_on_change(self):
         expected = (VPS / "node-manager.sh").read_bytes()
@@ -70,6 +146,12 @@ class TestNodeManagerBundle(unittest.TestCase):
         expected = self.acme.read_bytes()
         self.acme.write_bytes(expected.replace(b"def naive_config(", b"def drift("))
         self.build(success=False)
+        self.build("--stdout", success=False)
+        self.assertIn("Stale acme-renew.sh", self.report)
+        broken = self.work / "broken"
+        with self.assertRaises(subprocess.CalledProcessError):
+            prepare(self.root.parent, broken)
+        self.assertFalse((broken / MANAGER).exists())
         self.build("--write")
         self.assertEqual(self.acme.read_bytes(), expected)
         self.assertEqual(expected, (VPS / "acme-renew.sh").read_bytes())

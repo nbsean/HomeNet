@@ -17,6 +17,24 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - '.github/workflows/audit-published.yml'
+      - '.github/ISSUE_TEMPLATE/bug_report.yml'
+      - 'README*.md'
+      - 'CHANGELOG.md'
+      - 'docs/*.md'
+      - 'vps/**'
+      - 'openclash/**'
+      - 'contracts/**'
+      - 'scripts/installer/**'
+      - 'scripts/prepare.py'
+      - 'scripts/doc-features.json'
+      - 'scripts/generate-rpc.py'
+      - 'scripts/service-families.cjs'
+      - 'scripts/service-families.lock.json'
+      - 'scripts/install-openwrt.sh'
+      - 'scripts/bootstrap-openclash.sh'
+      - 'tests/test_vps*.py'
+      - 'tests/helpers/**'
+      - 'tests/test_service_families.py'
       - 'scripts/release-build.sh'
       - 'scripts/packages/**'
       - 'tests/packages/**'
@@ -269,6 +287,7 @@ jobs:
                   if [ "$BUILD" = A ]; then
                     python3 -B -m unittest discover -s tests -p test_size_limits.py
                     python3 -B -m unittest discover -s tests -p test_release_workflow.py
+                    python3 -B -m unittest discover -s tests -p test_vps_bundle.py
                     python3 -B -m unittest discover -s tests/packages/apk -p test_release.py
                   fi
                 fi' > "$t/$n/build.log" 2>&1 &

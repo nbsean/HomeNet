@@ -44,7 +44,7 @@ build_and_check() {
       continue
     fi
     [ ! -L "$x/root/$dst" ] || { echo "FAIL: unexpected link /$dst"; exit 1; }
-    if [ "$src" = "@BINARY@" ]; then ref="$bin"; else ref="$ROOT/$src"; fi
+    ref=$(payload_reference "$src" "$bin")
     a=$(sha256sum "$x/root/$dst" | awk '{print $1}')
     b=$(sha256sum "$ref" | awk '{print $1}')
     m=$(stat -c '%a' "$x/root/$dst")
