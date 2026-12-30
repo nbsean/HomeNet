@@ -31,7 +31,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Check generated RPC contracts and ACLs
-        run: python3 -B scripts/generate-rpc.py --check
+        run: python3 -B scripts/tools/generate-rpc.py --check
 
       - uses: ./.github/actions/prepare
       - name: Exercise the installer offline with BusyBox
@@ -42,7 +42,7 @@ jobs:
           busybox ash tests/test-console-upgrade.sh
 
       - name: Verify package versions, install examples, ACLs and feature versions
-        run: python3 scripts/release-version.py
+        run: python3 scripts/release/release-version.py
 
       - name: Bash & Python syntax check
         run: bash tests/test-syntax.sh
@@ -81,7 +81,7 @@ jobs:
 
       - name: Build native Go homenet (T-A tests drive it directly, PR-G4)
         run: |
-          sh scripts/build-core.sh amd64 "$RUNNER_TEMP/homenet-go"
+          sh scripts/release/build-core.sh amd64 "$RUNNER_TEMP/homenet-go"
           echo "HOMENET_GO_BINARY=$RUNNER_TEMP/homenet-go" >> "$GITHUB_ENV"
 
       - name: Setup Node (pinned; console UI unit tests, node --test only, no npm install)

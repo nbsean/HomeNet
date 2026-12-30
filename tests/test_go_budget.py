@@ -300,7 +300,7 @@ class TestGoBudget(unittest.TestCase):
             self.skipTest("HOMENET_GO_BINARY not found")
         size = os.path.getsize(BIN)
         limits = {}
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "size-limits.conf")) as f:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "ci", "size-limits.conf")) as f:
             for line in f:
                 k, _, v = line.strip().partition("=")
                 if v.isdigit():

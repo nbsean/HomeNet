@@ -42,7 +42,7 @@ func repoScript(t *testing.T) []byte {
 	root := os.Getenv("HN_GENERATED_ROOT")
 	if root == "" {
 		root = t.TempDir()
-		cmd := exec.Command("python3", "../../scripts/prepare.py", "--only", "vps", "--source-root", "../..", "--output-root", root)
+		cmd := exec.Command("python3", "../../scripts/release/prepare.py", "--only", "vps", "--source-root", "../..", "--output-root", root)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("prepare VPS: %v\n%s", err, out)
 		}

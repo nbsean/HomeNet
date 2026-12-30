@@ -37,8 +37,8 @@ This directory defines the data shared by the clients (`luci-app-homenet`, `home
 Run these commands at the repository root with Python 3.9 or later. The generator uses only the standard library.
 
 ```sh
-python3 scripts/generate-rpc.py --write
-python3 scripts/generate-rpc.py --check
+python3 scripts/tools/generate-rpc.py --write
+python3 scripts/tools/generate-rpc.py --check
 python3 -B -m unittest discover -s tests -p test_rpc_codegen.py
 ```
 

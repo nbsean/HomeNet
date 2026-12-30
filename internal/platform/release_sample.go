@@ -18,7 +18,7 @@ import (
 
 func main() {
 	if len(os.Args) != 5 {
-		panic("use scripts/release-metrics.py")
+		panic("use scripts/release/release-metrics.py")
 	}
 	work, root, etc, digest := os.Args[1], os.Args[2], os.Args[3], os.Args[4]
 	type points struct {

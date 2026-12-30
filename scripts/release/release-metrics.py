@@ -14,12 +14,12 @@ import statistics
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 VERSION = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", re.ASCII)
 TASKS = ("sync", "list", "audit_v4")
 sys.path.insert(0, str(ROOT))
 from scripts.packages import catalog
-from scripts.size_limits import package_limits, limits
+from scripts.ci.size_limits import package_limits, limits
 
 
 def check(ok, why):

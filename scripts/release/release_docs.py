@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.packages import catalog as registry
 
 PACKAGES = ("packaging/homenet", "homenet-web", "luci-app-homenet")
-FEATURES = "scripts/doc-features.json"
+FEATURES = "scripts/docs/doc-features.json"
 INSTALL = ("README.md", "README.en.md", "docs/getting-started.md")
 CONSOLE = "docs/homenet-web.md"
 HOME = "docs/index.md"

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// node scripts/service-families.cjs path/to/geosite.dat [--stdout|--write]
+// node scripts/release/service-families.cjs path/to/geosite.dat [--stdout|--write]
 // Compare selected public domains locally without changing ownership:
-// node scripts/service-families.cjs old.dat --domain-diff catalog.txt new.dat [--out delta.json] telegram openai
+// node scripts/release/service-families.cjs old.dat --domain-diff catalog.txt new.dat [--out delta.json] telegram openai
 // MetaCubeX/meta-rules-dat release/geosite.dat (protobuf GeoSiteList).
-// The release input is pinned in scripts/service-families.lock.json.
+// The release input is pinned in scripts/release/service-families.lock.json.
 // Domain MRS contains full names and suffixes. Never transfer ownership
 // based on a shared CDN, keyword, or regular expression alone.
 const fs = require('node:fs');

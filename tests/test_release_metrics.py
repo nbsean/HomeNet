@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("metrics", ROOT / "scripts/release-metrics.py")
+spec = importlib.util.spec_from_file_location("metrics", ROOT / "scripts/release/release-metrics.py")
 metrics = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(metrics)
 
@@ -107,4 +107,4 @@ class ReleaseMetrics(unittest.TestCase):
         self.assertIn('--user "$(id -u):$(id -g)"', workflow)
         self.assertEqual(workflow.count('"${runner[@]}"'), 2)
         self.assertNotIn("metrics.", workflow.split("\n  draft:\n", 1)[1])
-        self.assertNotIn("release-metrics", (ROOT / "scripts/release-build.sh").read_text())
+        self.assertNotIn("release-metrics", (ROOT / "scripts/release/release-build.sh").read_text())

@@ -34,7 +34,7 @@ line=$(awk -v f="$script" 'NF == 2 && $2 == f {n++; s=$1} END {if (n != 1 || len
 test "$(sha256sum "$script" | cut -d' ' -f1)" = "$line"
 ```
 
-校验初始化脚本时将 `script` 改为 `bootstrap-openclash.sh`。旧发布若无脚本附件，请从该标签已验证的源码取原脚本。新源码可在仓库根目录运行 `python3 -B scripts/prepare.py --only scripts --source-root "$PWD" --output-root /tmp/hn-scripts`，从全新输出目录的 `scripts/` 取件。不要执行来自浮动分支的脚本。离线恢复时保留已核验的同版脚本及原清单，恢复目录的摘要只用于核验恢复集。
+校验初始化脚本时将 `script` 改为 `bootstrap-openclash.sh`。旧发布若无脚本附件，请从该标签已验证的源码取原脚本。新源码可在仓库根目录运行 `python3 -B scripts/release/prepare.py --only scripts --source-root "$PWD" --output-root /tmp/hn-scripts`，从全新输出目录的 `scripts/` 取件。不要执行来自浮动分支的脚本。离线恢复时保留已核验的同版脚本及原清单，恢复目录的摘要只用于核验恢复集。
 
 脚本会核对工具、包数据库和已安装组件的归属。架构不明、包状态异常或归属冲突时请先排查，勿混装或切换工具重试。
 

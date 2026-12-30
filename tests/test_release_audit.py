@@ -18,7 +18,7 @@ from scripts.packages import catalog
 from scripts.packages.build import evidence, inspect, inventory, pin, sha
 from packaging.common.files import payload, hooks
 
-SCRIPT = catalog.ROOT / "scripts/audit-release.py"
+SCRIPT = catalog.ROOT / "scripts/release/audit-release.py"
 TAG = "v9.8.7"
 REPO = "example/test"
 COMMIT = "c" * 40
@@ -60,7 +60,7 @@ class ReleaseAudit(unittest.TestCase):
                 list(assemble.shell_outputs())
 
     def test_generated_inputs_reject_missing_and_changed_files(self):
-        from scripts import prepare
+        from scripts.release import prepare
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             scripts = prepare.installers(catalog.ROOT)
@@ -133,7 +133,7 @@ class ReleaseAudit(unittest.TestCase):
             rows, pins = [], ""
             for name in catalog.FIXED:
                 (root / name).write_bytes((catalog.ROOT / name).read_bytes() if name in ("LICENSE", "THIRD_PARTY_NOTICES.md") else b"standalone")
-            from scripts.prepare import installers
+            from scripts.release.prepare import installers
             for name, data in installers(catalog.ROOT).items():
                 (root / name).write_bytes(data)
             for a in catalog.matrix(version):

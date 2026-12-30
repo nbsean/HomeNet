@@ -212,7 +212,7 @@ Web 与 LuCI 按各自包的主版本声明核心最低版本。安装时请选�
 
 按功能编辑 `vps/node-manager/` 下的源码。入口和系统依赖在 `wrapper.sh.in`，第三方归属在 `owners.py`，变更及恢复在 `changes.py` 和 `transactions.py`，升级在 `upgrade.py`，导出与状态在 `exports.py`。各段按 `build.py` 的固定顺序共享一个 Python 环境。
 
-手动部署时，从已验证的同版核心包中提取 `/usr/share/homenet/vps/node-manager.sh`，或从该标签可信源码的根目录运行 `python3 -B scripts/prepare.py --only vps --source-root "$PWD" --output-root /tmp/hn-vps`，从全新输出目录的 `vps/` 取件。上传到 VPS 后先比对 SHA-256，再从脚本所在目录执行示例。安装包和上传任务仍使用同一份脚本，VPS 无需安装这些源码文件。
+手动部署时，从已验证的同版核心包中提取 `/usr/share/homenet/vps/node-manager.sh`，或从该标签可信源码的根目录运行 `python3 -B scripts/release/prepare.py --only vps --source-root "$PWD" --output-root /tmp/hn-vps`，从全新输出目录的 `vps/` 取件。上传到 VPS 后先比对 SHA-256，再从脚本所在目录执行示例。安装包和上传任务仍使用同一份脚本，VPS 无需安装这些源码文件。
 
 ## 测试
 

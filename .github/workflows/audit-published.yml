@@ -41,4 +41,7 @@ jobs:
           else
             args=(--match-build "$(git rev-parse "refs/tags/$TAG^{commit}")")
           fi
-          python3 scripts/audit-release.py "$GITHUB_REPOSITORY" "$TAG" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Manual audits check out the requested tag, including pre-move tags.
+          tools=scripts/release
+          [ -f "$tools/audit-release.py" ] || tools=scripts
+          python3 "$tools/audit-release.py" "$GITHUB_REPOSITORY" "$TAG" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

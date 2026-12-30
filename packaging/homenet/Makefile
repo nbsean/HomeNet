@@ -17,7 +17,7 @@
 #   /usr/share/doc/homenet/{LICENSE,THIRD_PARTY_NOTICES.md} (0644): GPL text and
 #     the licences of the statically linked Go standard library and go-yaml.
 # The install list must stay identical to the MANIFEST in the common staging helper;
-# scripts/g3-final-gates.sh enforces that parity and the per-file sha256.
+# scripts/ci/g3-final-gates.sh enforces that parity and the per-file sha256.
 #
 include $(TOPDIR)/rules.mk
 

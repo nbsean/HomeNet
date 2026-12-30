@@ -16,7 +16,7 @@ class ListTimingTest(unittest.TestCase):
 
     def check(self, pairs, ok):
         data = "\n".join(json.dumps(pair) for pair in pairs)
-        script = Path(__file__).resolve().parents[1] / "scripts/review-list-timing.py"
+        script = Path(__file__).resolve().parents[1] / "scripts/qa/readonly/review-list-timing.py"
         result = subprocess.run([sys.executable, "-X", "utf8", str(script)], input=data.encode(),
                                 capture_output=True, timeout=10)
         log = (result.stdout + result.stderr).decode()

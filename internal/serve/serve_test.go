@@ -222,7 +222,7 @@ func TestConsoleRoute(t *testing.T) {
 	root := os.Getenv("HN_GENERATED_ROOT")
 	if root == "" {
 		root = t.TempDir()
-		cmd := exec.Command("python3", "../../scripts/prepare.py", "--only", "web", "--source-root", "../..", "--output-root", root)
+		cmd := exec.Command("python3", "../../scripts/release/prepare.py", "--only", "web", "--source-root", "../..", "--output-root", root)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("prepare Web: %v\n%s", err, out)
 		}

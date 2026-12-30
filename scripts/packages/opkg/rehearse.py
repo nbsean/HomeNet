@@ -14,11 +14,33 @@ REMOVE = (
     "internal/pkgmgr/opkg", "scripts/packages/opkg", "packaging/opkg", "tests/packages/opkg",
     "packaging/homenet/build-ipk.sh", "packaging/homenet-access/build-ipk.sh",
     "luci-app-homenet/build-ipk.sh", "homenet-web/build-ipk.sh",
-    ".github/workflows/validate-ipk.yml", ".github/workflows/validate-opkg.yml",
     "docs/legacy-opkg.md",
 )
 HISTORY = {"CHANGELOG.md", "tests/go_port_map.tsv"}
-LEGACY = re.compile(r"(?<![a-z])opkg\b|\.ipk\b|~rc|/opkg/|ipk_max|build-ipk", re.I)
+LEGACY = re.compile(r"(?<![a-z])opkg\b|\.ipk\b|~rc|/opkg/|ipk_max|build-ipk|homenet-ipk-rootfs", re.I)
+
+
+def select_package_jobs(text):
+    """Keep the APK job verbatim. Fail closed if the job inventory changes."""
+    retired = {"legacy", "installer", "homenet-ipk-rootfs", "openwrt-rootfs"}
+    header, jobs = re.split(r"(?m)^jobs:\n", text)
+    # Split only at job boundaries, never inside env, matrices or run blocks.
+    blocks = re.split(r"(?m)(?=^  \S)", jobs)
+    selected = {}
+    for block in blocks:
+        if not block:
+            continue
+        match = re.match(r"  ([\w-]+):\n", block)
+        if not match or match[1] in selected:
+            raise SystemExit("Invalid or duplicate package job")
+        selected[match[1]] = block
+    if selected.keys() != retired | {"native"}:
+        raise SystemExit("Check package workflow jobs")
+    native = selected["native"]
+    for marker in ("HN_APK_TEST_KEY=", "tests/packages/apk/rootfs.sh", "if: always()"):
+        if marker not in native:
+            raise SystemExit("Missing APK check: " + marker)
+    return header + "jobs:\n" + native.rstrip() + "\n"
 
 
 def main():
@@ -37,6 +59,10 @@ def main():
             shutil.rmtree(path)
         else:
             path.unlink()
+    workflow = dest / ".github/workflows/validate-packages.yml"
+    if workflow.resolve() != workflow:
+        raise SystemExit("Unsafe workflow path")
+    workflow.write_text(select_package_jobs(workflow.read_text()))
     # The disposable tree drops the legacy guide. Preserve the historical
     # wording while removing the link to the deliberately retired page.
     log = dest / "CHANGELOG.md"
@@ -47,8 +73,8 @@ def main():
     if text.count(old) != 1:
         raise SystemExit("Check backend registration")
     catalog.write_text(text.replace(old, 'BACKENDS = ("apk",)'))
-    for args in (("packages/assemble.py", "--write"), ("release-version.py", "--write-docs"),
-                 ("packages/assemble.py", "--check"), ("release-version.py",)):
+    for args in (("packages/assemble.py", "--write"), ("release/release-version.py", "--write-docs"),
+                 ("packages/assemble.py", "--check"), ("release/release-version.py",)):
         subprocess.run([sys.executable, "-B", "scripts/" + args[0], *args[1:]], cwd=dest, check=True)
     found = []
     for p in dest.rglob("*"):

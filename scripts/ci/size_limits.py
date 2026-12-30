@@ -31,7 +31,7 @@ def limits():
 def package_limits(backend):
     from scripts.packages.catalog import backend as lookup
     key = "HOMENET_" + lookup(backend).FORMAT + "_MAX"
-    path = Path(__file__).with_name("packages") / backend / "limits.conf"
+    path = Path(__file__).resolve().parents[1] / "packages" / backend / "limits.conf"
     return parse_limits(path.read_text(encoding="ascii"), {key})[key]
 
 

@@ -23,7 +23,7 @@ for n in A B; do
     -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/keys -e HN_SIGNED_INPUTS=/input \
     -e "HN_UNSIGNED_STAGE=$phase" -e "SDE=$sde" "$IMAGE" sh -ec '
       mkdir /tmp/src; cd /tmp/src; tar --no-same-owner -xf /src.tar
-      sh scripts/release-build.sh /tmp/src /out "$SDE"' > "$out.log" 2>&1 &
+      sh scripts/release/release-build.sh /tmp/src /out "$SDE"' > "$out.log" 2>&1 &
   pids+=("$!")
 done
 status=0

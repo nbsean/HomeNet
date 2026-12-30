@@ -37,6 +37,6 @@ updates:
     multi-ecosystem-group: "ui-tests"
 
   - package-ecosystem: "docker"
-    directory: "/scripts"
+    directory: "/scripts/docs"
     patterns: ["*playwright*"]
     multi-ecosystem-group: "ui-tests"

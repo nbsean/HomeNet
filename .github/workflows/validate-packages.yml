@@ -1,19 +1,110 @@
-name: Legacy OpenWrt compatibility
+name: Validate OpenWrt packages
 on:
   push:
     branches: [dev, main]
   pull_request:
   workflow_dispatch:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
 
 jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      IMAGE: golang@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
+      - name: Check driver registration and prepare isolated inputs
+        run: |
+          set -euo pipefail
+          python3 -B scripts/packages/assemble.py --check
+          sh packaging/apk/fetch.sh "$RUNNER_TEMP/tools"
+          input="$RUNNER_TEMP/input"
+          mkdir "$input" "$RUNNER_TEMP/gomod" "$RUNNER_TEMP/keys"
+          umask 077
+          openssl genrsa -out "$input/test" 2048
+          openssl rsa -in "$input/test" -pubout -out "$RUNNER_TEMP/keys/test.pub"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/gomod:/gomod" -e GOMODCACHE=/gomod -w /src "$IMAGE" go mod download
+          cd "$RUNNER_TEMP"
+          read -r sum name < "$GITHUB_WORKSPACE/scripts/packages/apk/rootfs.sha256"
+          curl --proto '=https' --fail --retry 3 -fsSL -o "$name" "https://downloads.openwrt.org/releases/25.12.7/targets/x86/64/$name"
+          sha256sum -c "$GITHUB_WORKSPACE/scripts/packages/apk/rootfs.sha256"
+          docker import "$name" hn-test:openwrt
+      - name: Build and audit without network or production keys
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/r1"
+          chmod g+rwx "$RUNNER_TEMP/r1"
+          chmod 0640 "$RUNNER_TEMP/input/test"
+          chmod 0644 "$RUNNER_TEMP/keys/test.pub"
+          docker run --rm --group-add "$(id -g)" --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$HN_GENERATED_ROOT:/generated:ro" -e HN_GENERATED_ROOT=/generated \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/tools:/tools:ro" -v "$RUNNER_TEMP/gomod:/gomod:ro" \
+            -v "$RUNNER_TEMP/input:/input:ro" -v "$RUNNER_TEMP/keys:/keys:ro" -v "$RUNNER_TEMP/r1:/out" \
+            -w /src -e GOMODCACHE=/gomod -e GOTOOLCHAIN=local -e GOPROXY=off -e HN_APK=/tools/bin/apk \
+            -e HN_APK_TEST_KEY=/input/test -e HN_APK_KEYS=/keys -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" sh -ec '
+              sh scripts/release/release-build.sh /src /out 1767225600
+              python3 scripts/release/audit-release.py --local /out'
+      - name: Verify native signatures, version order, installed files, scripts and recovery
+        run: |
+          docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE \
+            --security-opt no-new-privileges --tmpfs /tmp:exec,size=135m \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/keys:/keys:ro" -v "$RUNNER_TEMP/r1:/packages:ro" \
+            hn-test:openwrt /bin/ash /src/tests/packages/apk/rootfs.sh
+      - name: Discard disposable signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/input/test"
+
+  legacy:
+    runs-on: ubuntu-24.04
+    env:
+      HN_PACKAGE_BACKENDS: opkg
+      SOURCE_DATE_EPOCH: '1767225600'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.26.11'
+      - uses: ./.github/actions/prepare
+      - name: Validate native metadata, permissions, installed size and archives
+        run: |
+          set -euo pipefail
+          go mod download
+          export GOPROXY=off GOTOOLCHAIN=local
+          python3 -B -m unittest discover -s tests/packages/opkg -p 'test_*.py'
+          for arch in amd64 arm64; do
+            sh scripts/release/build-core.sh "$arch" "$RUNNER_TEMP/homenet-$arch"
+            sh scripts/ci/check-core-size.sh "$arch" "$(stat -c%s "$RUNNER_TEMP/homenet-$arch")"
+          done
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import os
+          from packaging.common.files import build
+          from scripts.packages.catalog import matrix
+          from scripts.packages.build import inspect
+          root = Path(os.environ["RUNNER_TEMP"])
+          for a in matrix():
+              executable = root / ("homenet-" + a.cpu) if a.package == "homenet" else None
+              first, second = (build(a, root / folder, executable) for folder in ("first", "second"))
+              if first.read_bytes() != second.read_bytes():
+                  raise ValueError("Reproducibility failure: " + a.filename)
+              files = inspect(a, first)[0]
+              if executable and files["usr/bin/homenet"][2] != executable.read_bytes():
+                  raise ValueError("Payload changed: " + a.filename)
+              print(f"SIZE_BASE {a.filename} {first.stat().st_size} B")
+          PY
+
   installer:
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-installer
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -39,7 +130,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/single"
           export HN_GENERATED_ROOT="$RUNNER_TEMP/reduced"
-          python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
+          python3 -B scripts/release/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
           go mod download
           go test -timeout 20m ./...
           sh packaging/apk/fetch.sh "$RUNNER_TEMP/tools"
@@ -56,11 +147,14 @@ jobs:
             -v "$PWD:/src:ro" -v "$root:/work" -v "$(go env GOMODCACHE):/gomod:ro" -v "$RUNNER_TEMP/tools:/tools:ro" \
             -w /src -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/work/keys -e HN_APK_TEST_KEY=/work/test -e GOMODCACHE=/gomod \
             -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" sh -ec '
-              sh scripts/release-build.sh /src /work/out 1767225600
-              python3 scripts/audit-release.py --local /work/out'
+              sh scripts/release/release-build.sh /src /work/out 1767225600
+              python3 scripts/release/audit-release.py --local /work/out'
         env:
           IMAGE: golang@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
   homenet-ipk-rootfs:
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-homenet-ipk-rootfs-${{ matrix.release }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -78,9 +172,9 @@ jobs:
         run: |
           set -eux
           export HN_GENERATED_ROOT="$RUNNER_TEMP/generated"
-          python3 -B scripts/prepare.py --only vps --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
+          python3 -B scripts/release/prepare.py --only vps --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
           echo "HN_GENERATED_ROOT=$HN_GENERATED_ROOT" >> "$GITHUB_ENV"
-          sh scripts/build-core.sh amd64 /tmp/homenet-amd64
+          sh scripts/release/build-core.sh amd64 /tmp/homenet-amd64
           sh packaging/homenet/build-ipk.sh x86_64 /tmp/homenet-amd64 /tmp/ipk
           ls -l /tmp/ipk
 
@@ -132,10 +226,13 @@ jobs:
       - name: Run doctor / backup natively and the packaged compile on the device layout
         run: |
           set -eux
-          sudo cp scripts/g3-rootfs-smoke.sh /tmp/rootfs/tmp/g3-rootfs-smoke.sh
+          sudo cp scripts/ci/g3-rootfs-smoke.sh /tmp/rootfs/tmp/g3-rootfs-smoke.sh
           sudo chroot /tmp/rootfs /bin/sh /tmp/g3-rootfs-smoke.sh
 
   openwrt-rootfs:
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-openwrt-rootfs-${{ matrix.release }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -150,7 +247,7 @@ jobs:
           go-version: '1.26.11'
 
       - name: Build static Go homenet (rpcd backend under test)
-        run: sh scripts/build-core.sh amd64 ./homenet-amd64
+        run: sh scripts/release/build-core.sh amd64 ./homenet-amd64
 
       - name: Fetch pinned OpenWrt rootfs (verified official or mirror)
         run: |

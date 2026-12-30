@@ -138,9 +138,9 @@ sh install-openwrt.sh --version v1.0.0-rc.5 --offline /mnt/new "$NEW_SUM" --dry-
 <details>
 <summary>自行从源码构建路由器包</summary>
 
-需要 [go.mod](go.mod) 指定的 Go 1.24+、Python 3.9+、POSIX sh、GNU tar 和 gzip。构建 APK 还需固定摘要的 ImageBuilder 工具及独立核验的签名输入，详见[离线构建与签名](scripts/README.md#离线构建与签名)。若只需 ARM64 主程序，可运行 `sh scripts/build-core.sh arm64 ./homenet-arm64`。
+需要 [go.mod](go.mod) 指定的 Go 1.24+、Python 3.9+、POSIX sh、GNU tar 和 gzip。构建 APK 还需固定摘要的 ImageBuilder 工具及独立核验的签名输入，详见[离线构建与签名](scripts/README.md#离线构建与签名)。若只需 ARM64 主程序，可运行 `sh scripts/release/build-core.sh arm64 ./homenet-arm64`。
 
-单包构建不会为主程序绑定接入包摘要。本地接入包默认修订号为 0，正式构建为 1。[完整构建流程](scripts/release-build.sh) 先确定接入包最终字节，再将其摘要绑定到主程序。两轮离线构建使用相同的 `SOURCE_DATE_EPOCH` 和固定的 Go 1.26.11 环境。先逐字节比对未签名的接入包并签名，再构建、比对主程序和其余包，完成 APK 签名与审计后才可创建草稿。
+单包构建不会为主程序绑定接入包摘要。本地接入包默认修订号为 0，正式构建为 1。[完整构建流程](scripts/release/release-build.sh) 先确定接入包最终字节，再将其摘要绑定到主程序。两轮离线构建使用相同的 `SOURCE_DATE_EPOCH` 和固定的 Go 1.26.11 环境。先逐字节比对未签名的接入包并签名，再构建、比对主程序和其余包，完成 APK 签名与审计后才可创建草稿。
 
 </details>
 
@@ -241,7 +241,7 @@ flowchart TD
 | [luci-app-homenet/](luci-app-homenet/README.md) | LuCI 1 / LuCI 2 插件外壳与打包脚本 |
 | [packaging](packaging) | 公共载荷、安装与卸载脚本、原生封装和 `keep.d` |
 | [openclash/](openclash/README.md) | 编译骨架 `HomeNet-v4.skeleton.yaml` |
-| [backup/](backup/README.md) | 快照与回滚规范 |
+| [快照恢复](docs/troubleshooting.md#snapshot-recovery) | 快照与回滚规范 |
 | [security/](security/README.md) | VPS 侧 TLS 证书工具 |
 | [vps/](vps) | 仅在 VPS 运行：由 `vps/node-manager/` 生成的 `node-manager.sh`（统一管理 VPS 上的全部节点：Docker、宿主机、第三方，见 [docs/vps-nodes.md](docs/vps-nodes.md)）、`discover-nodes.sh`（识别已有节点）与 `acme-renew.sh`（证书续期，见 [docs/acme-renew.md](docs/acme-renew.md)） |
 | [scripts/](scripts/README.md) | 发布构建、CI 门禁与 rootfs 冒烟脚本 |

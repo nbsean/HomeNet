@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
 # PR-G3 S3-5 final gates (blueprint §1.3, rulings C2.4 / C2.9). Every gate
 # fails hard; nothing is skipped or relaxed. Run on an Ubuntu runner with
-# Go 1.26.11. The complementary G2 checks run in scripts/g2-final-gates.sh.
+# Go 1.26.11. The complementary G2 checks run in scripts/ci/g2-final-gates.sh.
 set -euo pipefail
 
-ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
 cd "$ROOT"
-# shellcheck source=scripts/size-limits.conf
-. "$ROOT/scripts/size-limits.conf"
+# shellcheck source=scripts/ci/size-limits.conf
+. "$ROOT/scripts/ci/size-limits.conf"
 TMP="${RUNNER_TEMP:-$(mktemp -d)}/g3-final"
 rm -rf "$TMP"
 mkdir -p "$TMP"
 if [ -z "${HN_GENERATED_ROOT+x}" ]; then
   export HN_GENERATED_ROOT="$TMP/generated"
-  python3 -B scripts/prepare.py --only vps --source-root "$ROOT" --output-root "$HN_GENERATED_ROOT"
+  python3 -B scripts/release/prepare.py --only vps --source-root "$ROOT" --output-root "$HN_GENERATED_ROOT"
 fi
 PKG="$ROOT/packaging/homenet"
 SHARE_PREFIX="usr/share/homenet/"
 DOC_PREFIX="usr/share/doc/homenet/"
 
 VERSION="$(git describe --always --dirty 2>/dev/null || echo unknown)"
-# gate 1: scripts/size-gate.sh (limits in scripts/size-limits.conf; shared with G2)  # T-C V2-3, v1.3 B1, v1.4 S1
-bash "$ROOT/scripts/size-gate.sh" "$TMP" "$VERSION"
+# gate 1: scripts/ci/size-gate.sh (limits in scripts/ci/size-limits.conf; shared with G2)  # T-C V2-3, v1.3 B1, v1.4 S1
+bash "$ROOT/scripts/ci/size-gate.sh" "$TMP" "$VERSION"
 
 echo "== gate 2: packaging/homenet Makefile install list == package spec MANIFEST"
 python3 packaging/common/files.py common homenet --manifest > "$TMP/manifest.txt"

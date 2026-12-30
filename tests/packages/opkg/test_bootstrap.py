@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""v1.3 B2: scripts/bootstrap-openclash.sh runs in a temporary root
+"""v1.3 B2: the generated bootstrap-openclash.sh runs in a temporary root
 (HOMENET_BOOTSTRAP_ROOT) with fake opkg / apk on PATH. --check is the
 default and changes nothing; --apply installs only the missing packages
 through the (fake) package manager, never passes --force-*, never touches
@@ -21,7 +21,7 @@ import unittest
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 from pathlib import Path
 sys.path.insert(0, REPO_ROOT)
-from scripts.prepare import stage
+from scripts.release.prepare import stage
 SCRIPT = os.path.join(stage(Path(REPO_ROOT), "scripts"), "scripts", "bootstrap-openclash.sh")
 
 FAKE_OPKG = """#!/bin/sh

@@ -13,7 +13,7 @@ import (
 )
 
 // TestWriteCoreCheckFixtures writes the synthetic configs the multi-core
-// `mihomo -t` gate checks (scripts/g2-final-gates.sh gate 4). It only runs
+// `mihomo -t` gate checks (scripts/ci/g2-final-gates.sh gate 4). It only runs
 // when HOMENET_CORE_FIXTURE_DIR is set; every credential is synthetic.
 //
 //	v4-naive.yaml            direct HTTPS and relayed QUIC with UoT 2 (v1.19.36)

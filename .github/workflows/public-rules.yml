@@ -8,7 +8,7 @@ on:
       - 'internal/business/**'
       - 'rules/public/**'
       - 'scripts/public_rules/**'
-      - 'scripts/service-families.lock.json'
+      - 'scripts/release/service-families.lock.json'
       - 'tests/test_public_rules.py'
       - 'tests/test_public_pages.py'
       - 'tests/test_public_partition.py'

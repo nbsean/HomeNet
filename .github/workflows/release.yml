@@ -25,35 +25,35 @@ on:
       - 'openclash/**'
       - 'contracts/**'
       - 'scripts/installer/**'
-      - 'scripts/prepare.py'
-      - 'scripts/doc-features.json'
-      - 'scripts/generate-rpc.py'
-      - 'scripts/service-families.cjs'
-      - 'scripts/service-families.lock.json'
+      - 'scripts/release/prepare.py'
+      - 'scripts/docs/doc-features.json'
+      - 'scripts/tools/generate-rpc.py'
+      - 'scripts/release/service-families.cjs'
+      - 'scripts/release/service-families.lock.json'
       - '.github/actions/prepare/**'
       - 'tests/test_vps*.py'
       - 'tests/helpers/**'
       - 'tests/test_service_families.py'
-      - 'scripts/release-build.sh'
+      - 'scripts/release/release-build.sh'
       - 'scripts/packages/**'
       - 'tests/packages/**'
-      - 'scripts/release-version.py'
-      - 'scripts/release_docs.py'
-      - 'scripts/release_notes.py'
-      - 'scripts/size-limits.conf'
-      - 'scripts/build-core.sh'
-      - 'scripts/audit-release.py'
-      - 'scripts/release-metrics.py'
+      - 'scripts/release/release-version.py'
+      - 'scripts/release/release_docs.py'
+      - 'scripts/release/release_notes.py'
+      - 'scripts/ci/size-limits.conf'
+      - 'scripts/release/build-core.sh'
+      - 'scripts/release/audit-release.py'
+      - 'scripts/release/release-metrics.py'
       - 'internal/**'
       - 'cmd/**'
       - 'packaging/**'
       - 'homenet-web/**'
       - 'luci-app-homenet/**'
-      - 'scripts/check-core-size.sh'
-      - 'scripts/build-rule-keeper.sh'
-      - 'scripts/check-keeper.sh'
-      - 'scripts/size_limits.py'
-      - 'scripts/size-gate.sh'
+      - 'scripts/ci/check-core-size.sh'
+      - 'scripts/release/build-rule-keeper.sh'
+      - 'scripts/ci/check-keeper.sh'
+      - 'scripts/ci/size_limits.py'
+      - 'scripts/ci/size-gate.sh'
       - 'scripts/public_rules/**'
       - 'rules/public/**'
       - 'tests/test_size_limits.py'
@@ -120,7 +120,7 @@ jobs:
       - uses: ./.github/actions/prepare
         with:
           twice: 'true'
-      - run: python3 -B scripts/release-version.py --check
+      - run: python3 -B scripts/release/release-version.py --check
       - name: Prepare pinned host tools and Go modules
         run: |
           set -euo pipefail
@@ -187,6 +187,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Locate release tools in the checked-out revision
+        run: |
+          tools=scripts/release
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ ! -f "$tools/release-build.sh" ]; then
+            tools=scripts
+          fi
+          echo "RELEASE_TOOLS=$tools" >> "$GITHUB_ENV"
       - uses: ./.github/actions/prepare
         with:
           twice: 'true'
@@ -197,7 +204,7 @@ jobs:
         run: |
           set -eu
           test "$(cat VERSION)" = "${TAG#v}"
-          python3 scripts/release-version.py
+          python3 "$RELEASE_TOOLS/release-version.py"
 
       - name: Source archive and timestamp of the tagged commit
         run: |
@@ -279,16 +286,16 @@ jobs:
               --user 0:0 --group-add "$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-build \
               -v "$t/generated-$n:/generated:ro" -e HN_GENERATED_ROOT=/generated -v "$t/src.tar:/src.tar:ro" -v "$t/gomod:/gomod:ro" -v "$t/$n/out:/out" \
               -v "$t/$n/keeper:/keeper" -e "HN_BUILD_COMMIT=$commit" -e "BUILD=$n" -e "EVENT=$GITHUB_EVENT_NAME" \
-              -e GOMODCACHE=/gomod -e "SDE=$sde" "$IMAGE" sh -ec '
+              -e RELEASE_TOOLS -e GOMODCACHE=/gomod -e "SDE=$sde" "$IMAGE" sh -ec '
                 mkdir /tmp/src; cd /tmp/src; tar --no-same-owner -xf /src.tar
                 if [ "$EVENT" = pull_request ]; then
                   export HN_APK_TEST_KEY=/input/test
                 else
                   export HN_SIGNED_INPUTS=/input
                 fi
-                sh scripts/release-build.sh /tmp/src /out "$SDE"
+                sh "$RELEASE_TOOLS/release-build.sh" /tmp/src /out "$SDE"
                 if [ "$EVENT" = pull_request ]; then
-                  sh scripts/build-rule-keeper.sh /keeper
+                  sh scripts/release/build-rule-keeper.sh /keeper
                   if [ "$BUILD" = A ]; then
                     python3 -B -m unittest discover -s tests -p test_size_limits.py
                     python3 -B -m unittest discover -s tests -p test_release_workflow.py
@@ -322,7 +329,7 @@ jobs:
             --tmpfs /tmp:exec,nosuid,nodev,size=256m -w /tmp "$IMAGE" sh -ec '
               tar --no-same-owner -xf -
               mkdir src; cd src; tar --no-same-owner -xf ../src.tar
-              sh scripts/check-keeper.sh /tmp/A/keeper /tmp/A/out' | tee keeper.log
+              sh scripts/ci/check-keeper.sh /tmp/A/keeper /tmp/A/out' | tee keeper.log
           grep '^KEEPER ' keeper.log >> "$GITHUB_STEP_SUMMARY"
 
       - name: A == B
@@ -342,8 +349,8 @@ jobs:
           cat A/out/sha256sums
           (cd A/out && sha256sum -c sha256sums)
           export HN_APK="$PWD/tools/bin/apk" HN_APK_KEYS="$PWD/keys"
-          python3 s/scripts/audit-release.py --local A/out --package-details "$RUNNER_TEMP/package-details.json" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 s/scripts/release_notes.py "$GITHUB_REPOSITORY" A/out/sha256sums > A/out/changes.txt
+          python3 "s/$RELEASE_TOOLS/audit-release.py" --local A/out --package-details "$RUNNER_TEMP/package-details.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 "s/$RELEASE_TOOLS/release_notes.py" "$GITHUB_REPOSITORY" A/out/sha256sums > A/out/changes.txt
           grep -q 'all modules verified' A/out/mod-verify.txt
 
       - name: Bind both matching builds to the tagged commit
@@ -369,11 +376,11 @@ jobs:
       # release downloads. Rebuild the nearest earlier stable tag offline.
       - name: Compare release sizes, memory and performance
         id: measurement
-        if: hashFiles('scripts/release-metrics.py') != ''
+        if: hashFiles(format('{0}/release-metrics.py', env.RELEASE_TOOLS)) != ''
         shell: bash
         run: |
           set -euo pipefail
-          base=$(python3 scripts/release-metrics.py --base-tag)
+          base=$(python3 "$RELEASE_TOOLS/release-metrics.py" --base-tag)
           t="$RUNNER_TEMP"
           mkdir -p "$t/metrics" "$t/previous"
           # Write only as the runner that owns the output directories. Keep
@@ -388,8 +395,11 @@ jobs:
                 -v "$t/previous.tar:/previous.tar:ro" -v "$t/previous:/out" -v "$t/gomod:/gomod:ro" \
                 -e GOMODCACHE=/gomod -e "SDE=$sde" "$IMAGE" sh -ec '
                   mkdir /tmp/src; cd /tmp/src; tar xf /previous.tar
-                  sh scripts/release-build.sh /tmp/src /out "$SDE"
-                  python3 scripts/audit-release.py --local /out' > "$t/previous.log" 2>&1; then
+                  # Older tags kept both entry points at the top of scripts.
+                  tools=scripts/release
+                  [ -f "$tools/release-build.sh" ] || tools=scripts
+                  sh "$tools/release-build.sh" /tmp/src /out "$SDE"
+                  python3 "$tools/audit-release.py" --local /out' > "$t/previous.log" 2>&1; then
               options=(--previous /previous --previous-tag "$base")
             else
               echo "::warning::Cannot rebuild $base offline. Only the current measurements are available."
@@ -400,7 +410,7 @@ jobs:
             -v "$t/tools:/tools:ro" -v "$t/keys:/keys:ro" -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/keys \
             -v "$t/s:/src:ro" -v "$t/A/out:/current:ro" -v "$t/previous:/previous:ro" \
             -v "$t/gomod:/gomod:ro" -v "$t/metrics:/metrics" -e GOMODCACHE=/gomod -w /src "$IMAGE" \
-            python3 scripts/release-metrics.py --current /current --output /metrics "${options[@]}"
+            python3 "$RELEASE_TOOLS/release-metrics.py" --current /current --output /metrics "${options[@]}"
           cat "$t/metrics/metrics.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep release measurements separate from public assets

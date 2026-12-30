@@ -76,6 +76,6 @@ in tests.
 ```sh
 npm ci --prefix homenet-web/assets --ignore-scripts --no-audit --no-fund
 export HN_GENERATED_ROOT="$(mktemp -d)"
-python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
-python3 -B scripts/release-version.py --check
+python3 -B scripts/release/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"
+python3 -B scripts/release/release-version.py --check
 ```

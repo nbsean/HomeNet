@@ -8,13 +8,10 @@ import re
 import sys
 from urllib.parse import unquote
 
-if __package__:
-    from .release_docs import PACKAGES, install_block
-else:
-    from release_docs import PACKAGES, install_block
-
-
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 from scripts.packages.catalog import assets
+from scripts.release.release_docs import PACKAGES, install_block
 
 
 def link_changes(root, version, base):
@@ -85,8 +82,8 @@ def render(root, repo, manifest):
 
 两轮离线构建先比对未签名包。接入包签名后，将其最终摘要写入主程序，再完成其余 APK 的比对和签名。下载全部附件后可运行 `sha256sum -c sha256sums`。请独立核对清单摘要和[发布公钥]({base}packaging/apk/keys/homenet.pub)，保留 `release-proof.json` 供复核。
 
-本项目采用 GPL-3.0-or-later。详见 [LICENSE]({base}LICENSE) 和 [THIRD_PARTY_NOTICES.md]({base}THIRD_PARTY_NOTICES.md)。对应源码见标签 `v{version}` 及本页的源码压缩包，附[构建脚本]({base}scripts/release-build.sh)。"""
+本项目采用 GPL-3.0-or-later。详见 [LICENSE]({base}LICENSE) 和 [THIRD_PARTY_NOTICES.md]({base}THIRD_PARTY_NOTICES.md)。对应源码见标签 `v{version}` 及本页的源码压缩包，附[构建脚本]({base}scripts/release/release-build.sh)。"""
 
 
 if __name__ == "__main__":
-    print(render(Path(__file__).resolve().parents[1], sys.argv[1], Path(sys.argv[2]).read_text(encoding="utf-8")))
+    print(render(ROOT, sys.argv[1], Path(sys.argv[2]).read_text(encoding="utf-8")))

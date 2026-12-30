@@ -646,7 +646,7 @@ AI 专用、高质量 IP 或流媒体策略组切换后，若 DNS 仍走旧出�
 
 完整预检将候选配置引用的 MRS 文件分段复制到私有临时目录，复制后复核文件是否变化。预检使用这些副本（合计最多 16 MiB）。设备在内存紧张时最多等待 135 秒，余量仍不足会取消本次预检。探测和静态预检执行期间每 100 毫秒检查一次内存，低于保护线时取消当前候选检查。热重载和恢复旧配置时，控制器必须报告对应的规则集已加载且条数大于零。更新失败后，请先检查规则源和可用内存，保留现有缓存。
 
-将有变化的服务目录、关系表、锁定文件、规则版本和 `docs/assets/console-*.png` 与版本改动一并提交到同一个 PR。中英文 README 和文档首页共用这些图片。PR 的 `Verify release screenshots` 工作流会按固定提交和 SHA-256 复核服务关系，另行逐字节核对截图。本地可用 `python3 scripts/release-version.py --check-services --check-screenshots` 复核两项，也可单独运行其中一项。无参数检查核对版本引用、已提交目录与关系表的摘要、Web 服务清单和规则版本，正式发版时不拉取新规则。
+将有变化的服务目录、关系表、锁定文件、规则版本和 `docs/assets/console-*.png` 与版本改动一并提交到同一个 PR。中英文 README 和文档首页共用这些图片。PR 的 `Verify release screenshots` 工作流会按固定提交和 SHA-256 复核服务关系，另行逐字节核对截图。本地可用 `python3 scripts/release/release-version.py --check-services --check-screenshots` 复核两项，也可单独运行其中一项。无参数检查核对版本引用、已提交目录与关系表的摘要、Web 服务清单和规则版本，正式发版时不拉取新规则。
 
 ## 查看最近切换和更新影响
 
@@ -664,22 +664,22 @@ AI 专用、高质量 IP 或流媒体策略组切换后，若 DNS 仍走旧出�
 - 诊断会分开标注切换后观察到的前置、落地、加密 DNS 和业务连接。间隔从记录的切换时间算到仍能看到的最早双向连接建立时间。已经结束的短连接可能不在记录里，无法由此推断首次请求成功时间。
 - 在网络概览查询域名后点「实测 DNS」，可对比预计出口和查询时有双向流量的加密解析连接。缓存、并发查询和采样不完整都会影响结果。自建出口组会核对生效配置、成员顺序和当前选择。证据足够时仅提示旧解析路径。诊断不会自动重建连接或改变断联策略。
 - 上游删除服务时，单独使用 `--rule-impact` 查看受影响项。请人工核对删除和疑似改名，正式写入仍将停止。
-- 在「业务分流 → 常用服务 → 广告、下载与规则来源 → 更新影响」中查看本次登录期间规则来源的变化。版本准备时可在仓库根目录运行 `python3 scripts/release-version.py --rule-impact rules-demo.json`，读取上游并生成清单。选择文件后浏览器在本地展示服务增减和包含关系变化。
+- 在「业务分流 → 常用服务 → 广告、下载与规则来源 → 更新影响」中查看本次登录期间规则来源的变化。版本准备时可在仓库根目录运行 `python3 scripts/release/release-version.py --rule-impact rules-demo.json`，读取上游并生成清单。选择文件后浏览器在本地展示服务增减和包含关系变化。
 - 在「更新与体检 → 节点与证书」展开「节点对照」，核对本地关联、未导入的节点以及缓存状态。数据不同步时建议先刷新并核对，不要仅凭缓存移除节点。
 
 同名服务的域名也可能调整。可在开发机用以下命令离线对照两份公开的 GeoSite 数据。两份文件应包含目录所列服务。每次选择 1 至 32 个服务，每个服务分别列出新增和移除数量，每个方向最多保留 10 个示例。等号表示完整域名，前导点表示后缀。
 
 ~~~sh
-node scripts/service-families.cjs old.dat --domain-diff internal/intent/service_names.txt new.dat --out domains.json telegram openai
+node scripts/release/service-families.cjs old.dat --domain-diff internal/intent/service_names.txt new.dat --out domains.json telegram openai
 ~~~
 
-也可在开发机运行 `python3 scripts/release-version.py --service-preview changes.json --services telegram openai youtube netflix`，从公开来源对照项目锁定快照与上游数据。省略 `--services` 时检查版本准备关注的 12 个服务。这一步需要联网，不更新项目快照。
+也可在开发机运行 `python3 scripts/release/release-version.py --service-preview changes.json --services telegram openai youtube netflix`，从公开来源对照项目锁定快照与上游数据。省略 `--services` 时检查版本准备关注的 12 个服务。这一步需要联网，不更新项目快照。
 
 在同一「更新影响」窗口选择 `domains.json` 或 `changes.json`，按当前草稿查看服务出口、DNS 和个人规则编号。直接引用表示规则使用了对应的 GEOSITE。疑似重叠表示某条完整域名或后缀规则与新增或移除的示例有交集。导入版本准备保存的 Markdown 数量摘要时，只能核对直接引用，无法判断域名重叠。已停用的个人规则不参与比较。完整域名和域名后缀以外的匹配条件、未列出的域名和规则顺序需要另行核对，实际结果可在「分流查询」确认。导入只在浏览器本地处理，不上传报告，不改草稿或服务归属。
 
 ## 版本准备与发布对照
 
-镜像构建前运行 `python3 scripts/release-version.py --check-browser`，核对发布脚本的 Python 3.9 语法兼容性、控制台与 LuCI 的测试依赖、两份锁文件和浏览器镜像声明。生成截图前会验证实际载入的 Playwright 和启动的 Chromium 版本。上游目录限流时只作有限重试，需要长时间等待时停止更新。
+镜像构建前运行 `python3 scripts/release/release-version.py --check-browser`，核对发布脚本的 Python 3.9 语法兼容性、控制台与 LuCI 的测试依赖、两份锁文件和浏览器镜像声明。生成截图前会验证实际载入的 Playwright 和启动的 Chromium 版本。上游目录限流时只作有限重试，需要长时间等待时停止更新。
 
 版本准备 PR 修改 `VERSION` 时，发布工作流会在两次构建和附件核验通过后，从当前提交的历史中选择最近的稳定标签。候选版只与基础版本之前的稳定标签比较。上版通过同一个工具链离线重建，不下载已发布的附件。没有合适标签或缓存不足以重建上版时，只报告本版数据。
 
@@ -691,7 +691,7 @@ node scripts/service-families.cjs old.dat --domain-diff internal/intent/service_
 
 ## 离线网页资源
 
-线路页的开发源码放在 `homenet-web/assets/routes/`，由 `page-routes.js` 依次引入。新增功能分段后，在入口文件中登记一次。在仓库根目录设置 `export HN_GENERATED_ROOT="$(mktemp -d)"`，按 `homenet-web/assets/README.md` 预备锁定依赖后运行 `python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"`。构建和本地测试共用相同的拼接顺序。路由器仍只加载原有线路页脚本。
+线路页的开发源码放在 `homenet-web/assets/routes/`，由 `page-routes.js` 依次引入。新增功能分段后，在入口文件中登记一次。在仓库根目录设置 `export HN_GENERATED_ROOT="$(mktemp -d)"`，按 `homenet-web/assets/README.md` 预备锁定依赖后运行 `python3 -B scripts/release/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT"`。构建和本地测试共用相同的拼接顺序。路由器仍只加载原有线路页脚本。
 
 在 `homenet-web/assets/` 修改样式、英文词典、服务分类与图标，然后在新的空目录重新生成。准备脚本先离线构建 JavaScript 和中间文件，再调用 `release-version.py --write-web` 生成样式、词典、静态数据、入口页和版本标识。生成的 `www/` 上限为 480 KiB。安装后的 `www/`（含 `static.bin`）单独计量，上限为 472 KiB，余量不足 32 KiB 时会预警。静态数据只从同源加载一次，长度或校验不符时可重试，加载完成前不启动登录和业务操作。英文词典随页面一起下载，首次使用英文时在本地解压，切换语言无需额外请求。图标和解压器的授权见 `THIRD_PARTY_NOTICES.md`。
 
@@ -699,4 +699,4 @@ node scripts/service-families.cjs old.dat --domain-diff internal/intent/service_
 
 顶栏的「界面语言」选择中文或 English，默认跟随浏览器语言，只在本页内存中生效（刷新后按浏览器语言重新选择，不写入任何存储）。英文模式下，界面文字按 `www/static.bin` 中的词典逐段替换；用户输入的名称、主机名、ID 与技术字段（协议名、键名、CIDR、版本号、单位）保持原样。
 
-*English summary: the topbar language selector switches between Chinese and English (default: browser language, memory only). Edit the English dictionary in `assets/en.json` and run `python3 scripts/release-version.py --write-web` from the repository root; `homenet-web/tests/lang.test.js` keeps it equal to the Chinese UI segments in the sources, so a new untranslated string fails the build.*
+*English summary: the topbar language selector switches between Chinese and English (default: browser language, memory only). Edit the English dictionary in `assets/en.json` and run `python3 scripts/release/release-version.py --write-web` from the repository root; `homenet-web/tests/lang.test.js` keeps it equal to the Chinese UI segments in the sources, so a new untranslated string fails the build.*

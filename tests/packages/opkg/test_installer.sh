@@ -6,7 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 if [ -z "${HN_GENERATED_ROOT+x}" ]; then
   HN_GENERATED_ROOT="$work/generated"
-  python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT" --only scripts
+  python3 -B scripts/release/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT" --only scripts
 fi
 installer="$HN_GENERATED_ROOT/scripts/install-openwrt.sh"
 mkdir "$work/bin" "$work/assets" "$work/tmp"

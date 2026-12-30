@@ -21,7 +21,7 @@ runs:
         for n in A B; do
           src=$(mktemp -d)
           git archive HEAD | tar -xf - -C "$src"
-          env -u HN_PACKAGE_BACKENDS python3 -B "$src/scripts/prepare.py" --source-root "$src" --output-root "$RUNNER_TEMP/generated-$n"
+          env -u HN_PACKAGE_BACKENDS python3 -B "$src/scripts/release/prepare.py" --source-root "$src" --output-root "$RUNNER_TEMP/generated-$n"
           if [ "$TWICE" != true ]; then break; fi
         done
         if [ "$TWICE" = true ]; then diff -qr "$RUNNER_TEMP/generated-A" "$RUNNER_TEMP/generated-B"; fi

@@ -11,7 +11,7 @@ import (
 	"sync"
 )
 
-// Generated offline by scripts/service-families.cjs. A plain row lists
+// Generated offline by scripts/release/service-families.cjs. A plain row lists
 // completely covered services. A !row lists only additional partial intersections.
 //
 //go:embed service_catalog.gz

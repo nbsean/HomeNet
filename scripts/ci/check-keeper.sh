@@ -4,8 +4,8 @@
 set -eu
 keeper=${1:?keeper directory}
 out=${2:?package directory}
-python3 -B scripts/size_limits.py
-. scripts/size-limits.conf
+python3 -B scripts/ci/size_limits.py
+. scripts/ci/size-limits.conf
 work=$(mktemp -d)
 for arch in amd64 arm64; do
     binary="$keeper/rule-keeper-$arch"

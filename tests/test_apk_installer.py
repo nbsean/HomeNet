@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 
-from scripts.prepare import installers
+from scripts.release.prepare import installers
 
 ROOT = Path(__file__).resolve().parents[1]
 KEY = ROOT / "packaging/apk/keys/homenet.pub"

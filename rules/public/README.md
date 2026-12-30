@@ -681,7 +681,7 @@ trusted builds of the core, catalog and helper. On an offline build host
 with the pinned Go toolchain and populated module cache, at the source root:
 
 ```sh
-sh scripts/build-rule-keeper.sh /work/keeper
+sh scripts/release/build-rule-keeper.sh /work/keeper
 python3 -m scripts.public_rules.bundle "$scratch" "$receipt" > "$bundle"
 ```
 

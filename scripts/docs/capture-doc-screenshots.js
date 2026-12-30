@@ -11,7 +11,7 @@ const base = 'http://127.0.0.1:18791';
 // Follow the actual dependency chain. A machine may have a stale nested
 // installation even though the image declaration and lockfile agree.
 function runtime() {
-  const lock = path.resolve(__dirname, '../homenet-web/tests/ui/package-lock.json');
+  const lock = path.resolve(__dirname, '../../homenet-web/tests/ui/package-lock.json');
   const ui = createRequire(lock);
   const pinned = ui(lock).packages[''].devDependencies['@playwright/test'];
   let load = ui;

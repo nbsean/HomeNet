@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Only scripts/release-metrics.py requests this test, inside an offline
+// Only scripts/release/release-metrics.py requests this test, inside an offline
 // container. Use a synthetic subscription and no settings from a router.
 func TestReleaseSample(t *testing.T) {
 	work := os.Getenv("HOMENET_RELEASE_BENCH")

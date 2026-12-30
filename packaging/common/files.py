@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.packages import catalog
-from scripts.prepare import MANAGER, manager_path, web_root
-from scripts.size_limits import limits, package_limits
+from scripts.release.prepare import MANAGER, manager_path, web_root
+from scripts.ci.size_limits import limits, package_limits
 
 
 def hooks(package):

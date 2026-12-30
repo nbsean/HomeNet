@@ -6,7 +6,7 @@ TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 if [ -z "${HN_GENERATED_ROOT+x}" ]; then
   HN_GENERATED_ROOT="$TMPDIR/generated"
-  python3 -B scripts/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT" --only scripts
+  python3 -B scripts/release/prepare.py --source-root "$PWD" --output-root "$HN_GENERATED_ROOT" --only scripts
 fi
 export TMPDIR
 sed -n '/^instance_running() {/,/^}/p; /^restore_web() {/,/^}/p; /^capture_runtime() {/,/^}/p' "$HN_GENERATED_ROOT/scripts/install-openwrt.sh" > "$TMPDIR/functions"

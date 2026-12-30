@@ -81,7 +81,7 @@ if __name__ == "__main__":
     action.add_argument("--shell-root", type=Path)
     args = parser.parse_args()
     if args.shell_root:
-        from scripts.prepare import independent_root
+        from scripts.release.prepare import independent_root
         output = independent_root(ROOT, args.shell_root) / "scripts"
         output.mkdir(parents=True)
         for name, data in shell_outputs():

@@ -6,30 +6,30 @@ on:
       - 'VERSION'
       - 'THIRD_PARTY_NOTICES.md'
       - 'docs/assets/console-*.png'
-      - 'scripts/release-version.py'
-      - 'scripts/release_docs.py'
-      - 'scripts/release_notes.py'
-      - 'scripts/audit-release.py'
-      - 'scripts/release-metrics.py'
-      - 'scripts/doc-features.json'
+      - 'scripts/release/release-version.py'
+      - 'scripts/release/release_docs.py'
+      - 'scripts/release/release_notes.py'
+      - 'scripts/release/audit-release.py'
+      - 'scripts/release/release-metrics.py'
+      - 'scripts/docs/doc-features.json'
       - 'contracts/acl-groups.json'
       - 'contracts/README.md'
-      - 'scripts/service-families.cjs'
-      - 'scripts/service-families.lock.json'
+      - 'scripts/release/service-families.cjs'
+      - 'scripts/release/service-families.lock.json'
       - 'internal/intent/service_names.txt'
       - 'internal/intent/service_families.txt'
       - 'internal/intent/service_catalog.gz'
       - 'internal/compiler/tables.go'
       - 'internal/compiler/business.go'
       - 'internal/compiler/service_revision.txt'
-      - 'scripts/prepare.py'
+      - 'scripts/release/prepare.py'
       - '.github/actions/prepare/**'
       - 'homenet-web/assets/**'
       - 'homenet-web/tests/paths.js'
       - 'homenet-web/tests/ui/stub/**'
       - 'tests/test_service_families.py'
-      - 'scripts/capture-doc-screenshots.js'
-      - 'scripts/doc-screenshots.Dockerfile'
+      - 'scripts/docs/capture-doc-screenshots.js'
+      - 'scripts/docs/doc-screenshots.Dockerfile'
       - 'homenet-web/tests/ui/package*.json'
       - 'tests/ui/package*.json'
       - '.github/dependabot.yml'
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/prepare
       - name: Reproduce the six screenshots from the proposed VERSION
-        run: python3 scripts/release-version.py --check-screenshots --screenshot-diff-dir "$RUNNER_TEMP/changed-screens"
+        run: python3 scripts/release/release-version.py --check-screenshots --screenshot-diff-dir "$RUNNER_TEMP/changed-screens"
       - name: Save changed mock screenshots for comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -69,11 +69,14 @@ jobs:
         run: |
           set -eu
           base=$(mktemp -d)
-          mkdir -p "$base/scripts" "$base/internal/intent"
-          for name in scripts/service-families.lock.json internal/intent/service_names.txt; do
-            git show "$BASE_SHA:$name" > "$base/$name"
-          done
-          python3 scripts/release-version.py --check-services --service-base "$base" --service-summary "$base/changes.md"
+          mkdir -p "$base/scripts/release" "$base/internal/intent"
+          lock=scripts/release/service-families.lock.json
+          # The PR base may predate the script move.
+          prior=$lock
+          git cat-file -e "$BASE_SHA:$lock" || prior=scripts/${lock##*/}
+          git show "$BASE_SHA:$prior" > "$base/$lock"
+          git show "$BASE_SHA:internal/intent/service_names.txt" > "$base/internal/intent/service_names.txt"
+          python3 scripts/release/release-version.py --check-services --service-base "$base" --service-summary "$base/changes.md"
           if test -s "$base/changes.md"; then
             cat "$base/changes.md" >> "$GITHUB_STEP_SUMMARY"
           fi

@@ -45,6 +45,21 @@ UPX 压缩内核与标准内核使用相同的准入条件。检测到 UPX 且�
 3. 即使已恢复上一版配置，部分旧连接仍可能需要重新建立。请在「网络诊断」核对受影响的业务组、实际出口和 DNS，再用新的连接重试。若组内设置了断联拒绝，先核对前置和落地池，避免为了恢复访问而意外改变出口。
 4. 若看到 `E_RECOVERY_REQUIRED`，请按[保存中断后的恢复](./homenet-web.md#save-recovery)处理。它涉及本地配置文件，与 OpenClash 运行配置回滚分开处理。
 
+<a id="snapshot-recovery"></a>
+
+### 备份与快照恢复
+
+`homenet` 的 Go 后端负责生成、验证和恢复发布快照。快照覆盖受管的运行配置，升级前还需单独备份意图和凭据。
+
+- `homenet apply --generation "$GENERATION_ID"` 在发布前生成白名单快照（UCI `openclash` 与生效的 `HomeNet-v4.yaml`），探活失败或收到可处理的中断信号时尝试恢复；
+- `homenet rollback [快照文件]` 恢复最近或指定快照；
+- `homenet backup list | verify <快照> | prune [--keep N]`：列出快照与受保护标记、只读校验 SHA256 与归档安全性、保留最新 N 份（pending / last / 进行中的快照永不删除）。
+
+落盘规则：
+
+- 快照写入 `/root/openclash_backups/openclash-backup-<时间>-<pid>-<8hex>.tar.gz`，附 `.sha256`，目录 `700`、文件 `600`；
+- 严禁写入 `/tmp/`（OpenWrt 上为内存盘）。
+
 <a id="tun-offload"></a>
 
 ## 1. 硬件加速与 TUN 模式冲突

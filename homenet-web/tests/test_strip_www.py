@@ -139,8 +139,8 @@ class TestStripWWW(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node required")
     def test_js_tokens_and_line_breaks_unchanged(self) -> None:
         """the js compaction keeps every token and every line break
-        before a token (ASI) exactly; scripts/check-luci-strip.js --pair."""
-        checker = os.path.join(os.path.dirname(PKG), "scripts", "check-luci-strip.js")
+        before a token (ASI) exactly; scripts/ci/check-luci-strip.js --pair."""
+        checker = os.path.join(os.path.dirname(PKG), "scripts", "ci", "check-luci-strip.js")
         with tempfile.TemporaryDirectory() as d:
             for f in FILES:
                 if mode_of(f) != "js":

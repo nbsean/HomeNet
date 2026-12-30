@@ -14,7 +14,7 @@ import importlib.util
 from pathlib import Path
 import time
 
-SPEC = importlib.util.spec_from_file_location("hot", Path(__file__).with_name("qa-router-hot-apply.py"))
+SPEC = importlib.util.spec_from_file_location("hot", Path(__file__).resolve().parents[1] / "write/qa-router-hot-apply.py")
 hot = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(hot)
 

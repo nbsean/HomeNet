@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts import release_docs as docs
+from scripts.release import release_docs as docs
 from scripts.packages.catalog import assets, matrix, BACKENDS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +43,7 @@ class DocumentationTest(unittest.TestCase):
                     self.assertIn(word, text)
                 self.assertNotIn("直接升级基础组件", text)
                 self.assertNotIn("4.x to 5.x", text)
-        from scripts import release_notes
+        from scripts.release import release_notes
         names = assets()
         notes = release_notes.render(ROOT, "example/toolkit", "".join("0"*64+"  "+n+"\n" for n in names))
         section = notes.split("### 安装与升级", 1)[1]
@@ -54,7 +54,7 @@ class DocumentationTest(unittest.TestCase):
 
     @unittest.skipUnless("apk" in BACKENDS, "APK backend disabled")
     def test_public_key_and_release_evidence(self):
-        from scripts import release_notes
+        from scripts.release import release_notes
         key = ROOT / "packaging/apk/keys/homenet.pub"
         digest = hashlib.sha256(key.read_bytes()).hexdigest()
         for path in ("docs/getting-started.md", "scripts/README.md"):

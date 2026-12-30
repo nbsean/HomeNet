@@ -13,7 +13,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
-from scripts.prepare import installers
+from scripts.release.prepare import installers
 
 SOURCE = installers(Path(__file__).resolve().parents[1])["install-openwrt.sh"].decode()
 FUNCTION = SOURCE[SOURCE.index("curl_github() {"):SOURCE.index("resolve_latest_tag() {")]

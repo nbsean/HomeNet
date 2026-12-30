@@ -21,7 +21,7 @@ import (
 	"github.com/nbsean/HomeNet/internal/serve"
 )
 
-// scripts/generate-rpc.py copies the canonical ACL into the embed directory.
+// scripts/tools/generate-rpc.py copies the canonical ACL into the embed directory.
 // Only the contract's methods are forwarded.
 //
 //go:embed acl-groups.json

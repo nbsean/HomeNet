@@ -11,12 +11,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts import release_notes
+from scripts.release import release_notes
 from scripts.packages import catalog
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WF = os.path.join(ROOT, ".github", "workflows", "release.yml")
-SH = os.path.join(ROOT, "scripts", "release-build.sh")
+SH = os.path.join(ROOT, "scripts", "release", "release-build.sh")
 
 
 class TestTrackedFilenames(unittest.TestCase):
@@ -56,27 +56,27 @@ class TestReleaseWorkflow(unittest.TestCase):
         paths = re.findall(r"^      - '([^']+)'$", pr, re.M)
         for path in ("vps/node-manager/build.py", "vps/acme-renew.sh", "vps/caddy/sources.json",
                      "scripts/installer/recovery.sh", "openclash/HomeNet-v4.skeleton.yaml",
-                     "contracts/rpc-methods.json", "scripts/prepare.py", "scripts/generate-rpc.py",
-                     "scripts/service-families.cjs", "scripts/service-families.lock.json",
+                     "contracts/rpc-methods.json", "scripts/release/prepare.py", "scripts/tools/generate-rpc.py",
+                     "scripts/release/service-families.cjs", "scripts/release/service-families.lock.json",
                      "scripts/installer/common.sh", "scripts/installer/bootstrap.sh", ".github/actions/prepare/action.yml",
                      "tests/test_vps_bundle.py", "tests/test_service_families.py",
-                     "tests/helpers/vps_assets.py", "scripts/doc-features.json",
+                     "tests/helpers/vps_assets.py", "scripts/docs/doc-features.json",
                      "README.md", "README.en.md", "CHANGELOG.md", "docs/getting-started.md",
                      ".github/ISSUE_TEMPLATE/bug_report.yml",
                      "internal/compiler/public_sweep.go", "internal/business/business.go",
                      "cmd/homenet/main.go", "cmd/homenet-access/main.go", "cmd/homenet-keeper/main.go",
                      "packaging/common/files.py", "packaging/homenet-access/Makefile",
-                     "scripts/check-core-size.sh", "scripts/size_limits.py", "scripts/size-limits.conf",
-                     "scripts/build-rule-keeper.sh", "scripts/check-keeper.sh", "scripts/audit-release.py",
+                     "scripts/ci/check-core-size.sh", "scripts/ci/size_limits.py", "scripts/ci/size-limits.conf",
+                     "scripts/release/build-rule-keeper.sh", "scripts/ci/check-keeper.sh", "scripts/release/audit-release.py",
                      "homenet-web/assets/app.js", "go.mod", "go.sum"):
             self.assertTrue(any(fnmatchcase(path, pattern) for pattern in paths), path)
-        self.assertIn('ACCESS_PACKAGE_PINS="$access_pins" sh scripts/build-core.sh', self.sh)
-        self.assertLess(self.sh.index("scripts/prepare.py"), self.sh.index("scripts/packages/build.py remaining"))
+        self.assertIn('ACCESS_PACKAGE_PINS="$access_pins" sh scripts/release/build-core.sh', self.sh)
+        self.assertLess(self.sh.index("scripts/release/prepare.py"), self.sh.index("scripts/packages/build.py remaining"))
         self.assertEqual(self.wf.count("twice: 'true'"), 2)
         for script in (self.wf, (Path(ROOT) / "scripts/packages/apk/stage.sh").read_text()):
             self.assertIn('-v "$t/generated-$n:/generated:ro" -e HN_GENERATED_ROOT=/generated', script)
         self.assertIn('test_vps_bundle.py', self.wf.split("name: Build A and B offline")[1])
-        self.assertIn('sh scripts/check-core-size.sh', self.sh)
+        self.assertIn('sh scripts/ci/check-core-size.sh', self.sh)
         self.assertIn('if [ "$EVENT" = pull_request ]; then', self.wf)
         signer, other = self.wf.split("\n  build:\n", 1)
         self.assertNotIn("secrets.", other)
@@ -93,10 +93,10 @@ class TestReleaseWorkflow(unittest.TestCase):
         self.assertIn("export HN_SIGNED_INPUTS=/input", self.wf)
         self.assertIn("export HN_APK_TEST_KEY=/input/test", self.wf)
         section = self.wf.split('name: Build A and B offline')[1].split("name: A == B")[0]
-        for marker in ('--network none', 'sh scripts/build-rule-keeper.sh /keeper',
+        for marker in ('--network none', 'sh scripts/release/build-rule-keeper.sh /keeper',
                        'cmp A/keeper/keeper.sha256 B/keeper/keeper.sha256',
                        'cmp "A/keeper/rule-keeper-$arch" "B/keeper/rule-keeper-$arch"',
-                       'sh scripts/check-keeper.sh /tmp/A/keeper /tmp/A/out', 'test_size_limits.py'):
+                       'sh scripts/ci/check-keeper.sh /tmp/A/keeper /tmp/A/out', 'test_size_limits.py'):
             self.assertIn(marker, section)
         smoke = section.split('tar -cf - src.tar A/keeper A/out tools/bin tools/lib keys |')[1]
         self.assertIn('--network none', smoke)
@@ -179,12 +179,15 @@ class TestReleaseWorkflow(unittest.TestCase):
         self.assertRegex(self.wf, r"permissions:\n  contents: read")
 
     def test_all_router_packages_built(self) -> None:
-        self.assertLess(self.sh.index("build.py access"), self.sh.index("scripts/build-core.sh"))
-        self.assertLess(self.sh.index("scripts/build-core.sh"), self.sh.index("build.py remaining"))
+        self.assertLess(self.sh.index("build.py access"), self.sh.index("scripts/release/build-core.sh"))
+        self.assertLess(self.sh.index("scripts/release/build-core.sh"), self.sh.index("build.py remaining"))
         self.assertEqual(len(set(catalog.assets())), len(catalog.assets()))
         for name in catalog.BACKENDS:
             self.assertEqual({a.package for a in catalog.matrix() if a.backend == name}, set(catalog.PACKAGES))
-        self.assertIn("audit-release.py --local A/out", self.wf)
+        self.assertIn('tools=scripts/release', self.wf)
+        self.assertIn('-e RELEASE_TOOLS', self.wf)
+        self.assertIn('sh "$RELEASE_TOOLS/release-build.sh" /tmp/src /out', self.wf)
+        self.assertIn('"s/$RELEASE_TOOLS/audit-release.py" --local A/out', self.wf)
 
 
 if __name__ == "__main__":

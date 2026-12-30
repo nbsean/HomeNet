@@ -15,11 +15,11 @@ import sys
 import tempfile
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.packages import catalog
 from scripts.packages.build import PRIVATE, inspect, evidence, inventory, pin, sha
-from scripts.prepare import installers
-from scripts.size_limits import limits, package_limits
+from scripts.release.prepare import installers
+from scripts.ci.size_limits import limits, package_limits
 
 
 def output(*args):
@@ -221,7 +221,7 @@ def verify_files(folder, tag, published=None, details=None):
     for name, data in installers(catalog.ROOT).items():
         require((folder / name).read_bytes() == data and not PRIVATE.search(data), name)
     for name in licenses:
-        original = ((Path(__file__).resolve().parents[1] / name).read_bytes() if local else
+        original = ((Path(__file__).resolve().parents[2] / name).read_bytes() if local else
                     output("git", "show", f"refs/tags/{tag}:{name}"))
         require((folder / name).read_bytes() == original, name)
     keys = isolated_keys(verify_release_proof(folder, tag, manifest, local)) if "apk" in catalog.BACKENDS else nullcontext()
@@ -269,7 +269,7 @@ def main():
     if args.package_details and not args.local:
         parser.error("--package-details requires --local")
     if args.local:
-        tag = "v" + (Path(__file__).resolve().parents[1] / "VERSION").read_text().strip()
+        tag = "v" + (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip()
         details = {} if args.package_details else None
         count = verify_files(args.local, tag, details=details)
         if args.package_details:

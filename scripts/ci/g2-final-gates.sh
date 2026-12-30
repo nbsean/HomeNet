@@ -3,15 +3,15 @@
 # skipped or relaxed. Run on an Ubuntu runner with Go 1.26.11 and python3.
 set -euo pipefail
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 cd "$ROOT"
-# shellcheck source=scripts/size-limits.conf
-. "$ROOT/scripts/size-limits.conf"
+# shellcheck source=scripts/ci/size-limits.conf
+. "$ROOT/scripts/ci/size-limits.conf"
 TMP="${RUNNER_TEMP:-$(mktemp -d)}"
 mkdir -p "$TMP"
 
-# gate 1: scripts/size-gate.sh (limits in scripts/size-limits.conf; shared with G3)
-bash "$ROOT/scripts/size-gate.sh" "$TMP/g2-size"
+# gate 1: scripts/ci/size-gate.sh (limits in scripts/ci/size-limits.conf; shared with G3)
+bash "$ROOT/scripts/ci/size-gate.sh" "$TMP/g2-size"
 cp "$TMP/g2-size/homenet-amd64" ./homenet-amd64
 cp "$TMP/g2-size/homenet-arm64" ./homenet-arm64
 

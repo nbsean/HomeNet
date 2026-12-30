@@ -13,7 +13,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts import offline_mrs as mrs, vps_transport_check as health
+from scripts.tools import offline_mrs as mrs
+from scripts.qa.readonly import vps_transport_check as health
 
 
 class OfflineMrs(unittest.TestCase):

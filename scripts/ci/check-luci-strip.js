@@ -3,7 +3,7 @@
 // Zero-dependency proof that the luci-app-homenet build-time strip
 // (luci-app-homenet/strip.awk, run by packaging/common/files.py) changed no code.
 //
-// Usage: node scripts/check-luci-strip.js <htdocs dir> <payload www dir>
+// Usage: node scripts/ci/check-luci-strip.js <htdocs dir> <payload www dir>
 //
 // For every *.js / *.css under <payload www>/luci-static/resources it compares
 // the shipped file with luci-app-homenet/htdocs/<same path>:

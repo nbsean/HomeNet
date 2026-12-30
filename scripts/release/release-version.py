@@ -23,16 +23,11 @@ import urllib.request
 import zlib
 from pathlib import Path
 
-if __name__ == "__main__":
-    from release_docs import PACKAGES, documentation
-    from size_limits import parse_limits
-else:
-    from scripts.release_docs import PACKAGES, documentation
-    from scripts.size_limits import parse_limits
-
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts import prepare
+from scripts.ci.size_limits import parse_limits
+from scripts.release import prepare
+from scripts.release.release_docs import PACKAGES, documentation
 
 
 def generated():
@@ -42,7 +37,7 @@ def generated():
 NUMBER = r"\d+\.\d+\.\d+"
 FAMILIES = "internal/intent/service_families.txt"
 CATALOG = "internal/intent/service_catalog.gz"
-LOCK = "scripts/service-families.lock.json"
+LOCK = "scripts/release/service-families.lock.json"
 UPSTREAM = "MetaCubeX/meta-rules-dat"
 
 
@@ -438,7 +433,7 @@ def service_delta(base, names, data, selected=None):
         last.write_bytes(data)
         catalog.write_text("\n".join(ids), encoding="ascii")
         out = json.loads(subprocess.check_output(
-            ["node", "scripts/service-families.cjs", str(first), "--domain-diff",
+            ["node", "scripts/release/service-families.cjs", str(first), "--domain-diff",
              str(catalog), str(last), *ids], cwd=ROOT, timeout=90))
     if (out["version"] != 2 or out["before"] != old["source_sha256"] or out["after"] != after
             or [row["id"] for row in out["changes"]] != ids):
@@ -497,7 +492,7 @@ def service_files(refresh, *, preview=False, base=None):
         proposed = Path(tmp) / "names.txt"
         proposed.write_bytes(names)
         output = subprocess.check_output(
-            ["node", "scripts/service-families.cjs", str(path), "--stdout", str(proposed)],
+            ["node", "scripts/release/service-families.cjs", str(path), "--stdout", str(proposed)],
             cwd=ROOT, timeout=90,
         )
     # A read-only comparison needs the complete, validated source even when
@@ -532,7 +527,7 @@ def targets(version):
     yield ".github/ISSUE_TEMPLATE/bug_report.yml", rf"(?<=homenet ){RELEASE}|(?<=homenet-web ){RELEASE}", version
 
 
-LIMITS = "scripts/size-limits.conf"
+LIMITS = "scripts/ci/size-limits.conf"
 
 
 def arm64_limits(text, tag, previous=None):
@@ -549,7 +544,6 @@ def arm64_limits(text, tag, previous=None):
     if tag == history[0][0] and previous is None:
         size = int(history[0][1].replace(",", ""))
     else:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from scripts.packages.catalog import matrix
         candidates = [a for a in matrix(tag[1:]) if a.package == "homenet" and a.arch == "aarch64_generic"]
         def read(file):
@@ -578,7 +572,7 @@ def arm64_limits(text, tag, previous=None):
 
 
 def verify_browser(root):
-    image = (root / "scripts/doc-screenshots.Dockerfile").read_text(encoding="utf-8")
+    image = (root / "scripts/docs/doc-screenshots.Dockerfile").read_text(encoding="utf-8")
     versions = re.findall(r"^FROM mcr\.microsoft\.com/playwright:v([0-9.]+)-noble@sha256:[0-9a-f]{64}$", image, re.M)
     for directory in ("homenet-web/tests/ui", "tests/ui"):
         ui = root / directory
@@ -595,8 +589,11 @@ def verify_release_python(root):
     """Catch unsupported syntax and eagerly evaluated annotations before release preparation."""
     if sys.version_info < (3, 9):
         raise SystemExit("Release preparation requires Python 3.9 or newer")
-    for script in ("release-version.py", "release_docs.py", "release_notes.py", "size_limits.py", "audit-release.py", "release-metrics.py"):
-        src = root / "scripts" / script
+    for relative in ("release/release-version.py", "release/release_docs.py", "release/release_notes.py",
+                     "ci/size_limits.py", "release/audit-release.py", "release/release-metrics.py",
+                     "release/prepare.py"):
+        src = root / "scripts" / relative
+        script = src.name
         try:
             tree = ast.parse(src.read_text(encoding="utf-8"), filename=script, feature_version=(3, 9))
         except SyntaxError as exc:
@@ -610,13 +607,13 @@ def screenshots(web):
     """Return a complete set before modifying the checkout. Pin fonts, browser and architecture."""
     image = subprocess.check_output([
         "docker", "build", "--platform", "linux/amd64", "--quiet", "-f",
-        str(ROOT / "scripts/doc-screenshots.Dockerfile"), str(ROOT / "homenet-web/tests/ui"),
+        str(ROOT / "scripts/docs/doc-screenshots.Dockerfile"), str(ROOT / "homenet-web/tests/ui"),
     ], text=True).strip()
     with tempfile.TemporaryDirectory() as out:
         command = ["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64", "-e", "HN_GENERATED_ROOT=/repo"]
         for item in ("VERSION", "contracts/README.md", "homenet-web/www", "homenet-web/tests/paths.js",
                      "homenet-web/tests/ui/stub", "homenet-web/tests/ui/package-lock.json",
-                     "scripts/capture-doc-screenshots.js"):
+                     "scripts/docs/capture-doc-screenshots.js"):
             root = generated() if item == "homenet-web/www" else ROOT
             command.extend(["--mount", f"type=bind,source={root / item},target=/repo/{item},readonly"])
         for name, content in web.items():
@@ -626,7 +623,7 @@ def screenshots(web):
                 command.extend(["--mount", f"type=bind,source={proposed},target=/repo/{name},readonly"])
         subprocess.run(command + [
             "--mount", f"type=bind,source={out},target=/output", image,
-            "node", "/repo/scripts/capture-doc-screenshots.js",
+            "node", "/repo/scripts/docs/capture-doc-screenshots.js",
         ], check=True)
         names = ("overview", "overview-dark", "biz", "routes", "inbound", "maintenance")
         return {f"docs/assets/console-{name}.png": (Path(out) / f"console-{name}.png").read_bytes()
@@ -772,7 +769,7 @@ def main():
             changes[name] = updated.encode()
     assets, summary = {}, ""
     if args.write and ((ROOT / ".git").exists() or args.previous_build):
-        tag = subprocess.check_output([sys.executable, str(ROOT / "scripts/release-metrics.py"), "--base-tag"],
+        tag = subprocess.check_output([sys.executable, str(ROOT / "scripts/release/release-metrics.py"), "--base-tag"],
                                       cwd=ROOT, text=True).strip()
         if tag and tag != "v" + version:
             assets[LIMITS] = arm64_limits((ROOT / LIMITS).read_text(), tag, args.previous_build).encode()
@@ -816,7 +813,7 @@ def main():
                 if name.startswith("docs/assets/console-") and name.endswith(".png"):
                     args.screenshot_diff_dir.mkdir(parents=True, exist_ok=True)
                     (args.screenshot_diff_dir / Path(name).name).write_bytes(data)
-        raise SystemExit("run python3 scripts/release-version.py --write for " + ", ".join(changes))
+        raise SystemExit("run python3 scripts/release/release-version.py --write for " + ", ".join(changes))
     if args.rule_impact:
         write_impact(args.rule_impact, assets)
     if summary:

@@ -63,7 +63,7 @@ def version(value):
 
 def catalog(inventory=None, source=None):
     model = json.loads(inventory or read(PUBLIC / "inventory.json"), object_pairs_hook=unique)
-    lock = json.loads(read(ROOT / "scripts/service-families.lock.json"), object_pairs_hook=unique)
+    lock = json.loads(read(ROOT / "scripts/release/service-families.lock.json"), object_pairs_hook=unique)
     names = read(ROOT / "internal/intent/service_names.txt")
     require(model["schema"] == 1 and version(model["revision"]) == lock["meta_commit"]
             and digest(names) == lock["catalog_sha256"], "INVENTORY_DRIFT")

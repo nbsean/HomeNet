@@ -138,9 +138,9 @@ The installer takes a release tag. Keep original filenames for `sha256sums`. The
 <details>
 <summary>Build router packages from source</summary>
 
-Use Go 1.24+ from [go.mod](go.mod), Python 3.9+, POSIX sh, GNU tar and gzip. For signed APKs use the pinned ImageBuilder tool and independently verified signature inputs. See [build instructions](scripts/README.md#离线构建与签名). For a standalone ARM64 binary run `sh scripts/build-core.sh arm64 ./homenet-arm64`.
+Use Go 1.24+ from [go.mod](go.mod), Python 3.9+, POSIX sh, GNU tar and gzip. For signed APKs use the pinned ImageBuilder tool and independently verified signature inputs. See [build instructions](scripts/README.md#离线构建与签名). For a standalone ARM64 binary run `sh scripts/release/build-core.sh arm64 ./homenet-arm64`.
 
-Individual builds omit the companion digest. Local access builds default to revision 0. The complete [release workflow](scripts/release-build.sh) binds the final signed companion bytes into the core and uses revision 1. Two offline builds use the same `SOURCE_DATE_EPOCH` and pinned Go 1.26.11 environment. The workflow compares unsigned companion packages before signing, then builds and compares the remaining packages before final APK signing and audit.
+Individual builds omit the companion digest. Local access builds default to revision 0. The complete [release workflow](scripts/release/release-build.sh) binds the final signed companion bytes into the core and uses revision 1. Two offline builds use the same `SOURCE_DATE_EPOCH` and pinned Go 1.26.11 environment. The workflow compares unsigned companion packages before signing, then builds and compares the remaining packages before final APK signing and audit.
 
 </details>
 
@@ -243,7 +243,7 @@ flowchart TD
 | [luci-app-homenet/](luci-app-homenet/README.md) | LuCI 1 / LuCI 2 shell and packaging |
 | [packaging](packaging) | Shared payload definitions, lifecycle hooks, native packaging and `keep.d` |
 | [openclash/](openclash/README.md) | Compiler skeleton `HomeNet-v4.skeleton.yaml` |
-| [backup/](backup/README.md) | Snapshot and rollback specification |
+| [Snapshot recovery](docs/troubleshooting.md#snapshot-recovery) | Snapshot and rollback specification |
 | [security/](security/README.md) | VPS-side TLS certificate utilities |
 | [vps/](vps) | Run on the VPS only: `node-manager.sh` generated from `vps/node-manager/` (manages every node on the VPS: Docker, host, third party; see [docs/vps-nodes.md](docs/vps-nodes.md)), `discover-nodes.sh` (discover existing nodes), and `acme-renew.sh` (certificate renewal, see [docs/acme-renew.md](docs/acme-renew.md)) |
 | [scripts/](scripts/README.md) | Release build, CI gates, and rootfs smoke scripts |

@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from packaging.common.files import source_bytes
-from scripts.prepare import MANAGER, manager_path, prepare
+from scripts.release.prepare import MANAGER, manager_path, prepare
 
 
 VPS = Path(__file__).resolve().parents[1] / "vps"

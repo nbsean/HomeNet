@@ -1,5 +1,5 @@
 {
-  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later. Edit contracts/acl-groups.json only. Generated copies by scripts/generate-rpc.py. DO NOT EDIT copies.",
+  "$comment": "SPDX-License-Identifier: GPL-3.0-or-later. Edit contracts/acl-groups.json only. Generated copies by scripts/tools/generate-rpc.py. DO NOT EDIT copies.",
   "x-contract-version": 4,
   "object": "homenet",
   "groups": {

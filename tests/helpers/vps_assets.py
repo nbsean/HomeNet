@@ -7,6 +7,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts.prepare import manager_path
+from scripts.release.prepare import manager_path
 
 SCRIPT = manager_path(ROOT)

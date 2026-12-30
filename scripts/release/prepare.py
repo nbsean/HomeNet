@@ -82,7 +82,7 @@ def installers(source):
 
 
 def web_digest(source, root, proposed=None):
-    from scripts.size_limits import limits
+    from scripts.ci.size_limits import limits
     spec = json.loads((source / "packaging/spec/homenet-web.json").read_bytes())
     names = {row.split()[2] for row in spec["files"] if row.split()[2].startswith(WEB + "/www/")}
     names.update(WEB + "/assets/" + name for name in INTERMEDIATE)
@@ -126,7 +126,7 @@ def build_web(source, dest):
         shutil.copytree(www, dest / WEB / "www")
         for name in INTERMEDIATE:
             shutil.copyfile(assets / name, dest / WEB / "assets" / name)
-    subprocess.run([sys.executable, "-B", "scripts/release-version.py", "--write-web"],
+    subprocess.run([sys.executable, "-B", "scripts/release/release-version.py", "--write-web"],
                    cwd=source, env=dict(os.environ, HN_GENERATED_ROOT=str(dest)), check=True)
 
 

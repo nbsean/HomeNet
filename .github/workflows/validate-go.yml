@@ -1,19 +1,10 @@
 name: Validate Go engine
-
-# Path filters: this workflow is NOT a GitHub required check (dev has no
-# branch protection and the repo has no rulesets). If it is ever made
-# required, drop the paths filter and gate the job on an in-workflow
-# `git diff --name-only` change check instead; a path-skipped required check
-# stays pending and blocks the merge.
-# tests/go_port_map.tsv is a T-C ledger: no workflow reads the real file. Only the
-# Python helper self-test (tests/helpers/go_negative_tests.py, validate.yml)
-# exercises the parser, against a temporary file; no Go test reads it.
+# Both events use the union of the job inputs. Manual runs always exercise all jobs.
 on:
   push:
     branches: [dev, main]
     paths:
       - '.github/workflows/validate-go.yml'
-      - 'scripts/build-core.sh'
       - 'go.mod'
       - 'go.sum'
       - 'cmd/**'
@@ -21,9 +12,6 @@ on:
       - 'contracts/**'
       - 'tests/test_contracts.py'
       - 'packaging/**'
-      - 'scripts/packages/**'
-      - 'scripts/size*.py'
-      - 'scripts/size-limits.conf'
       - 'VERSION'
       - 'tests/_impl.py'
       - 'tests/test_go_budget.py'
@@ -35,10 +23,17 @@ on:
       - 'luci-app-homenet/**'
       - 'LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
+      - 'openclash/**'
+      - 'scripts/**'
+      - '.gitattributes'
+      - '.gitignore'
+      - 'security/**'
+      - 'vps/**'
+      - 'docs/troubleshooting.md'
+      - '.github/actions/prepare/**'
   pull_request:
     paths:
       - '.github/workflows/validate-go.yml'
-      - 'scripts/build-core.sh'
       - 'go.mod'
       - 'go.sum'
       - 'cmd/**'
@@ -46,9 +41,6 @@ on:
       - 'contracts/**'
       - 'tests/test_contracts.py'
       - 'packaging/**'
-      - 'scripts/packages/**'
-      - 'scripts/size*.py'
-      - 'scripts/size-limits.conf'
       - 'VERSION'
       - 'tests/_impl.py'
       - 'tests/test_go_budget.py'
@@ -60,6 +52,14 @@ on:
       - 'luci-app-homenet/**'
       - 'LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
+      - 'openclash/**'
+      - 'scripts/**'
+      - '.gitattributes'
+      - '.gitignore'
+      - 'security/**'
+      - 'vps/**'
+      - 'docs/troubleshooting.md'
+      - '.github/actions/prepare/**'
   workflow_dispatch:
 
 concurrency:
@@ -160,13 +160,13 @@ jobs:
         run: |
           set -eux
           # blueprint §1.3 build flags; both arches gated at the plan A hard
-          # limits: scripts/size-limits.conf (GO_BIN_HARD; per-architecture growth warnings)
-          . scripts/size-limits.conf
+          # limits: scripts/ci/size-limits.conf (GO_BIN_HARD; per-architecture growth warnings)
+          . scripts/ci/size-limits.conf
           for arch in amd64 arm64; do
-            sh scripts/build-core.sh "$arch" "./homenet-$arch"
+            sh scripts/release/build-core.sh "$arch" "./homenet-$arch"
             sz=$(stat -c%s "./homenet-$arch")
             echo "$arch stripped binary size: $sz bytes"
-            sh scripts/check-core-size.sh "$arch" "$sz"
+            sh scripts/ci/check-core-size.sh "$arch" "$sz"
             echo "$arch sha256: $(sha256sum "./homenet-$arch" | awk '{print $1}')"
           done
 
@@ -176,7 +176,7 @@ jobs:
           : > size-base.txt
           for arch in amd64 arm64; do
             binary="./homenet-$arch"
-            sh scripts/check-core-size.sh "$arch" "$(stat -c%s "$binary")"
+            sh scripts/ci/check-core-size.sh "$arch" "$(stat -c%s "$binary")"
             stage="$RUNNER_TEMP/core-$arch"
             python3 -B packaging/common/stage.py homenet "$stage" "$binary"
             for n in LICENSE THIRD_PARTY_NOTICES.md; do
@@ -210,3 +210,28 @@ jobs:
           python3 tests/test_acl_groups.py -v
           python3 tests/test_task_rpcd.py -v
           python3 tests/test_go_cli_umask.py -v
+
+  g2-final:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+
+      - name: step-3 gates (parity cmp, dual run, mihomo, rss, package, size)
+        run: bash scripts/ci/g2-final-gates.sh
+
+  g3-final:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+
+      - name: S3-5 gates (stripped size, package manifest + sha256 + size, packaged render)
+        run: bash scripts/ci/g3-final-gates.sh

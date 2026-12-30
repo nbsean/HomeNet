@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("release_version", ROOT / "scripts/release-version.py")
+SPEC = importlib.util.spec_from_file_location("release_version", ROOT / "scripts/release/release-version.py")
 release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
 
@@ -44,9 +44,10 @@ def snapshot(*extra):
 
 
 def copy_preflight(root):
-    for script in ("release-version.py", "release_docs.py", "release_notes.py", "size_limits.py", "audit-release.py",
-                   "release-metrics.py", "doc-screenshots.Dockerfile", "capture-doc-screenshots.js"):
-        (root / "scripts").mkdir(exist_ok=True)
+    for script in ("release/release-version.py", "release/release_docs.py", "release/release_notes.py",
+                   "ci/size_limits.py", "release/audit-release.py", "release/release-metrics.py",
+                   "release/prepare.py", "docs/doc-screenshots.Dockerfile", "docs/capture-doc-screenshots.js"):
+        (root / "scripts" / script).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "scripts" / script, root / "scripts" / script)
     for ui in (Path("homenet-web/tests/ui"), Path("tests/ui")):
         (root / ui).mkdir(parents=True, exist_ok=True)
@@ -60,7 +61,7 @@ class Preflight(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             copy_preflight(root)
-            path = root / "scripts/doc-screenshots.Dockerfile"
+            path = root / "scripts/docs/doc-screenshots.Dockerfile"
             path.write_text("FROM mcr.microsoft.com/playwright:v1.0.0-noble@sha256:" + "0" * 64)
             with self.assertRaisesRegex(SystemExit, "Playwright version mismatch"):
                 release.verify_browser(root)
@@ -81,7 +82,7 @@ class Preflight(unittest.TestCase):
             root = Path(tmp)
             copy_preflight(root)
             release.verify_release_python(root)
-            path = root / "scripts/release_notes.py"
+            path = root / "scripts/release/release_notes.py"
             path.write_text("x: str | None = None\n")
             with self.assertRaisesRegex(SystemExit, "annotations import in release_notes"):
                 release.verify_release_python(root)
@@ -106,7 +107,7 @@ class Preflight(unittest.TestCase):
             def runtime(version):
                 (modules / "playwright-core/browsers.json").write_text(json.dumps(
                     {"browsers": [{"name": "chromium-headless-shell", "browserVersion": version}]}))
-                return subprocess.run(["node", "scripts/capture-doc-screenshots.js", "--check-runtime"],
+                return subprocess.run(["node", "scripts/docs/capture-doc-screenshots.js", "--check-runtime"],
                                       cwd=root, capture_output=True, text=True)
             result = runtime("123")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -117,7 +118,7 @@ class Preflight(unittest.TestCase):
     def test_screenshot_trigger_covers_inputs(self):
         workflow = (ROOT / ".github/workflows/doc-screenshots.yml").read_text(encoding="utf-8")
         for source in ("contracts/README.md", "homenet-web/tests/paths.js", "homenet-web/assets/**",
-                       "homenet-web/tests/ui/stub/**", "scripts/release_notes.py"):
+                       "homenet-web/tests/ui/stub/**", "scripts/release/release_notes.py"):
             self.assertIn(f"      - '{source}'", workflow)
         services = workflow.split("\n  services:\n", 1)[1]
         for field in ("github.event.pull_request.base.sha", "fetch-depth: 2", "--service-base",
@@ -213,7 +214,7 @@ class ServiceRelease(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         copy_preflight(self.root)
-        for name in ("scripts/service-families.cjs", release.LOCK, "internal/compiler/business.go", "internal/compiler/tables.go"):
+        for name in ("scripts/release/service-families.cjs", release.LOCK, "internal/compiler/business.go", "internal/compiler/tables.go"):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, self.root / name)
         self.table = self.root / release.FAMILIES
@@ -275,6 +276,7 @@ class ServiceRelease(unittest.TestCase):
 
     def test_arm64_warning_written_with_service_snapshot(self):
         limits = self.root / release.LIMITS
+        limits.parent.mkdir(parents=True, exist_ok=True)
         limits.write_text("# v4.0.4 shipped 99 B. Update the baseline only at release.\n"
                           "WARN_FREE_BYTES=32\nGO_BIN_WARN_ARM64=101\nGO_BIN_HARD=200\n"
                           "GO_BIN_WARN_AMD64=120\nKEEPER_WARN_BYTES=110\n"
@@ -556,7 +558,7 @@ class ServiceRelease(unittest.TestCase):
         old, new = self.root / "base.dat", self.root / "candidate.dat"
         old.write_bytes(snapshot("old.example"))
         new.write_bytes(snapshot(*(chr(97+i) for i in range(11))))
-        args = ["node", "scripts/service-families.cjs", str(old), "--domain-diff",
+        args = ["node", "scripts/release/service-families.cjs", str(old), "--domain-diff",
                 release.NAMES, str(new), "google-gemini"]
         result = json.loads(subprocess.check_output(args, cwd=self.root))
         self.assertEqual(result["version"], 2)

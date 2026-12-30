@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = "scripts/generate-rpc.py"
+SCRIPT = "scripts/tools/generate-rpc.py"
 GO = "internal/surface/rpcd_contract_gen.go"
 SERVE = "cmd/homenet-serve/acl-groups.json"
 
@@ -24,7 +24,7 @@ class TestRPCCodegen(unittest.TestCase):
         self.root = Path(temp.name)
         self.contracts = self.root / "contracts"
         shutil.copytree(ROOT / "contracts", self.contracts)
-        (self.root / "scripts").mkdir()
+        (self.root / SCRIPT).parent.mkdir(parents=True)
         shutil.copyfile(ROOT / SCRIPT, self.root / SCRIPT)
         acl = json.loads((self.contracts / "acl-groups.json").read_bytes())
         self.outputs = [GO, SERVE, *(p["acl_file"] for p in acl["packages"].values())]

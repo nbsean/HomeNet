@@ -27,7 +27,7 @@ IPK 支持 `x86_64`、`aarch64_cortex-a53`、`aarch64_generic` 和部分旧固�
 需要仓库完整源码、Python 3.9+、GNU tar、gzip、POSIX sh 和 Go 工具链。归档按固定顺序、属主和时间戳生成，使用 `gzip -n -9`。现有四个 `build-ipk.sh` 入口均转发到 `packaging/opkg/build.sh`。
 
 ```sh
-sh scripts/build-core.sh arm64 ./homenet-arm64
+sh scripts/release/build-core.sh arm64 ./homenet-arm64
 sh packaging/homenet/build-ipk.sh aarch64_cortex-a53 ./homenet-arm64 ./ipk
 sh luci-app-homenet/build-ipk.sh ./ipk
 sh homenet-web/build-ipk.sh ./ipk
