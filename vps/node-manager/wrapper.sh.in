@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # HomeNet VPS node manager. See docs/vps-nodes.md.
+# Python source SHA-256: @NODE_MANAGER_SOURCE_SHA256@
 # node-manager.sh <action> --vps-id ID [--<option> VALUE ...]
 # Managed nodes run pinned Docker images or verified systemd binaries.
 # Third-party nodes share their owner's lifecycle: disable, never delete.

@@ -3,6 +3,7 @@
 """Assemble the offline VPS script and renewal template. Only --write changes the tree."""
 from __future__ import annotations
 import argparse
+import ast
 import hashlib
 import io
 import json
@@ -22,8 +23,36 @@ PARTS = (
 # cannot occur in the middle of the deployed, annotation-free script.
 HEADER = "# SPDX-License-Identifier: GPL-3.0-or-later\nfrom __future__ import annotations\n"
 MARKER = "#@NODE_MANAGER_BODY@\n"
+SOURCE_HASH = "@NODE_MANAGER_SOURCE_SHA256@"
 UPLOAD_LIMIT = 128 << 10  # internal/nezha/deploy.go: MaxScriptBytes
 WARN_FREE_BYTES = 1024
+
+
+def strip_python(source):
+    # Use token coordinates rather than reformatting code. Only NL tokens on
+    # empty lines are separators. Blank lines inside strings belong to the value.
+    lines = source.splitlines(keepends=True)
+    blanks = set()
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        row, column = token.start
+        if token.type == tokenize.COMMENT:
+            code = lines[row - 1][:column].rstrip()
+            lines[row - 1] = code + "\n" if code else ""
+        elif token.type == tokenize.NL and not token.line.strip():
+            blanks.add(row)
+
+    result = []
+    for row, line in enumerate(lines, 1):
+        if row in blanks:
+            if result and result[-1] != "\n":
+                result.append("\n")
+        elif line:
+            result.append(line)
+    body = "".join(result)
+    # Compare every AST field, including docstrings, ignoring only locations.
+    if ast.dump(ast.parse(source)) != ast.dump(ast.parse(body)):
+        raise SystemExit("Stripping changed the node-manager AST")
+    return body
 
 
 def assemble():
@@ -33,7 +62,8 @@ def assemble():
     if names != set(PARTS) or len(names) != len(PARTS):
         raise SystemExit("Update PARTS to list each node-manager module exactly once")
     wrapper = (SOURCE / "wrapper.sh.in").read_text(encoding="ascii")
-    if wrapper.count(MARKER) != 1 or not wrapper.endswith("<<'PY'\n" + MARKER + "PY\n"):
+    if (wrapper.count(MARKER) != 1 or wrapper.count(SOURCE_HASH) != 1
+            or not wrapper.endswith("<<'PY'\n" + MARKER + "PY\n")):
         raise SystemExit("Invalid node-manager wrapper")
     sections = []
     for name in PARTS:
@@ -43,15 +73,13 @@ def assemble():
             raise SystemExit(f"Missing module header or final newline in {path.name}")
         sections.append(text[len(HEADER):])
     body = "\n\n".join(sections)
-    if "PY" in body.splitlines():
-        raise SystemExit("Unexpected end of Python block")
-    # Keep the upload readable and under the fixed router limit. Only
-    # full-line, indented comments are omitted from the deployed copy.
     if re.search(r"[^\t\n -~]", body):
         raise SystemExit("Invalid source character")
-    comments = {t.start[0] for t in tokenize.generate_tokens(io.StringIO(body).readline)
-                if t.type == tokenize.COMMENT and t.start[1] and not t.line[:t.start[1]].strip()}
-    body = "".join(line for i, line in enumerate(body.splitlines(True), 1) if i not in comments)
+    # Staged uploads must still detect source edits that only change comments.
+    wrapper = wrapper.replace(SOURCE_HASH, hashlib.sha256(body.encode("ascii")).hexdigest())
+    body = strip_python(body)
+    if "PY" in body.splitlines():
+        raise SystemExit("Unexpected end of Python block")
     compile(body, "node-manager.sh", "exec")  # never run the node manager during a build
     data = wrapper.replace(MARKER, body).encode("ascii")
     free = UPLOAD_LIMIT - len(data)

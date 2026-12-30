@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The deployed VPS helper must stay reproducible without any runtime modules."""
 from __future__ import annotations
+import ast
+import io
 from pathlib import Path
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
+import tokenize
 import unittest
 from unittest.mock import patch
 
@@ -45,20 +49,49 @@ class TestNodeManagerBundle(unittest.TestCase):
         data = self.build("--stdout")
         left = (128 << 10) - len(data)
         self.assertIn(f"{len(data)}/131072 bytes, {left} bytes remaining", self.report)
-        self.assertEqual("::warning::" in self.report, left < 1024)
+        self.assertGreaterEqual(left, 3 << 10)
+        self.assertNotIn("::warning::", self.report)
         wrapper = self.src / "wrapper.sh.in"
         original = wrapper.read_bytes()
         for free in (1024, 1023, 0, -1):
             # Vary only shell padding, independent of the current Python payload size.
-            padding = (128 << 10) - free - len(data) + len(original.split(b"<<'PY'\n")[0])
-            if padding < 2:
-                self.fail("Fixture needs more removable wrapper bytes")
-            wrapper.write_bytes(b"#" + b"x" * (padding - 2) + b"\n<<'PY'\n#@NODE_MANAGER_BODY@\nPY\n")
+            padding = b"#" + b"x" * (left - free - 2) + b"\n"
+            wrapper.write_bytes(original.replace(b"\n", b"\n" + padding, 1))
             result = self.build("--stdout", success=free >= 0)
             self.assertIn(f"{free} bytes remaining", self.report)
             if free >= 0:
                 self.assertEqual(len(result), 131072 - free)
                 self.assertEqual("::warning::" in self.report, free < 1024)
+            else:
+                self.assertIn("limit exceeded", self.report)
+
+    def test_stripped_python_preserves_strings_and_ast(self):
+        with (self.src / "host.py").open("a", encoding="ascii") as f:
+            f.write('''
+# top level
+def example():
+    """Docstring with # and blank lines.
+
+
+# literal
+    """
+    # indented
+    return "# value"  # trailing
+
+
+
+example()
+''')
+        build = runpy.run_path(str(self.src / "build.py"))
+        source = "\n\n".join((self.src / (name + ".py")).read_text(encoding="ascii")[len(build["HEADER"]):]
+                             for name in build["PARTS"])
+        data = self.build("--stdout").decode("ascii")
+        body = data.split("<<'PY'\n", 1)[1].removesuffix("PY\n")
+        self.assertEqual(ast.dump(ast.parse(source)), ast.dump(ast.parse(body)))
+        tokens = tokenize.generate_tokens(io.StringIO(body).readline)
+        self.assertFalse(any(t.type == tokenize.COMMENT for t in tokens))
+        self.assertIn('return "# value"\n\nexample()', body)
+        self.assertIn("blank lines.\n\n\n# literal", body)
 
     def test_independent_stages_never_read_or_replace_checkout_copy(self):
         source = self.root.parent
@@ -112,8 +145,10 @@ class TestNodeManagerBundle(unittest.TestCase):
         self.assertFalse(self.script.exists())
         with (self.src / "host.py").open("ab") as f:
             f.write(b"\n# test-only edit\n")
-        self.assertNotEqual(self.build("--stdout"), expected)
-        self.assertIn(b"# test-only edit", self.build("--stdout"))
+        updated = self.build("--stdout")
+        self.assertNotEqual(updated, expected)
+        self.assertNotIn(b"# test-only edit", updated)
+        self.assertEqual(updated.split(b"<<'PY'\n")[1], expected.split(b"<<'PY'\n")[1])
         self.assertFalse(self.script.exists())
 
     def test_invalid_input_does_not_replace_last_script(self):
@@ -124,7 +159,8 @@ class TestNodeManagerBundle(unittest.TestCase):
         target.write_bytes(valid.replace(b"from __future__ import annotations\n", b"", 1))
         self.build("--write", success=False)
         self.assertEqual(self.script.read_bytes(), expected)
-        for invalid in (b"PY\n", b"if True:\n", b"#\x7f\n", b"#" + b"x" * (128 << 10) + b"\n"):
+        for invalid in (b"PY\n", b"PY  # stripped\n", b"if True:\n", b"#\x7f\n",
+                        b'value = "' + b"x" * (128 << 10) + b'"\n'):
             target.write_bytes(valid + invalid)
             self.build("--write", success=False)
             self.assertEqual(self.script.read_bytes(), expected)
