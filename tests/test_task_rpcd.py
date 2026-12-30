@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """G3 P2 task rpcd negatives 7/8 and gates against the real go binary.
 
-Run with HOMENET_RPCD_IMPL=go HOMENET_GO_BINARY=<path>. Every case drives
+Run with HOMENET_GO_BINARY=<path>. Every case drives
 `homenet __rpcd call <method>` exactly as rpcd would, in an isolated tree;
 the detached `__task-run` runner is the same binary.
 
@@ -28,11 +28,9 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _impl  # noqa: E402
-from helpers import v4_fixture  # noqa: E402
+from helpers import rpcd, v4_fixture  # noqa: E402
 
-GO = _impl.impl() == "go"
-BIN = _impl.go_binary()
+BIN = rpcd.go_binary()
 CANARY = "CANARYTASK8pw2Q"
 CANARY_PAT = "github" + "_pat_" + "TASKCANARY0123456789abcdefgh"
 
@@ -186,7 +184,7 @@ def _running_runner_pid(box: Box, tid: str) -> int:
         return int(json.load(fh)["runner_pid"])
 
 
-@unittest.skipUnless(GO and os.path.isfile(BIN), "requires HOMENET_RPCD_IMPL=go and HOMENET_GO_BINARY")
+@unittest.skipUnless(os.path.isfile(BIN), "requires HOMENET_GO_BINARY")
 class TestTaskRpcdNegatives(unittest.TestCase):
     _assert_no_canary = _assert_no_canary
 
@@ -305,7 +303,7 @@ class TestTaskRpcdNegatives(unittest.TestCase):
             self.assertTrue(m["ok"], f"orphaned child kept the task slot: {m}")
 
 
-@unittest.skipUnless(GO and os.path.isfile(BIN), "requires HOMENET_RPCD_IMPL=go and HOMENET_GO_BINARY")
+@unittest.skipUnless(os.path.isfile(BIN), "requires HOMENET_GO_BINARY")
 class TestTaskRpcdGates(unittest.TestCase):
     # T-FLAKE-3: p95 ceiling for task_start_* in ms. Local / dedicated
     # hardware keeps the strict 50 ms gate; shared CI runners (GITHUB_ACTIONS
@@ -367,7 +365,7 @@ def _session(params: dict | None = None, value=None) -> str:
     return json.dumps(body)
 
 
-@unittest.skipUnless(GO and os.path.isfile(BIN), "requires HOMENET_RPCD_IMPL=go and HOMENET_GO_BINARY")
+@unittest.skipUnless(os.path.isfile(BIN), "requires HOMENET_GO_BINARY")
 class TestTaskRpcdSessionInjection(unittest.TestCase):
     """PR-G3.3: the 5 P2 methods strip exactly ubus_rpc_session (string only)
     before the §2.2 whitelist; the live session value leaves no trace."""

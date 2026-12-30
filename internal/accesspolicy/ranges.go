@@ -16,9 +16,6 @@ const (
 func Private4() []string  { return []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", Carrier} }
 func Loopbacks() []string { return []string{Loop4, "::1/128"} }
 func Isolated() []string  { return append(Private4(), Link4, ULA, "fe80::/10") }
-func InterfaceDenials() []string {
-	return append(Private4(), "0.0.0.0/8", Loop4, Link4, "224.0.0.0/4", "240.0.0.0/4")
-}
 
 var ranges = func() []netip.Prefix {
 	var out []netip.Prefix

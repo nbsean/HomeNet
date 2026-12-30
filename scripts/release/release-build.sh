@@ -31,7 +31,6 @@ python3 -B scripts/release/release-version.py --check
 for a in arm64 amd64; do
   ACCESS_PACKAGE_PINS="$access_pins" sh scripts/release/build-core.sh "$a" "$b/homenet-$a"
   sh scripts/ci/check-core-size.sh "$a" "$(stat -c %s "$b/homenet-$a")"
-  GOOS=linux GOARCH=$a GOAMD64=v1 go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$out/homenet-serve_linux_$a" ./cmd/homenet-serve
   GOOS=linux GOARCH=$a go list -buildvcs=false -deps ./cmd/homenet > "$b/deps"
   grep -v '\.' "$b/deps" | grep -v '^vendor/' | sort > "$out/stdlib-$a.txt"
 done

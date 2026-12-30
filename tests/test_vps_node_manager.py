@@ -731,6 +731,13 @@ os.fsync = fail_sync
             exec(compile(source, SCRIPT, "exec"), ns)
         return ns
 
+    def test_refuse_legacy_front_mount(self) -> None:
+        ns = self._definitions()
+        ns.update(run=Mock(side_effect=[(0, "hn-front\n"), (0, "1 file")]), die=Mock(side_effect=SystemExit(4)))
+        with self.assertRaises(SystemExit):
+            ns["require_current_front"]()
+        ns["die"].assert_called_once_with("verify hn-front labels and read-only /etc/nginx directory mount before managing nodes", 4)
+
     def test_list_shares_checks_only_within_one_status_refresh(self) -> None:
         self._third_party()
         ns = self._definitions()

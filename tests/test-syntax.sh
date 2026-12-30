@@ -2,11 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [[ -f ./homenet ]]; then
-  echo "checking ./homenet"
-  bash -n ./homenet
-fi
-
 find . -type f -name '*.sh' ! -path './.git/*' -print0 | while IFS= read -r -d '' f; do
   echo "checking $f"
   bash -n "$f"

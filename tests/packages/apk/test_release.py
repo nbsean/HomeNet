@@ -19,7 +19,9 @@ class NativeRelease(unittest.TestCase):
         self.assertEqual(catalog.native("apk", "1.0.0-rc.4", 1), "1.0.0_rc4-r1")
         self.assertEqual(catalog.native("apk", "1.0.0", 2), "1.0.0-r2")
         assets = [a for a in catalog.matrix() if a.backend == "apk"]
-        self.assertEqual(len(assets), 8)
+        self.assertEqual(len(assets), 8)  # Native APKs, including the shared packages.
+        if catalog.BACKENDS == ("apk",):
+            self.assertEqual(len(catalog.assets()), 7)  # Bundled attachments before sha256sums.
         for pkg in catalog.PACKAGES:
             want = {"aarch64_cortex-a53", "aarch64_generic", "x86_64"} if catalog.spec(pkg)["binary"] else {"noarch"}
             self.assertEqual({a.arch for a in assets if a.package == pkg}, want)

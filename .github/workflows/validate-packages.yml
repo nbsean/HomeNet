@@ -132,7 +132,7 @@ jobs:
           cd "$RUNNER_TEMP/single"
           python3 -B -m unittest discover -s tests -p 'test_documentation.py'
           test "$(python3 -B scripts/packages/catalog.py backends)" = apk
-          test "$(python3 -B scripts/packages/catalog.py assets | wc -l)" -eq 8
+          test "$(python3 -B scripts/packages/catalog.py assets | wc -l)" -eq 7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.26.11'
@@ -298,7 +298,6 @@ jobs:
           sudo cp frontend.lock.json /tmp/rootfs/root/HomeNet/
           sudo cp -a "$HN_GENERATED_ROOT" /tmp/rootfs/root/generated
           sudo cp tests/test_luci_app_homenet.py /tmp/rootfs/root/HomeNet/tests/
-          sudo cp tests/_impl.py /tmp/rootfs/root/HomeNet/tests/
           sudo cp -r contracts scripts packaging VERSION /tmp/rootfs/root/HomeNet/
           sudo cp -r tests/helpers /tmp/rootfs/root/HomeNet/tests/
           sudo install -m 0755 ./homenet-amd64 /tmp/rootfs/usr/bin/homenet
@@ -306,6 +305,6 @@ jobs:
             set -eu
             cd /root/HomeNet
             export HN_GENERATED_ROOT=/root/generated
-            export HOMENET_RPCD_IMPL=go HOMENET_GO_BINARY=/usr/bin/homenet
+            export HOMENET_GO_BINARY=/usr/bin/homenet
             python3 tests/test_luci_app_homenet.py -v
           '

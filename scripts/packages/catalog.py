@@ -24,8 +24,7 @@ VERSION = (ROOT / "VERSION").read_text().strip()
 REVISION = 1
 PACKAGES = ("homenet-access", "homenet", "homenet-web", "luci-app-homenet")
 INSTALLERS = ("install-openwrt.sh", "bootstrap-openclash.sh")
-FIXED = INSTALLERS + ("LICENSE", "THIRD_PARTY_NOTICES.md", "payloads.tsv",
-                      "homenet-serve_linux_arm64", "homenet-serve_linux_amd64")
+FIXED = INSTALLERS + ("LICENSE", "THIRD_PARTY_NOTICES.md", "payloads.tsv")
 if "apk" in BACKENDS:
     FIXED += ("homenet.pub", "release-proof.json")
 VERSION_RE = r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}(?:-rc[.][1-9][0-9]*)?"
@@ -103,8 +102,6 @@ def archives(version=VERSION):
             yield bundle(name, arch, version), tuple(
                 a.filename for a in packages if a.backend == name and a.arch in (arch, driver.INDEPENDENT))
     licenses = ("LICENSE", "THIRD_PARTY_NOTICES.md")
-    yield f"homenet-serve-v{version}-linux.tar.gz", licenses + (
-        "homenet-serve_linux_arm64", "homenet-serve_linux_amd64")
     audit = licenses + ("payloads.tsv",)
     if "apk" in BACKENDS:
         audit += ("release-proof.json",)

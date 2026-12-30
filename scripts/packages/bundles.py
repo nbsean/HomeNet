@@ -4,14 +4,12 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-import gzip
 import hashlib
 import io
 from pathlib import Path
 import sys
 import tarfile
 import tempfile
-import zlib
 
 from scripts.packages import catalog
 
@@ -30,7 +28,7 @@ def manifest(files):
 def header(name, size, epoch):
     entry = tarfile.TarInfo(name)
     entry.size = size
-    entry.mode = 0o755 if name.startswith("homenet-serve_linux_") else 0o644
+    entry.mode = 0o644
     entry.mtime = epoch
     return entry
 
@@ -42,12 +40,7 @@ def encode(name, files, epoch):
     with tarfile.open(fileobj=stream, mode="w:", format=tarfile.USTAR_FORMAT) as tar:
         for member, data in sorted(files.items()):
             tar.addfile(header(member, len(data), epoch), io.BytesIO(data))
-    if not name.endswith(".gz"):
-        return stream.getvalue()
-    result = io.BytesIO()
-    with gzip.GzipFile(fileobj=result, mode="wb", mtime=0, compresslevel=9) as compressed:
-        compressed.write(stream.getvalue())
-    return result.getvalue()
+    return stream.getvalue()
 
 
 def pack(folder, epoch, version=catalog.VERSION):
@@ -62,14 +55,6 @@ def pack(folder, epoch, version=catalog.VERSION):
 
 
 def decode(name, raw, members, epoch=None):
-    if name.endswith(".gz"):
-        if raw[:8] != b"\x1f\x8b\x08\0\0\0\0\0":
-            raise ValueError("Noncanonical gzip header")
-        try:
-            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
-                raw = stream.read(LIMIT + 1)
-        except (OSError, EOFError, zlib.error) as exc:
-            raise ValueError("Invalid gzip stream") from exc
     if len(raw) > LIMIT:
         raise ValueError("Oversized archive")
     checked = not name.endswith("-audit.tar")

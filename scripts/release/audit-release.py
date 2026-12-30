@@ -223,10 +223,6 @@ def verify_files(folder, tag, published=None, details=None):
             original = ((catalog.ROOT / name).read_bytes() if local else
                         output("git", "show", f"refs/tags/{tag}:{name}"))
             require((flat / name).read_bytes() == original, name)
-        for cpu, machine in (("amd64", 62), ("arm64", 183)):
-            data = (flat / ("homenet-serve_linux_" + cpu)).read_bytes()
-            require(not PRIVATE.search(data) and data[:6] == b"\x7fELF\x02\x01" and
-                    int.from_bytes(data[18:20], "little") == machine, "Invalid server: " + cpu)
         inner = {a.filename: sha((flat / a.filename).read_bytes()) for a in catalog.matrix(version)}
         keys = nullcontext()
         if "apk" in catalog.BACKENDS:

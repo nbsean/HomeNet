@@ -12,15 +12,6 @@ import (
 	"github.com/nbsean/HomeNet/internal/vault"
 )
 
-// ProjectionReferences is a retention veto, never permission to unlink.
-// The caller holds the intent, transaction and heavy locks, before taking
-// the provider lock. Slots and retirement still belong to the keeper.
-// A failed check withholds the whole inventory, including on recovery.
-func (e *Engine) ProjectionReferences(head string, owner func(string, string, string) string) map[string]bool {
-	pins, _ := e.retainedRules(head, nil, owner)
-	return pins
-}
-
 // RuleRetention is local to one keeper operation. The caller keeps the
 // configuration, transaction, heavy and provider locks (in that order)
 // until the last unlink. Neither the map nor its guard may be persisted.

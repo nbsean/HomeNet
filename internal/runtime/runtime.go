@@ -5,7 +5,6 @@
 package runtime
 
 import (
-	"fmt"
 	"os"
 	"time"
 
@@ -273,11 +272,6 @@ func Status(cfg platform.Config) map[string]any {
 		"data_refresh":    dataRefreshObject(), // v2.0.0
 		"homenet_version": PackageVersion(),    // v2.1.0
 	}
-}
-
-func modeString(fi os.FileInfo) string {
-	// Permission bits in octal, matching stat -c '%a' (e.g. "600", "755").
-	return fmt.Sprintf("%o", fi.Mode().Perm())
 }
 
 func isDir(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() }

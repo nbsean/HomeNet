@@ -15,7 +15,6 @@ REMOVE = (
     "packaging/homenet/build-ipk.sh", "packaging/homenet-access/build-ipk.sh",
     "tests/interop/openwrt.sh", "tests/interop/restore.sh",
 )
-HISTORY = {"CHANGELOG.md", "tests/go_port_map.tsv"}
 LEGACY = re.compile(r"(?<![a-z])opkg\b|\.ipk\b|~rc|/opkg/|ipk_max|build-ipk|homenet-ipk-rootfs", re.I)
 
 
@@ -73,12 +72,15 @@ def main():
         subprocess.run([sys.executable, "-B", "scripts/" + args[0], *args[1:]], cwd=dest, check=True)
     assets = subprocess.check_output([sys.executable, "-B", "scripts/packages/catalog.py", "assets"],
                                      cwd=dest, text=True).splitlines()
-    if len(set(assets)) != 8 or len(assets) != 8 or sum("-openwrt-apk-" in n for n in assets) != 3:
-        raise SystemExit("Expected eight checksummed attachments in the reduced release")
+    expected = {"install-openwrt.sh", "bootstrap-openclash.sh", "homenet.pub",
+                f"homenet-v{(dest / 'VERSION').read_text().strip()}-audit.tar"}
+    routers = {name for name in assets if "-openwrt-apk-" in name}
+    if len(routers) != 3 or len(assets) != 7 or set(assets) != routers | expected:
+        raise SystemExit("Expected three APK bundles, audit archive, installers and public key")
     found = []
     for p in dest.rglob("*"):
         name = p.relative_to(dest).as_posix()
-        if p.is_symlink() or not p.is_file() or name in HISTORY:
+        if p.is_symlink() or not p.is_file() or name == "CHANGELOG.md":
             continue
         try:
             text = p.read_text()

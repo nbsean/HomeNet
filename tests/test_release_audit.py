@@ -46,7 +46,7 @@ class ReleaseAudit(unittest.TestCase):
             selected = subprocess.check_output([os.sys.executable, catalog.ROOT / "scripts/packages/catalog.py", "assets"],
                 env=dict(os.environ, HN_PACKAGE_BACKENDS=name), text=True).splitlines()
             expected = [catalog.bundle(name, arch) for arch in catalog.backend(name).ARCHES]
-            expected += [f"homenet-serve-v{catalog.VERSION}-linux.tar.gz", f"homenet-v{catalog.VERSION}-audit.tar",
+            expected += [f"homenet-v{catalog.VERSION}-audit.tar",
                          *catalog.INSTALLERS]
             if name == "apk":
                 expected.append("homenet.pub")
@@ -139,8 +139,6 @@ class ReleaseAudit(unittest.TestCase):
             rows, pins = [], ""
             for name in catalog.FIXED:
                 (root / name).write_bytes((catalog.ROOT / name).read_bytes() if name in ("LICENSE", "THIRD_PARTY_NOTICES.md") else b"standalone")
-            for cpu, machine in (("amd64", 62), ("arm64", 183)):
-                (root / ("homenet-serve_linux_" + cpu)).write_bytes(b"\x7fELF\x02\x01" + bytes(12) + bytes([machine, 0]))
             from scripts.release.prepare import installers
             for name, data in installers(catalog.ROOT).items():
                 (root / name).write_bytes(data)
@@ -188,6 +186,8 @@ class ReleaseAudit(unittest.TestCase):
                 with patch.dict(os.environ, HN_APK_KEYS=str(root / "untrusted")):
                     self.assertEqual(fn(root, TAG, assets), len(assets))
                     self.assertEqual(os.environ["HN_APK_KEYS"], str(root / "untrusted"))
+                with self.assertRaisesRegex(ValueError, "attachment inventory"):
+                    fn(root, TAG, assets + [{"name": f"homenet-serve-{TAG}-linux.tar.gz"}])
                 first = next(catalog.matrix(version))
                 path = "usr/bin/" + first.package
                 files = real[first.filename][0]

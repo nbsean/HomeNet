@@ -9,9 +9,7 @@
 | --- | --- |
 | [ci/](ci/) | `bash scripts/ci/size-gate.sh /tmp/hn-size` 检查双架构体积。`g2-final-gates.sh` 检查行为一致性，`g3-final-gates.sh` 检查包清单和 SDK。 |
 | [release/](release/) | `prepare.py` 离线生成载荷，`release-version.py` 统一管理版本、服务快照和安装示例。`release-build.sh` 构建，`audit-release.py` 复核。 |
-| [qa/readonly/](qa/readonly/) | 只读 DNS、VPS 传输参数和列表耗时检查。DNS 脚本复用热应用脚本的只读查询函数，复制时保留整个 `qa/` 目录结构。 |
-| [qa/write/](qa/write/) | `qa-router-hot-apply.py` 会应用指定配置代，仅在已授权的测试路由器使用。 |
-| [tools/](tools/) | `python3 scripts/tools/generate-rpc.py --check` 校验 RPC。另含兼容检查、离线规则转换与内核准备。 |
+| [tools/](tools/) | `python3 scripts/tools/generate-rpc.py --check` 校验 RPC。 |
 | [installer/](installer/)、[packages/](packages/)、[public_rules/](public_rules/) | 安装器模板、包驱动和公开规则工具。 |
 
 ## 路由器安装与恢复
@@ -20,42 +18,6 @@
 - [独立备份和离线续装](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md#独立备份和离线续装)支持 `--backup-only`、`--offline` 和 `--prepare-only`。单独执行 `--check-only` 复核本机，按需加 `--check-network` 复核 DNS 和 HTTPS。
 - [受保护升级](https://github.com/nbsean/HomeNet-docs/blob/main/docs/getting-started.md#受保护升级)使用 `--protect`，可配合 `--previous` 指定已核验的旧包。请在设备外保存目标版本、组件选项、恢复目录和首次打印的摘要。中断后用明确的 `--version vX.Y.Z` 和 `--resume` 续装。同版文件损坏时，只有另行核验更高版本的完整清单摘要后，才能用 `--forward` 向前修复。
 - `bootstrap-openclash.sh` 仅用于干净的 OpenWrt 环境，默认只检查依赖。厂商固件受额外限制，APK 系统须另行准备可信的 OpenClash。详见[初始化说明](https://github.com/nbsean/HomeNet-docs/blob/main/docs/bootstrap-openclash.md)。
-
-## 离线筛选大规则集
-
-在断网的 Linux 构建环境中，用独立核验过的 Mihomo 和 Python 3.9 以上版本运行 `offline_mrs.py`。仅输入**同一目标、同一行为**的单个纯文本 provider。原始规则顺序、例外和 DNS 策略留在原配置。禁止合并手写规则、不同目标、正则、禁用项或带 `no-resolve` 的规则。工具不读取项目配置，不下载规则，也不会写入路由器。
-
-```sh
-python3 scripts/tools/offline_mrs.py --behavior domain --source ./domains.txt \
-  --tool ./mihomo --tool-sha256 "$VERIFIED_MIHOMO_SHA256" --out ./review-domain
-```
-
-- `domain` 每行一个 ASCII 域名，接受精确域名、`+.example.test` 和 `*.example.test`。这三种写法分开校验。拒绝尾点、不明确的前导点、重复和无效行，避免转换时被静默舍弃。`ipcidr` 每行一个带数字前缀长度的标准 IPv4 或 IPv6 网络，按地址族比较覆盖范围。不接受 `classical`。
-- 源文件最多 4 MiB、20 万行。256 条及以下保留文本。其他文件达到 1 万条或 256 KiB 才调用转换器。原文和反解结果须规范化一致，文件字节数与按 4 KiB 向上取整的占用都至少减少 40%，才输出 `review_mrs` 和 `provider.mrs`。体积达标不能证明加载提速。
-- 输出目录必须是新目录。把 `source.txt` 和 `report.json` 留在构建机，后者记录原文、规范化集合与转换制品摘要。转换时还记录工具和反解文本摘要。工具摘要必须来自独立可信来源。`keep_text`、报错、缺少完整报告或摘要不符时沿用原格式、引用和缓存。
-- 上线前用实际目标内核分别加载原文与候选文件，抽查后缀根、通配、规则优先级、重叠网段、IPv6 及敏感 DNS。出现差异即弃用。确认无差异后，仅经既有可信 URL 的规则集引用选择 `mrs`，不要覆盖公共缓存目录。保留原引用与缓存以便恢复。低内存环境可能跳过 MRS 反解，检查不完整时不能判定为无冲突。
-
-## 只读检查 VPS 传输参数
-
-在已授权的 Linux 环境运行 `python3 scripts/qa/readonly/vps_transport_check.py --interface eth0 --seconds 5`，把接口名换成实际出口。脚本只读取本网络命名空间的内核参数和 UDP 错误计数，可选用已安装的 `tc` 查看该接口实际队列。它不建立业务连接，不安装工具、不加载模块、不写内核参数。
-
-`rmem_max` 和 `wmem_max` 的参考上限各为 7 MiB。低于参考值只提示进一步测量。Linux 套接字回读值可能包含额外开销，不能直接和上限对比。UDP 错误增量涵盖本命名空间所有业务。可用 TCP 拥塞算法和默认值也不能证明既有连接的实际算法。无权限、缺少读数或计数器重置时显示 `unknown`。模板与宿主机默认配置均保持原值。
-
-## 可选的低峰值内核准备
-
-仅适用于可信、已用 UPX 压缩的 Linux Mihomo 可执行文件。在有 Python 3 和 UPX 的电脑上运行。先用发布方校验和确认输入来源，或用已核实的本机内核摘要确认副本一致。不要对来源不明的文件运行解包工具。
-
-```sh
-python3 scripts/tools/prepare-mihomo-core.py ./clash_meta ./mihomo.unpacked --sha256 "$EXPECTED_SHA256"
-```
-
-加上 `--report` 可同时输出原始文件大小、解压后大小、替换增量和两份合计字节数。磁盘还要给系统更新、缓存和临时文件留出余量，实际分配块数取决于文件系统。
-
-脚本校验输入摘要和 UPX 完整性，在独立目录解压，检查 ELF 架构，输出新文件的 SHA-256。目标文件须不存在，文件系统要支持硬链接。脚本不安装内核，也不修改路由器配置。内核由 OpenClash 管理，HomeNet 的运行、探测和预检仍使用同一配置路径。
-
-- 适合磁盘空间充足、启动时可用内存紧张的设备。不要把大文件长期存入路由器的内存盘。
-- 先在隔离环境核对输出摘要、版本、完整配置静态检查和实际启动。保留可回退的原件。更换内核会改变摘要，原有预检缓存不会跨内核复用。
-- 更新 OpenClash 内核时，重新核对文件形式和摘要。解压副本仅用于本地部署，不随 HomeNet 发包。不要把可执行文件、订阅或配置提交到仓库。
 
 ## 版本准备
 
@@ -93,7 +55,7 @@ python3 -B -m unittest discover -s tests -p 'test_vps*.py'
 3. 使用相同的 `SOURCE_DATE_EPOCH`、工具和只读模块缓存，在无网环境下分别解包并使用独立构建缓存和输出目录。先比对两轮未签名的 `homenet-access`，一致后签署接入 APK。两轮主程序都绑定对应接入包最终字节的 SHA-256，再比对其余未签名产物。只有比对通过后才能签署剩余 APK。
 4. 复核原生包签名、载荷和清单，保留 `release-proof.json`。本地和 PR 测试使用一次性测试密钥，测试公钥只在隔离的离线环境使用。测试结束后销毁测试私钥，勿将测试包作为正式附件分发。
 
-`homenet-v<版本>-audit.tar` 内含 `release-proof.json`、两份许可文件及 `payloads.tsv`。清单每行包含包文件名、类型、路径或钩子名、四位八进制权限和 SHA-256。链接以无换行的绝对目标文本计算摘要。安装的文件和目录属主均为 root。外层 `sha256sums` 覆盖七个路由器套装、服务端和审计归档、两个脚本及 `homenet.pub`。每个路由器套装和服务端归档另含独立的四行校验清单。发布草稿仍需人工核对。
+`homenet-v<版本>-audit.tar` 内含 `release-proof.json`、两份许可文件及 `payloads.tsv`。清单每行包含包文件名、类型、路径或钩子名、四位八进制权限和 SHA-256。链接以无换行的绝对目标文本计算摘要。安装的文件和目录属主均为 root。外层 `sha256sums` 覆盖七个路由器套装、审计归档、两个脚本及 `homenet.pub`。每个路由器套装另含独立的四行校验清单。发布草稿仍需人工核对。
 
 ### 路由器体积预算
 
@@ -120,12 +82,6 @@ python3 -B -m unittest discover -s tests -p 'test_vps*.py'
 服务目录及包含关系同时打包到 `internal/intent/service_catalog.gz`，供主程序编译时嵌入。请将生成文件和对应源码一起提交。运行 `python3 scripts/release/release-version.py --check-services` 可联网复核锁定的服务关系、编译器声明的五个 Sukka 规则源和 Steam 中国规则集。离线回归可用 `python3 -m unittest discover -s tests -p 'test_service_families.py'`。
 
 使用 `python3 scripts/release/release-version.py --write-docs` 离线刷新中英文 README 中的安装示例与契约版本。生成器仅更新发生变化的文件。后端注册变化时用 `python3 scripts/packages/assemble.py --write` 同步 Go 文件。
-
-## 节点列表短测
-
-复用现有任务结果，运行 `python3 -X utf8 scripts/qa/readonly/review-list-timing.py < pairs.jsonl`。每行为一对同目标、同环境的任务，顺序为旧版和候选版，使用 JSON 数组。每个元素只需保留任务状态中的 `action`、`state`、`result_code`、`list_stage_ms` 和 `result` 中的 `action` 与 `router_synced`。无需保留原始日志或身份信息。
-
-脚本只汇总四个阶段，不访问面板。至少 20 对，失败、未同步和缺项使整组无效。取回阶段中位数至少降低 500 ms 且 P95 不变差才通过耗时检查。性能通过后仍需单独检查权限、摘要和旧缓存。
 
 ## 版本验收
 

@@ -18,10 +18,6 @@ import (
 
 // Predecessors come from last. A historical branch is neither selected
 // nor authorized by the last rollback marker. Both share one proof pass.
-func (e *Engine) OpenProjectionEdge(head, domain string, offset int, owner func(string, string, string) string) (*compiler.ProjectionComparison, func(), string) {
-	return e.OpenProjectionPair(head, domain, offset, ProjectionClaim, owner)
-}
-
 // The caller holds the intent, transaction and heavy locks.
 func (e *Engine) OpenProjectionPair(head, domain string, offset int, role ProjectionRole, owner func(string, string, string) string) (*compiler.ProjectionComparison, func(), string) {
 	const unavailable = "projection_unverified"

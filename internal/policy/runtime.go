@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 
 	"go.yaml.in/yaml/v3"
@@ -26,21 +25,6 @@ const (
 
 // ErrRuntimePolicyTooLarge is returned for oversized runtime configs.
 var ErrRuntimePolicyTooLarge = fmt.Errorf("运行态配置超过 %d MiB 安全上限", MaxRuntimePolicyBytes>>20)
-
-// LoadRuntimePolicyFile reads and parses a runtime OpenClash YAML config with
-// all safety limits applied. It returns the document root node.
-func LoadRuntimePolicyFile(path string) (*yaml.Node, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, MaxRuntimePolicyBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	return ParseRuntimePolicy(data)
-}
 
 // ParseRuntimePolicy parses already-read runtime YAML bytes with the same
 // limits. Alias expansion is guarded by the yaml/v3 decoder and additionally

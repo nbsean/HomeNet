@@ -20,7 +20,7 @@ def require_current_front():
             fmt = '{{index .Config.Labels "homenet.front"}} {{index .Config.Labels "homenet.front.mount"}} {{range .Mounts}}{{.Source}}:{{.Destination}}:{{.RW}}{{end}}'
             _, mount = run(["docker", "inspect", "-f", fmt, FRONT])
             if mount.strip() != "1 dir " + STATE_DIR + "/front:/etc/nginx:false":
-                die("check the front with v3.0.3 compat-vps.py before managing nodes", 4)
+                die("verify hn-front labels and read-only /etc/nginx directory mount before managing nodes", 4)
 
 
 def write_front(st, upgrade=False):

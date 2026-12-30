@@ -23,14 +23,13 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _impl
+from helpers import rpcd
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.join(os.environ["HN_GENERATED_ROOT"], "luci-app-homenet", "installed")
 sys.path.insert(0, REPO_ROOT)
 from packaging.common import files
 BUILD_SCRIPT = files.__file__
-HANDLER = os.path.join(APP_DIR, "usr", "libexec", "rpcd", "homenet")
 ACL_JSON = os.path.join(APP_DIR, "usr", "share", "rpcd", "acl.d", "luci-app-homenet.json")
 MENU_JSON = os.path.join(APP_DIR, "usr", "share", "luci", "menu.d", "luci-app-homenet.json")
 CONSOLE_JS = os.path.join(APP_DIR, "www", "luci-static", "resources", "view", "homenet", "console.js")
@@ -67,7 +66,6 @@ RPCD_ENTRY_TARGET = "/usr/bin/homenet"
 
 SH = shutil.which("sh")
 SHELLCHECK = shutil.which("shellcheck")
-JSHN_SH = "/usr/share/libubox/jshn.sh"
 
 SHIELD = "\U0001F6E1\uFE0F"
 DIRECT_POOL = SHIELD + " 自建直连"
@@ -176,7 +174,7 @@ def _fake_uci(openclash: str, values: dict) -> str:
         "mixed_port": "7893",
     }
     defaults.update(values)
-    return _impl.fake_uci_script(defaults)
+    return rpcd.fake_uci_script(defaults)
 
 
 def _fake_dmesg(ok: bool = True, has_oom: bool = True) -> str:
@@ -259,11 +257,8 @@ class TestLuciAppHomenet(unittest.TestCase):
         _write(os.path.join(pid_dir, "stat"), " ".join(stat_fields) + "\n")
 
     def _call(self, env: dict[str, str], stdin_text: str, *args: str) -> subprocess.CompletedProcess:
-        reason = _impl.skip_reason()
-        if reason:
-            self.skipTest(reason)
         return subprocess.run(
-            _impl.handler_argv(HANDLER, *args),
+            rpcd.handler_argv(*args),
             input=stdin_text,
             capture_output=True,
             text=True,

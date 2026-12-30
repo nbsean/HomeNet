@@ -2,7 +2,7 @@
 """PR-G1 Go backend budget + negative-counter-example gates.
 
 Covers blueprint part-3 negative examples and the quantified gates (binary
-size, maxrss, p95 latency). Run with HOMENET_RPCD_IMPL=go HOMENET_GO_BINARY=...
+size, maxrss, p95 latency). Run with HOMENET_GO_BINARY=...
 """
 
 from __future__ import annotations
@@ -16,9 +16,10 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _impl  # noqa: E402
+from helpers import rpcd  # noqa: E402
 from test_luci_app_homenet import (  # noqa: E402
     CONFIG_FILENAME,
     DIRECT_POOL,
@@ -34,14 +35,12 @@ from test_luci_app_homenet import (  # noqa: E402
 )
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = _impl.go_binary()
-
-GO_IMPL = _impl.impl() == "go"
+BIN = rpcd.go_binary()
 
 
 def _run(env, stdin_text, *args):
     return subprocess.run(
-        _impl.handler_argv("", *args),
+        rpcd.handler_argv(*args),
         input=stdin_text,
         capture_output=True,
         text=True,
@@ -88,7 +87,7 @@ def _env(base, openclash, backups, uci_values=None):
         "mixed_port": "7893",
     }
     defaults.update(uci_values)
-    _write(os.path.join(fake_bin, "uci"), _impl.fake_uci_script(defaults), 0o755)
+    _write(os.path.join(fake_bin, "uci"), rpcd.fake_uci_script(defaults), 0o755)
     _write(
         os.path.join(fake_bin, "dmesg"),
         '#!/bin/sh\n[ -n "${FAKE_INVOKE_LOG-}" ] && echo dmesg >> "$FAKE_INVOKE_LOG"\necho "kernel: oom-kill"\nexit 0\n',
@@ -133,7 +132,6 @@ def _assert_no_canary(self, where, hay, c):
     self.assertFalse(c in hay, where)
 
 
-@unittest.skipUnless(GO_IMPL, "requires HOMENET_RPCD_IMPL=go")
 class TestGoNegativeExamples(unittest.TestCase):
     _assert_no_canary = _assert_no_canary
 
@@ -291,11 +289,13 @@ class TestGoNegativeExamples(unittest.TestCase):
             self.assertEqual(os.stat(cache).st_mtime_ns, mtime)
             self.assertNotIn("/nonexistent/core", json.dumps(status))
 
-@unittest.skipUnless(GO_IMPL, "requires HOMENET_RPCD_IMPL=go")
 class TestGoBudget(unittest.TestCase):
-    def test_binary_size_le_5mib(self):
-        # The legacy name is referenced by go_port_map.tsv. Both architectures
-        # follow the shared hard cap. check-core-size.sh handles growth warnings.
+    def test_unknown_rpcd_backend_is_rejected(self):
+        for value in ("sh", "", "unknown"):
+            with patch.dict(os.environ, HOMENET_RPCD_IMPL=value), self.assertRaisesRegex(ValueError, "HOMENET_RPCD_IMPL"):
+                rpcd.handler_argv("list")
+
+    def test_binary_size_within_hard_cap(self):
         if not os.path.isfile(BIN):
             self.skipTest("HOMENET_GO_BINARY not found")
         size = os.path.getsize(BIN)

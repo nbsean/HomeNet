@@ -86,9 +86,6 @@ jobs:
       - name: Run Python & Bash unit tests
         env:
           REQUIRE_SHELLCHECK: "1"
-          # rpcd backend suites run against the Go binary (default go since
-          # PR-G4; the sh handler is removed).
-          HOMENET_RPCD_IMPL: go
         run: |
           pip install --no-cache-dir "PyYAML==${PYYAML_VERSION}"
           python3 -m unittest discover -s tests -p 'test_*.py' -v

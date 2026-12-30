@@ -80,7 +80,6 @@ def render(root, repo, manifest):
 
 ### 其他下载和源码
 
-- Linux 独立服务在 `homenet-serve-v{version}-linux.tar.gz`，含 amd64 和 arm64。
 - `homenet-v{version}-audit.tar` 里有逐包清单、`release-proof.json` 和许可文件。下载全部附件后可运行 `sha256sum -c sha256sums`。另可核对[发布公钥]({base}packaging/apk/keys/homenet.pub)。
 - 源码见标签 `v{version}` 和本页源码包。查看[构建脚本]({base}scripts/release/release-build.sh)、[GPL-3.0-or-later 许可]({base}LICENSE)和[第三方声明]({base}THIRD_PARTY_NOTICES.md)。"""
 

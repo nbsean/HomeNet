@@ -15,7 +15,6 @@ on:
       - 'tests/test_contracts.py'
       - 'packaging/**'
       - 'VERSION'
-      - 'tests/_impl.py'
       - 'tests/test_go_budget.py'
       - 'tests/test_luci_app_homenet.py'
       - 'tests/test_acl_groups.py'
@@ -44,7 +43,6 @@ on:
       - 'tests/test_contracts.py'
       - 'packaging/**'
       - 'VERSION'
-      - 'tests/_impl.py'
       - 'tests/test_go_budget.py'
       - 'tests/test_luci_app_homenet.py'
       - 'tests/test_acl_groups.py'
@@ -176,7 +174,6 @@ jobs:
           : > size-base.txt
           for arch in amd64 arm64; do
             binary="./homenet-$arch"
-            sh scripts/ci/check-core-size.sh "$arch" "$(stat -c%s "$binary")"
             stage="$RUNNER_TEMP/core-$arch"
             python3 -B packaging/common/stage.py homenet "$stage" "$binary"
             for n in LICENSE THIRD_PARTY_NOTICES.md; do
@@ -201,9 +198,8 @@ jobs:
           path: ./homenet-amd64
           retention-days: 7
 
-      - name: go handler dual-run (23-test contract + 12 negatives + budgets)
+      - name: Check Go rpcd contracts, negative cases and resource budgets
         run: |
-          export HOMENET_RPCD_IMPL=go
           export HOMENET_GO_BINARY=./homenet-amd64
           python3 tests/test_luci_app_homenet.py -v
           python3 tests/test_go_budget.py -v

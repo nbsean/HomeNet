@@ -149,6 +149,7 @@ class TestReleaseWorkflow(unittest.TestCase):
         def draft(names):
             return release_notes.render(root, "example/project", "".join("0" * 64 + "  " + n + "\n" for n in names))
         text = draft(files)
+        self.assertNotIn("homenet-serve-", text)
         with self.assertRaises(ValueError):
             draft(files + [files[0]])
         for arch in suffixes:
@@ -183,9 +184,18 @@ class TestReleaseWorkflow(unittest.TestCase):
         self.assertNotIn("--draft=false", self.wf)
         self.assertRegex(self.wf, r"permissions:\n  contents: read")
 
+    def test_published_audit_uses_the_requested_tag(self):
+        audit = Path(WF).with_name("audit-published.yml").read_text(encoding="utf-8")
+        self.assertIn("ref: ${{ format('refs/tags/{0}', github.event.release.tag_name || inputs.tag) }}", audit)
+        self.assertIn('[ -f "$tools/audit-release.py" ] || tools=scripts', audit)
+        self.assertIn('python3 "$tools/audit-release.py"', audit)
+
     def test_all_router_packages_built(self) -> None:
         self.assertLess(self.sh.index("build.py access"), self.sh.index("scripts/release/build-core.sh"))
         self.assertLess(self.sh.index("scripts/release/build-core.sh"), self.sh.index("build.py remaining"))
+        self.assertNotIn("homenet-serve", self.sh)
+        if len(catalog.BACKENDS) == 2:
+            self.assertEqual(len(catalog.assets()) + 1, 12)  # Includes sha256sums.
         self.assertEqual(len(set(catalog.assets())), len(catalog.assets()))
         for name in catalog.BACKENDS:
             self.assertEqual({a.package for a in catalog.matrix() if a.backend == name}, set(catalog.PACKAGES))

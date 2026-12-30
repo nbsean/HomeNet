@@ -1,44 +1,21 @@
-"""rpcd handler backend plumbing (moved from tests/_impl.py in PR-G4).
-
-test_luci_app_homenet.py's contract is implementation-agnostic. The backend is
-chosen by HOMENET_RPCD_IMPL (default "go" since PR-G4; "sh" stays selectable
-only while the sh handler still exists) and this module builds the argv and
-skip decision for the handler invocation.
-"""
+"""Drive the native rpcd handler with an isolated UCI fixture."""
 
 from __future__ import annotations
 
 import os
 import shlex
-import shutil
 
 from helpers import homenet_bin
 
-JSHN_SH = "/usr/share/libubox/jshn.sh"
-
-
-def impl() -> str:
-    return os.environ.get("HOMENET_RPCD_IMPL", "go")
-
 
 def go_binary() -> str:
+    if os.environ.get("HOMENET_RPCD_IMPL", "go") != "go":
+        raise ValueError("HOMENET_RPCD_IMPL must be go")
     return homenet_bin.go_binary()
 
 
-def skip_reason() -> str | None:
-    # The sh handler requires libubox jshn; the go binary is self-contained.
-    if impl() == "sh" and not os.path.exists(JSHN_SH):
-        return "jshn.sh (libubox jshn) is not available; OpenWrt rootfs CI covers handler execution"
-    return None
-
-
-def handler_argv(handler_path: str, *args: str) -> list[str]:
-    if impl() == "go":
-        return [go_binary(), "__rpcd", *args]
-    sh = shutil.which("sh")
-    if sh is None:
-        raise RuntimeError("POSIX sh is not available")
-    return [sh, handler_path, *args]
+def handler_argv(*args: str) -> list[str]:
+    return [go_binary(), "__rpcd", *args]
 
 
 def fake_uci_script(values: dict) -> str:

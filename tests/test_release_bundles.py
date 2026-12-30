@@ -27,7 +27,7 @@ class ReleaseBundles(unittest.TestCase):
             bundles.pack(root, 12345)
             expected = set(catalog.assets())
             self.assertEqual(set(p.name for p in root.iterdir()), expected | {"signed", "sha256sums"})
-            self.assertEqual(len(expected), 2 + len(catalog.INSTALLERS) + int("apk" in catalog.BACKENDS)
+            self.assertEqual(len(expected), 1 + len(catalog.INSTALLERS) + int("apk" in catalog.BACKENDS)
                              + sum(len(catalog.backend(b).ARCHES) for b in catalog.BACKENDS))
             for name, members in catalog.archives():
                 raw = (root / name).read_bytes()
@@ -35,8 +35,7 @@ class ReleaseBundles(unittest.TestCase):
                 self.assertEqual(epoch, 12345)
                 self.assertEqual(unpacked, {n: n.encode() for n in members})
                 self.assertEqual(raw, bundles.encode(name, dict(reversed(list(unpacked.items()))), epoch))
-                if name.endswith(".gz"):
-                    self.assertEqual(raw[4:8], bytes(4))
+                self.assertTrue(name.endswith(".tar"))
                 if "-openwrt-" in name:
                     self.assertEqual(len(members), 4)
                     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
