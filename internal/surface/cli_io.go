@@ -19,16 +19,14 @@ type cli struct {
 	outW, errW io.Writer // redact.NewWriter over fd 1 / fd 2
 	stdin      *lineReader
 
-	engMu   sync.Mutex
-	eng     *txn.Engine // transaction owner, once one exists
-	echoOff bool        // terminal echo disabled for a secret read (engMu)
+	engMu sync.Mutex
+	eng   *txn.Engine // transaction owner, once one exists
 }
 
 // Terminal seams (package variables so _test.go files can substitute them;
 // production never reads them from the environment).
 var (
 	stdinIsTTY = platform.StdinIsTTY
-	setTTYEcho = platform.SetTTYEcho
 	osExit     = os.Exit
 )
 
@@ -152,7 +150,6 @@ func (c *cli) onSignal(name string) {
 	if e != nil && e.TakeSignal(name) {
 		return
 	}
-	c.restoreEcho()
 	// Exiting from this goroutine skips the creators' defers: remove the
 	// engine's registered temp dirs first so the message below is true
 	// (known difference #8). e may be nil; CleanupTemps is nil-safe.
@@ -164,27 +161,6 @@ func (c *cli) onSignal(name string) {
 		return
 	}
 	osExit(143)
-}
-
-// echoDisabling marks echo as (about to be) off before stty -echo runs, so
-// a signal arriving in between still restores it.
-func (c *cli) echoDisabling(off bool) {
-	c.engMu.Lock()
-	c.echoOff = off
-	c.engMu.Unlock()
-}
-
-// restoreEcho turns terminal echo back on if a secret read disabled it
-// (after each secret, on read error and on the INT/TERM exit path). A
-// failure only warns; it never changes the exit code.
-func (c *cli) restoreEcho() {
-	c.engMu.Lock()
-	off := c.echoOff
-	c.echoOff = false
-	c.engMu.Unlock()
-	if off && setTTYEcho(true) != nil {
-		c.warn("恢复终端回显失败，请手动执行 stty echo")
-	}
 }
 
 // newEngine builds the CLI transaction engine: CLI env seams (including

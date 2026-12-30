@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 	// CLI tests re-exec this image as the homenet binary; the marker is read
 	// only here, in test code (production Main never looks at it).
 	if os.Getenv("SURFACE_TEST_AS_HOMENET") == "1" {
+		cliRoutes = append(cliRoutes, cliRoute{"__test_locate_cfg", cmdTestLocateCfg})
 		os.Exit(Main(os.Args))
 	}
 	os.Exit(m.Run())

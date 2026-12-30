@@ -4,42 +4,34 @@ import (
 	"github.com/nbsean/HomeNet/internal/platform"
 )
 
-// cliMode is the route kind (every route is native since v2.0.0).
-type cliMode uint8
-
-const modeNative cliMode = 1
-
 // cliRoute is one row of the CLI routing table.
 type cliRoute struct {
 	name string
-	mode cliMode
 	run  func(c *cli, args []string) int
 }
 
-// cliRoutes is the §1.1 CLI routing table. It is a fixed array literal that
-// is never mutated (the compile-time table); lookup is by exact name, in the
-// order of the bash dispatcher (homenet:3239-3263).
-var cliRoutes = [...]cliRoute{
-	{"menu", modeNative, cmdMenu},
-	{"sync", modeNative, cmdSync},
-	{"apply", modeNative, cmdApply},
-	{"doctor", modeNative, cmdDoctor},
-	{"rollback", modeNative, cmdRollback},
-	{"probe", modeNative, cmdProbe},
-	{"__test_locate_cfg", modeNative, cmdTestLocateCfg},
-	{"intent", modeNative, cmdIntent},
-	{"secret", modeNative, cmdSecret},
-	{"adopt", modeNative, cmdAdopt}, // v1.6.0 PR C
-	{"inbound", modeNative, cmdInbound},
-	{"nezha", modeNative, cmdNezha},
-	{"vps", modeNative, cmdVPS}, // T-C V2-5
-	{"backup", modeNative, cmdBackup},
-	{"refresh", modeNative, cmdRefresh}, // v2.0.0 data refresh
-	{"cron", modeNative, cmdCron},
-	{"tidy", modeNative, cmdTidy}, // v2.1.0 rule cleanup (CLI only)
-	{"help", modeNative, cmdHelp},
-	{"-h", modeNative, cmdHelp},
-	{"--help", modeNative, cmdHelp},
+// cliRoutes is the §1.1 CLI routing table, read-only in production.
+// Lookup is by exact name, in the order of the bash dispatcher (homenet:3239-3263).
+var cliRoutes = []cliRoute{
+	{"menu", cmdMenu},
+	{"sync", cmdSync},
+	{"apply", cmdApply},
+	{"doctor", cmdDoctor},
+	{"rollback", cmdRollback},
+	{"probe", cmdProbe},
+	{"intent", cmdIntent},
+	{"secret", cmdSecret},
+	{"adopt", cmdAdopt}, // v1.6.0 PR C
+	{"inbound", cmdInbound},
+	{"nezha", cmdNezha},
+	{"vps", cmdVPS}, // T-C V2-5
+	{"backup", cmdBackup},
+	{"refresh", cmdRefresh}, // v2.0.0 data refresh
+	{"cron", cmdCron},
+	{"tidy", cmdTidy}, // v2.1.0 rule cleanup (CLI only)
+	{"help", cmdHelp},
+	{"-h", cmdHelp},
+	{"--help", cmdHelp},
 }
 
 func lookupRoute(name string) (cliRoute, bool) {

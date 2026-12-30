@@ -2,7 +2,6 @@ package platform
 
 import (
 	"os"
-	"os/exec"
 	"strings"
 )
 
@@ -20,24 +19,6 @@ func StdinIsTTY() bool {
 		return false
 	}
 	return IsTerminalPath(target)
-}
-
-// SetTTYEcho turns terminal echo off/on for the terminal on stdin via a
-// shell-free exec of `stty -echo` / `stty echo` (stdin inherited, output
-// discarded). This replaces bash `read -s` without ioctl (which would need
-// unsafe). An error (stty missing or failing) means echo state is unknown:
-// callers must fail closed and never read a secret with echo on.
-func SetTTYEcho(on bool) error {
-	arg := "-echo"
-	if on {
-		arg = "echo"
-	}
-	path, err := exec.LookPath("stty")
-	if err != nil {
-		return err
-	}
-	cmd := &exec.Cmd{Path: path, Args: []string{"stty", arg}, Stdin: os.Stdin}
-	return cmd.Run()
 }
 
 // IsTerminalPath reports whether a device path names a terminal.

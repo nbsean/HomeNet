@@ -119,19 +119,3 @@ func cmdProbe(c *cli, args []string) int {
 	}
 	return 0
 }
-
-// cmdTestLocateCfg is the hidden `__test_locate_cfg [in_apply] [cfg]`
-// (homenet:3251-3257). in_apply defaults to "1"; like the Python helper only
-// the literal "0" means "outside apply". Output format is byte-identical.
-func cmdTestLocateCfg(c *cli, args []string) int {
-	e := c.newEngine()
-	p := e.ProbeEnv(false)
-	inApply := argOr(args, 0, "1") != "0"
-	id, errTok := runtime.Locate(context.Background(), p.Locate, inApply, argOr(args, 1, ""))
-	if errTok != "" {
-		c.stderr("err=" + errTok + "\n")
-		return 1
-	}
-	c.stdout("pid=" + id.PID + "\tticks=" + id.Ticks + "\tcfg=" + id.Cfg + "\n")
-	return 0
-}
