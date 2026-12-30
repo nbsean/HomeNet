@@ -97,7 +97,7 @@ define Package/homenet/postinst
 /etc/init.d/homenet-recover enable || exit 1
 /etc/init.d/homenet-recover start || exit 1
 /etc/init.d/homenet-media enable || exit 1
-# opkg prerm already stopped the service. Only restart a registered instance.
+# prerm already stopped the service. Only restart a registered instance.
 media_action=restart
 /etc/init.d/homenet-media status >/dev/null || {
 	[ "$$?" = 3 ] || exit 1
