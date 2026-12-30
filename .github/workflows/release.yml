@@ -408,6 +408,7 @@ jobs:
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             "${runner[@]}" \
             -v "$t/tools:/tools:ro" -v "$t/keys:/keys:ro" -e HN_APK=/tools/bin/apk -e HN_APK_KEYS=/keys \
+            -v "$HN_GENERATED_ROOT:/generated:ro" -e HN_GENERATED_ROOT=/generated \
             -v "$t/s:/src:ro" -v "$t/A/out:/current:ro" -v "$t/previous:/previous:ro" \
             -v "$t/gomod:/gomod:ro" -v "$t/metrics:/metrics" -e GOMODCACHE=/gomod -w /src "$IMAGE" \
             python3 "$RELEASE_TOOLS/release-metrics.py" --current /current --output /metrics "${options[@]}"
