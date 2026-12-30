@@ -77,7 +77,8 @@ def delivery_lock():
     tools = {f"{tool}-linux-{arch}" for tool in ("caddy", "naive-check") for arch in ("amd64", "arm64")}
     if (set(lock) != {"schema", "version", "repository", "workflow", "archive_sha256", "manifest_sha256", "sha256"}
             or lock["schema"] != 1 or not re.fullmatch(r"\d+\.\d+\.\d+-\d+", lock["version"])
-            or lock["repository"] != "nbsean/HomeNet" or lock["workflow"] != ".github/workflows/vps-caddy.yml"
+            or lock["repository"] != "nbsean/HomeNet-vps-caddy"
+            or lock["workflow"] != ".github/workflows/vps-caddy.yml"
             or set(lock["sha256"]) != tools
             or not all(re.fullmatch("[0-9a-f]{64}", value)
                        for value in (lock["archive_sha256"], lock["manifest_sha256"], *lock["sha256"].values()))):

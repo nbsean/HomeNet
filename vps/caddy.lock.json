@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "version": "2.11.9-1",
-  "repository": "nbsean/HomeNet",
+  "repository": "nbsean/HomeNet-vps-caddy",
   "workflow": ".github/workflows/vps-caddy.yml",
   "archive_sha256": "5f2351be172550d316e2c9c0834c7daf011292bd45c9291625b048e68f997f08",
   "manifest_sha256": "b475829546d301835e47780ac2308f7628450003f4b6995ec9849082ffa157df",

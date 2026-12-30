@@ -43,8 +43,6 @@ type srcFile struct {
 	fset    *token.FileSet
 }
 
-const caddyModule = "github.com/nbsean/HomeNet/vps/caddy"
-
 func collect(t *testing.T) []srcFile {
 	t.Helper()
 	root := moduleRoot(t)
@@ -56,14 +54,6 @@ func collect(t *testing.T) []srcFile {
 			return nil
 		}
 		if info.IsDir() {
-			// The separately built VPS artifact is outside the router module.
-			// Only this exact path can be excluded, and only with a module boundary.
-			if path == filepath.Join(root, "vps", "caddy") {
-				mod, err := os.ReadFile(filepath.Join(path, "go.mod"))
-				if err == nil && strings.Contains("\n"+string(mod), "\nmodule "+caddyModule+"\n") {
-					return filepath.SkipDir
-				}
-			}
 			if info.Name() == ".git" || info.Name() == "vendor" || info.Name() == "dist" {
 				return filepath.SkipDir
 			}
