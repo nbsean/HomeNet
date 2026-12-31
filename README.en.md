@@ -15,7 +15,7 @@
 
 <!-- release:version -->
 
-**v1.0.0-rc.8** · [Feature availability](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#feature-versions)
+**v1.0.0-rc.9** · [Feature availability](https://github.com/nbsean/HomeNet-docs/blob/main/docs/homenet-web.md#feature-versions)
 
 <!-- /release:version -->
 
@@ -32,7 +32,7 @@ HomeNet runs alongside OpenClash and Mihomo. Add a subscription or your own node
 3. Connect over SSH. Use the tag you downloaded. Add `--dry-run` for a preview of the package selection.
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.8
+sh install-openwrt.sh --version v1.0.0-rc.9
 ```
 
 4. Open `http://<router LAN address>:8090/` or **Services → HomeNet** in LuCI 2. LuCI 1 links to the console. Preview your current OpenClash setup before adopting it, or start fresh with a subscription or a node. Check which apps would be blocked if a pool is empty. Save, check, then confirm to apply.
@@ -49,13 +49,13 @@ Each router bundle includes the core, Web, LuCI and optional Access. For APK, th
 Set `NEW_SUM` to the SHA-256 of `sha256sums` from a trusted record. Check the package selection, then remove `--dry-run` to verify and install.
 
 - **APK** (`apk`) · `aarch64_cortex-a53`, `aarch64_generic`, `x86_64`
-  - `homenet-v1.0.0-rc.8-openwrt-apk-x86_64.tar`
-  - `homenet-v1.0.0-rc.8-audit.tar`
+  - `homenet-v1.0.0-rc.9-openwrt-apk-x86_64.tar`
+  - `homenet-v1.0.0-rc.9-audit.tar`
 - **[IPK](https://github.com/nbsean/HomeNet-docs/blob/main/docs/legacy-opkg.md)** (`opkg`) · `aarch64_cortex-a53`, `aarch64_generic`, `aarch64_cortex-a53_neon-vfpv4`, `x86_64`
-  - `homenet-v1.0.0-rc.8-openwrt-ipk-x86_64.tar`
+  - `homenet-v1.0.0-rc.9-openwrt-ipk-x86_64.tar`
 
 ```sh
-sh install-openwrt.sh --version v1.0.0-rc.8 --offline /mnt/new "$NEW_SUM" --dry-run
+sh install-openwrt.sh --version v1.0.0-rc.9 --offline /mnt/new "$NEW_SUM" --dry-run
 ```
 
 <!-- /release:install -->

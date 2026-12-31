@@ -1,5 +1,17 @@
 # HomeNet · 更新记录 / Changelog
 
+## 1.0.0-rc.9
+
+- 锁定并接入全新设计的 [HomeNet-web](https://github.com/nbsean/HomeNet-web) `v1.0.0-rc.8`（Web v2）控制台：基于 Preact + TypeScript 重写，采用暖石色浅/深双主题，恢复 24 个品牌 SVG 与 16 类分类图标，优化 1,439 项服务显示名与克制的产品文案。
+- 改进交互与信息架构：分流页改为单任务直接预览/保存并支持显式批量编辑与撤销；VPS 改用对齐的数据清单与 `···` 菜单；入站页拆分为上方双概览卡（含代理入站开关）与独立 2 列卡片网格；系统页收口为单列带箭头清单行。
+- 后端 Go 代码、40 个 [RPC 契约](contracts/README.md)、Schema v5 与 12 件发布布局均无变动；安装后 Web 体积降至约 295 KiB（低于 472 KiB 硬上限）。
+
+### English
+
+- Pins and ships the redesigned [HomeNet-web](https://github.com/nbsean/HomeNet-web) `v1.0.0-rc.8` (Web v2) console: rewritten in Preact + TypeScript with Warm Stone light/dark themes, 24 brand SVG logos, 16 category icons, 1,439 polished service display names, and clearer product copy.
+- Improves usability and layout: Services now uses direct single-task preview/save plus an explicit batch editing mode with undo; VPS uses an aligned data list with `···` action menus; Inbound splits into two overview cards (including a toggle switch for Proxy Inbound) above an independent 2-column entry grid; System uses a unified single-column chevron link list.
+- Zero changes to the Go backend, 40 [RPC contracts](contracts/README.md), Schema v5, or the 12-asset release layout. Installed Web size drops to ~295 KiB, well under the 472 KiB budget.
+
 ## 1.0.0-rc.8
 
 - 发布附件从 28 件散包收口为 **12 件**：按包格式与架构合并为 7 个无二次压缩 `.tar` 套装（3 个 APK、4 个 IPK）、1 个审计归档（`audit.tar`）、2 个脚本、公钥与 `sha256sums`。安装器与应用内 `homenet-access` 安装均支持安全验签解包并在写包前删掉临时 `.tar`，同时向下兼容旧版散包（`--offline` / `--previous`）。
